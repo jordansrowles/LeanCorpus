@@ -10,6 +10,7 @@ internal sealed class ReaderCommitOperation : IndexReaderLifecycleOperation
     {
         actual.Commit();
         actual.AssertCurrentGeneration(model.ManagerGeneration);
+        actual.AssertCommitted(model.History.Latest.Documents);
         return Succeeds();
     }
 

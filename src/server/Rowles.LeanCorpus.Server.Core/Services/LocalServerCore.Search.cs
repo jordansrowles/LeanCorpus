@@ -324,7 +324,8 @@ public sealed partial class LocalServerCore
                 using (SearcherLease storageLease = entry!.Runtime.Searchers.AcquireLease())
                 {
                     var size = storageLease.Searcher.GetIndexSize();
-                    payload = new StorageInspectionPayload(indexName, size.TotalSizeBytes, size.SegmentCount, size.Segments);
+                    payload = new StorageInspectionPayload(indexName, size.TotalSizeBytes, size.SegmentCount, size.Segments.Take(request.Limit).ToArray());
+                    truncated = size.SegmentCount > request.Limit;
                 }
                 break;
             case InspectionResource.ReaderState:
@@ -340,11 +341,16 @@ public sealed partial class LocalServerCore
                     entry.Runtime.Searchers.LastRefreshError?.Message);
                 break;
             case InspectionResource.Fields:
-                payload = entry!.Registration.Schema.Fields.ToArray();
+                payload = entry!.Registration.Schema.Fields.Take(request.Limit).ToArray();
+                truncated = entry.Registration.Schema.Fields.Count > request.Limit;
                 break;
             case InspectionResource.Segments:
                 using (SearcherLease segmentLease = entry!.Runtime.Searchers.AcquireLease())
-                    payload = segmentLease.Searcher.GetIndexSize().Segments.Take(request.Limit).ToArray();
+                {
+                    var segmentSizes = segmentLease.Searcher.GetIndexSize().Segments;
+                    payload = segmentSizes.Take(request.Limit).ToArray();
+                    truncated = segmentSizes.Count > request.Limit;
+                }
                 break;
             case InspectionResource.Documents:
                 using (SearcherLease documentLease = entry!.Runtime.Searchers.AcquireLease())

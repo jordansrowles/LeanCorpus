@@ -101,12 +101,14 @@ public sealed class LegacyHnswV1CompatibilityTests
             Assert.Equal(3, remapped.LevelCount);
             Assert.Contains(remapped.EntryPoint, remapped.GetNodesAtLevel(remapped.MaxLevel));
             AssertValidNeighbourReferences(remapped);
+            using (var original = HnswReader.Read(path, CreateSource(vectors), expectedNormalised: true))
+                Assert.Equal(Links(original, remapped.LevelCount, static docId => docId + 100), Links(remapped, remapped.LevelCount));
 
             HnswWriter.Write(rewrittenPath, remapped, Dimension, normalised: true);
             using var reopened = HnswReader.Read(rewrittenPath, source, expectedNormalised: true);
             Assert.Equal(remapped.EntryPoint, reopened.EntryPoint);
             Assert.Equal(remapped.MaxLevel, reopened.MaxLevel);
-            AssertValidNeighbourReferences(reopened);
+            Assert.Equal(Links(remapped, remapped.LevelCount), Links(reopened, reopened.LevelCount));
             Assert.Equal(10, reopened.Search(BuildQuery(), new HnswTraversalOptions { Ef = 96, TopK = 10 }).Count);
         }
         finally
@@ -163,7 +165,7 @@ public sealed class LegacyHnswV1CompatibilityTests
 
             using var reopened = HnswReader.Read(rewrittenPath, source, expectedNormalised: true);
             Assert.Equal(VectorCount, reopened.NodeCount);
-            AssertValidNeighbourReferences(reopened);
+            Assert.Equal(Links(graph, graph.LevelCount), Links(reopened, reopened.LevelCount));
             var results = reopened.Search(BuildQuery(), new HnswTraversalOptions { Ef = VectorCount, TopK = 10 });
             Assert.Equal(10, results.Count);
             Assert.Equal(10, results.Select(static result => result.DocId).Distinct().Count());
@@ -259,4 +261,18 @@ public sealed class LegacyHnswV1CompatibilityTests
 
     private static string NewTemporaryPath()
         => Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("tests"), "leancorpus-hnsw-v1-" + Guid.NewGuid().ToString("N") + ".hnsw");
+
+    /// <summary>Every node of every level with its neighbours, as text.</summary>
+    private static List<string> Links(HnswGraph graph, int levels, Func<int, int>? name = null)
+    {
+        name ??= static docId => docId;
+        var links = new List<string>();
+        for (int level = 0; level < levels; level++)
+        {
+            foreach (int docId in graph.GetNodesAtLevel(level).Order())
+                links.Add($"{level}: {name(docId)} to {string.Join(",", graph.GetNeighbours(docId, level).ToArray().Select(name))}");
+        }
+
+        return links;
+    }
 }

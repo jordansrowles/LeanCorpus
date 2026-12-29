@@ -1,7 +1,4 @@
-﻿using Rowles.LeanCorpus.Codecs.CodecKit.Enums;
-using System;
-
-namespace Rowles.LeanCorpus.Codecs.CodecKit.Exceptions;
+﻿namespace Rowles.LeanCorpus.Codecs.CodecKit.Exceptions;
 
 /// <summary>A boolean byte was not 0x00 or 0x01.</summary>
 public sealed class InvalidBooleanException : CodecValidationException

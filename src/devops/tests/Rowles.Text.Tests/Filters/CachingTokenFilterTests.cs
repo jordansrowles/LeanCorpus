@@ -67,7 +67,9 @@ public class CachingTokenFilterTests
         var sink = new MaterialisingTokenSink();
 
         // Use a mutable span source to verify text is materialised
-        filter.Apply("immutable", 0, 9, "term", 1, null, sink);
+        char[] source = "immutable".ToCharArray();
+        filter.Apply(source, 0, 9, "term", 1, null, sink);
+        source.AsSpan().Fill('x');
 
         string captured = filter.Tokens[0].Text;
         Assert.Equal("immutable", captured);

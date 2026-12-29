@@ -1,3 +1,5 @@
+using Rowles.LeanCorpus.Codecs.CodecKit.Checksum.Providers;
+using System.Buffers;
 using FsCheck;
 using FsCheck.Xunit;
 using Rowles.LeanCorpus.Codecs.CodecKit;
@@ -29,6 +31,8 @@ public sealed class ChecksumFuzzTests : IClassFixture<ChaosDirectoryFixture>
         byte[] decoded = Codec.Decode(codec, encoded);
 
         Assert.Equal(payload, decoded);
+        byte[] checksum = new Crc32Provider().Compute(new ReadOnlySequence<byte>(payload));
+        Assert.Equal([.. checksum, .. payload], encoded);
     }
 
     [Property(MaxTest = 50)]

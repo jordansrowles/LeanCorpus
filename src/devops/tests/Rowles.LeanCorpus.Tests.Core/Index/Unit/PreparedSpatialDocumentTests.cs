@@ -48,6 +48,10 @@ public sealed class PreparedSpatialDocumentTests
                 packedBuffer.Records.Slice(recordOffset, ShapePrimitiveCodec.PackedValueLength).ToArray());
         }
         Assert.Equal(0, dwpt.PreparedSpatialAllocatedBytes);
+        // Only the tree's own buffer is still in use.
+        Assert.Equal(pool.Rented.Count - 1, pool.Returned.Count);
+        dwpt.ClearAll();
+        Assert.Equal(pool.Rented.ToHashSet(), pool.Returned.ToHashSet());
         Assert.Equal(pool.Rented.Count, pool.Returned.Count);
     }
 
@@ -71,6 +75,10 @@ public sealed class PreparedSpatialDocumentTests
         Assert.Equal(encoded, docValues.GetPrimitives(record).ToArray());
         Assert.Equal(docValues.AllocatedBytes, dwpt.ShapeDocValuesAllocatedBytes);
         Assert.Equal(0, dwpt.PreparedSpatialAllocatedBytes);
+        // Only the buffers of the tree and of the doc values are still in use.
+        Assert.Equal(pool.Rented.Count - 2, pool.Returned.Count);
+        dwpt.ClearAll();
+        Assert.Equal(pool.Rented.ToHashSet(), pool.Returned.ToHashSet());
         Assert.Equal(pool.Rented.Count, pool.Returned.Count);
     }
 
@@ -101,7 +109,7 @@ public sealed class PreparedSpatialDocumentTests
         Assert.Empty(dwpt.PackedBkdFields);
     }
 
-    [Fact(DisplayName = "Large shape preparation owns encoded capacity without primitive objects")]
+    [Fact(DisplayName = "Large shape preparation owns at most twice its encoded size")]
     public void PrepareSpatialShapes_LargeLineUsesBoundedEncodedStorage()
     {
         using var dwpt = CreateDwpt(ArrayPool<byte>.Shared);
@@ -139,6 +147,9 @@ public sealed class PreparedSpatialDocumentTests
         conflicting.Add(new LatLonShapeField("geo", new GeoPoint(3, 4), storeDocValues: false));
         Assert.Throws<InvalidOperationException>(() => dwpt.ValidateDocument(conflicting));
         Assert.Empty(dwpt.PackedBkdFields);
+        Assert.Empty(dwpt.ShapeDocValuesFields);
+        Assert.Equal(0, dwpt.ShapeDocValuesAllocatedBytes);
+        Assert.Equal(prepared.AllocatedBytes, dwpt.PreparedSpatialAllocatedBytes);
     }
 
     private static DocumentsWriterPerThread CreateDwpt(

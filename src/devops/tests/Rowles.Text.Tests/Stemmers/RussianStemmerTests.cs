@@ -31,6 +31,7 @@ public sealed class RussianStemmerTests
         // Snowball 3.2.0 removes ость only from the R2 region, which радость does not reach.
         var result = _stemmer.Stem("радость");
         Assert.Equal("радост", result);
+        Assert.Equal("возможн", _stemmer.Stem("возможность"));
     }
 
     [Fact(DisplayName = "RussianStemmer: Stem(string) strips adjective ending ый")]
@@ -112,6 +113,11 @@ public sealed class RussianStemmerTests
         int len = _stemmer.Stem("радость".AsSpan(), buf);
         Assert.Equal(6, len);
         Assert.Equal("радост", buf[..len].ToString());
+
+        Span<char> exact = stackalloc char[6];
+        Assert.Equal(6, _stemmer.Stem("радость".AsSpan(), exact));
+        Assert.Equal("радост", exact.ToString());
+        Assert.Equal(-1, _stemmer.Stem("радость".AsSpan(), exact[..5]));
     }
 
     [Fact(DisplayName = "RussianStemmer: Stem(string) strips the soft sign from новость")]

@@ -27,34 +27,32 @@ public sealed class TermDictionaryReaderGapsTests : IDisposable
         TestDirectoryFixture.TryDeleteDirectory(_dir);
     }
 
-    [Fact(DisplayName = "TermDictionaryReader: Open Rejects Bad Magic")]
-    public void Open_BadMagic_ThrowsInvalidDataException()
+    [Theory(DisplayName = "TermDictionaryReader: Open rejects files that another version or program wrote")]
+    [InlineData(new byte[] { 0x78, 0x56, 0x34, 0x12, 1 }, CodecFileErrorCode.UnsupportedFormatVersion)]
+    [InlineData(new byte[] { 99, 0 }, CodecFileErrorCode.UnsupportedFormatVersion)]
+    [InlineData(new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, CodecFileErrorCode.UnsupportedFormatVersion)]
+    public void Open_OtherContent_ThrowsInvalidDataException(byte[] content, CodecFileErrorCode expected)
     {
-        var path = Path.Combine(_dir, "bad_magic.dic");
-        using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write))
-        using (var writer = new BinaryWriter(fs))
-        {
-            writer.Write(0x12345678);
-            writer.Write((byte)CodecConstants.TermDictionaryVersion);
-        }
+        var path = Path.Combine(_dir, "other.dic");
+        File.WriteAllBytes(path, content);
 
-        var exception = Assert.Throws<CodecFileException>(() => TermDictionaryReader.Open(path));
-        Assert.Equal(CodecFileErrorCode.UnsupportedFormatVersion, exception.ErrorCode);
+        Assert.Equal(expected, Assert.Throws<CodecFileException>(() => TermDictionaryReader.Open(path)).ErrorCode);
     }
 
-    [Fact(DisplayName = "TermDictionaryReader: Open Rejects Unsupported Version")]
-    public void Open_UnsupportedVersion_ThrowsInvalidDataException()
+    [Fact(DisplayName = "TermDictionaryReader: Open rejects a changed mark or version in the common frame")]
+    public void Open_ChangedFrame_ThrowsInvalidDataException()
     {
-        var path = Path.Combine(_dir, "future.dic");
-        using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write))
-        using (var writer = new BinaryWriter(fs))
+        var path = WriteDictionary();
+        byte[] content = File.ReadAllBytes(path);
+        int version = content.AsSpan().IndexOf("leancorpus.term-dictionary"u8) - 8;
+        foreach (int at in new[] { 0, 1, 2, 3, version })
         {
-            writer.Write((byte)99);
-            writer.Write((byte)0);
-        }
+            byte[] changed = [.. content];
+            changed[at] ^= 0x40;
+            File.WriteAllBytes(path, changed);
 
-        var exception = Assert.Throws<CodecFileException>(() => TermDictionaryReader.Open(path));
-        Assert.Equal(CodecFileErrorCode.UnsupportedFormatVersion, exception.ErrorCode);
+            Assert.Throws<CodecFileException>(() => TermDictionaryReader.Open(path));
+        }
     }
 
     [Fact(DisplayName = "TermDictionaryReader: V2 Exact Lookup Returns Offset")]
@@ -111,8 +109,8 @@ public sealed class TermDictionaryReaderGapsTests : IDisposable
         Assert.Null(ex);
     }
 
-    [Fact(DisplayName = "TermDictionaryReader: V1 Dictionary Is Rejected With Migrate Hint")]
-    public void V1Dictionary_IsRejectedWithMigrateHint()
+    [Fact(DisplayName = "TermDictionaryReader: A V1 dictionary without an envelope is rejected")]
+    public void V1Dictionary_IsRejected()
     {
         var path = WriteV1Dictionary(
             "v1_rejected",
@@ -121,23 +119,6 @@ public sealed class TermDictionaryReaderGapsTests : IDisposable
 
         var ex = Assert.Throws<CodecFileException>(() => TermDictionaryReader.Open(path));
         Assert.Equal(CodecFileErrorCode.InvalidBodyLength, ex.ErrorCode);
-    }
-
-    [Fact(DisplayName = "TermDictionaryReader: V2 Dictionary Is Rejected With Migrate Hint")]
-    public void V2Dictionary_IsRejectedWithMigrateHint()
-    {
-        var path = Path.Combine(_dir, "v2_rejected.dic");
-        using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write))
-        using (var writer = new BinaryWriter(fs))
-        {
-            writer.Write((byte)2);
-            writer.Write((byte)0);
-            writer.Write(0);
-            writer.Write(0);
-        }
-
-        var ex = Assert.Throws<CodecFileException>(() => TermDictionaryReader.Open(path));
-        Assert.Equal(CodecFileErrorCode.UnsupportedFormatVersion, ex.ErrorCode);
     }
 
     private string WriteDictionary()

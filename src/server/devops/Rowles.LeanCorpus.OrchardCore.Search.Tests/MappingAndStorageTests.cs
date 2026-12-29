@@ -40,6 +40,8 @@ public sealed class MappingAndStorageTests
     [InlineData("null")]
     [InlineData("""{"version":2,"fields":{}}""")]
     [InlineData("""{"version":1,"fields":null}""")]
+    [InlineData("""{"version":1,"fields":{},"other":1}""")]
+    [InlineData("""{"version":1,"fields":{}""")]
     public async Task InvalidSchemaIsRejectedWithoutRewritingTheManifest(string json)
     {
         await using var fixture = new ProviderFixture();
@@ -55,6 +57,7 @@ public sealed class MappingAndStorageTests
     [InlineData("null")]
     [InlineData("""{"version":2,"lastTaskId":1}""")]
     [InlineData("""{"version":1,"lastTaskId":-1}""")]
+    [InlineData("""{"version":1,"lastTask":7}""")]
     public async Task InvalidCursorCannotBeMistakenForAnEmptyIndex(string json)
     {
         await using var fixture = new ProviderFixture();
@@ -78,6 +81,7 @@ public sealed class MappingAndStorageTests
 
     [Theory]
     [InlineData(-91, 0)]
+    [InlineData(91, 0)]
     [InlineData(0, -181)]
     [InlineData(0, 181)]
     public void OutOfBoundsCoordinatesAreRejected(int latitude, int longitude)
@@ -88,6 +92,20 @@ public sealed class MappingAndStorageTests
             DocumentIndex.Types.GeoPoint, DocumentIndexOptions.None));
         var mapper = new LeanCorpusDocumentMapper(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);
         Assert.Throws<InvalidDataException>(() => mapper.Map([source], new LeanCorpusSchemaManifest()));
+    }
+
+    [Theory]
+    [InlineData(-90, -180)]
+    [InlineData(90, 180)]
+    public void CoordinatesOnTheEdgeAreAccepted(int latitude, int longitude)
+    {
+        var source = new DocumentIndex("geo");
+        source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Location",
+            new DocumentIndex.GeoPoint { Latitude = latitude, Longitude = longitude },
+            DocumentIndex.Types.GeoPoint, DocumentIndexOptions.None));
+        var mapper = new LeanCorpusDocumentMapper(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);
+        var point = Assert.IsType<GeoPointField>(Assert.Single(mapper.Map([source], new LeanCorpusSchemaManifest()).Documents).GetField("Location"));
+        Assert.Equal((latitude, longitude), (point.Latitude, point.Longitude));
     }
 
     [Theory]
@@ -111,12 +129,13 @@ public sealed class MappingAndStorageTests
     {
         var mapper = new LeanCorpusDocumentMapper(Microsoft.Extensions.Logging.Abstractions.NullLogger<LeanCorpusDocumentMapper>.Instance);
         var schema = new LeanCorpusSchemaManifest();
-        var missing = new DocumentIndex(" ");
-        Assert.Throws<InvalidDataException>(() => mapper.Map([missing], schema));
+        Assert.Throws<ArgumentException>(() => new DocumentIndex(""));
+        foreach (string id in new[] { " ", "\t" })
+            Assert.Contains("without an ID", Assert.Throws<InvalidDataException>(() => mapper.Map([new DocumentIndex(id)], schema)).Message, StringComparison.Ordinal);
         var malformed = new DocumentIndex("article");
         malformed.Entries.Add(new DocumentIndex.DocumentIndexEntry("Vector", new[] { 1f, 2f },
             DocumentIndex.Types.Vector, DocumentIndexOptions.None) { Dimensions = 3 });
-        Assert.Throws<InvalidDataException>(() => mapper.Map([malformed], schema));
+        Assert.Contains("inconsistent dimensions", Assert.Throws<InvalidDataException>(() => mapper.Map([malformed], schema)).Message, StringComparison.Ordinal);
         Assert.Empty(schema.Fields);
     }
 
@@ -131,10 +150,15 @@ public sealed class MappingAndStorageTests
         source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Utc", instant, DocumentIndex.Types.DateTime, DocumentIndexOptions.None));
         source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Unspecified", DateTime.SpecifyKind(instant, DateTimeKind.Unspecified),
             DocumentIndex.Types.DateTime, DocumentIndexOptions.None));
+        source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Local", instant.ToLocalTime(), DocumentIndex.Types.DateTime, DocumentIndexOptions.None));
+        source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Offset", new DateTimeOffset(2026, 1, 3, 17, 30, 0, TimeSpan.FromHours(5.5)),
+            DocumentIndex.Types.DateTime, DocumentIndexOptions.None));
         var document = Assert.Single(mapper.Map([source], new LeanCorpusSchemaManifest()).Documents);
         Assert.Equal("<b>green</b>", Assert.IsType<TextField>(document.GetField("Body")).Value);
         Assert.Equal(instant.Ticks, Assert.IsType<Int64Field>(document.GetField("Utc")).Value);
         Assert.Equal(instant.Ticks, Assert.IsType<Int64Field>(document.GetField("Unspecified")).Value);
+        Assert.Equal(instant.Ticks, Assert.IsType<Int64Field>(document.GetField("Local")).Value);
+        Assert.Equal(instant.Ticks, Assert.IsType<Int64Field>(document.GetField("Offset")).Value);
     }
 
     [Theory]
@@ -150,9 +174,19 @@ public sealed class MappingAndStorageTests
         var source = new DocumentIndex("one");
         source.Set("Title", "valid", DocumentIndexOptions.None);
         source.Entries.Add(new DocumentIndex.DocumentIndexEntry("Invalid", value, type, DocumentIndexOptions.None));
-        var schema = new LeanCorpusSchemaManifest();
+        var empty = new LeanCorpusSchemaManifest();
+        Assert.Throws<InvalidDataException>(() => mapper.Map([source], empty));
+        Assert.Empty(empty.Fields);
+
+        // The first field alone would change what is known about it.
+        var earlier = new DocumentIndex("earlier");
+        earlier.Set("Title", "one", DocumentIndexOptions.None);
+        var schema = mapper.Map([earlier], new LeanCorpusSchemaManifest()).Manifest;
+        source.Entries.Insert(0, new DocumentIndex.DocumentIndexEntry("Title", "second value", DocumentIndex.Types.Text, DocumentIndexOptions.None));
+        var before = schema.Fields.ToArray();
+        Assert.False(schema.Fields["Title"].MultiValued);
         Assert.Throws<InvalidDataException>(() => mapper.Map([source], schema));
-        Assert.Empty(schema.Fields);
+        Assert.Equal(before, schema.Fields.ToArray());
     }
 
     [Fact]

@@ -72,8 +72,10 @@ public sealed class HybridProfileTests
         using var left = new MemoryStream();
         using var right = new MemoryStream();
         var leftHash = DataForgeMaterialiser.GenerateToStream(profile, new DataForgeGenerationOptions(42, 32), left).ContentSha256;
-        var rightHash = DataForgeMaterialiser.GenerateToStream(profile, new DataForgeGenerationOptions(42, 32), right).ContentSha256;
-        Assert.Equal(leftHash, rightHash);
-        Assert.Equal(left.ToArray(), right.ToArray());
+        var rightHash = DataForgeMaterialiser.GenerateToStream(profile, new DataForgeGenerationOptions(42, 64), right).ContentSha256;
+        Assert.NotEqual(leftHash, rightHash);
+        // Every field of the first records, as written.
+        Assert.True(right.Length > left.Length);
+        Assert.Equal(left.ToArray(), right.ToArray().AsSpan(0, (int)left.Length).ToArray());
     }
 }

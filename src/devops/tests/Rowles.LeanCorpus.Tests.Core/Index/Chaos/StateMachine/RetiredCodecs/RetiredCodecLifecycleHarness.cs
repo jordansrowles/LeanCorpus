@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.StateMachine;
 using System.Security.Cryptography;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
@@ -85,6 +86,7 @@ internal sealed class RetiredCodecLifecycleHarness : IDisposable
         writer.Commit();
         using var searcher = new IndexSearcher(target);
         Assert.Equal(1, searcher.Search(new TermQuery("id", $"pending-{step}"), 10).TotalHits);
+        Assert.Equal(1, searcher.Stats.TotalDocCount);
     }
 
     private void RejectMerge()

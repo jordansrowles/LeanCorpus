@@ -36,19 +36,20 @@ internal static class StoreEvidenceFiles
 
     internal static string? Validate(string path)
     {
-        int lineNumber = 0;
+        int lineNumber = 0, records = 0;
         foreach (var line in File.ReadLines(path))
         {
             lineNumber++;
             if (string.IsNullOrWhiteSpace(line))
                 continue;
 
+            records++;
             var failure = ValidateRecord(line);
             if (failure is not null)
                 return $"Store evidence '{path}' line {lineNumber}: {failure}";
         }
 
-        return lineNumber == 0 ? $"Store evidence '{path}' is empty." : null;
+        return records == 0 ? $"Store evidence '{path}' is empty." : null;
     }
 
     private static string? ValidateRecord(string line)

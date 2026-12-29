@@ -38,6 +38,16 @@ public sealed class DocsSiteAcceptanceTests
         ("src/server/README.md", "server/community-server.html")
     ];
 
+    private static readonly string[] HeaderCategories = ["Learn", "Engine", "Integrations", "Reference", "Project"];
+
+    // Orchard release notes moved out of the Community Server folder; old addresses must keep working.
+    private static readonly (string OldPath, string NewPath)[] MovedChangelogRoutes =
+    [
+        ("changelog/server/1.0.0-preview.1 - 2026-12-18", "changelog/orchard/1.0.0-preview.1 - 2026-12-18"),
+        ("changelog/server/1.0.0-preview.2 - 2026-12-20", "changelog/orchard/1.0.0-preview.2 - 2026-12-20"),
+        ("changelog/server/1.0.0-preview.1 - unreleased", "changelog/server/unreleased"),
+    ];
+
     private static readonly (string LegacyPath, string CanonicalPath)[] LegacyImportRoutes =
     [
         ("repository-overview", "about/repository-overview"),
@@ -58,35 +68,44 @@ public sealed class DocsSiteAcceptanceTests
 
     private const string MermaidPaletteExpression = """
         (() => {
-            const svg = document.querySelector('article .mermaid svg');
-            const shape = svg?.querySelector('.node rect, .node polygon, .node circle, .node path');
-            const label = svg?.querySelector('.nodeLabel');
-            if (!shape || !label) return null;
-
-            const palette = [
-                getComputedStyle(shape).fill,
-                getComputedStyle(shape).stroke,
-                getComputedStyle(label).color
-            ];
-            return palette.every(Boolean) ? palette.join('|') : null;
+            // One line for each node, so that a node left in the old colours shows.
+            const nodes = [...document.querySelectorAll('article .mermaid svg .node')];
+            const palettes = nodes.map(node => {
+                const shape = node.querySelector('rect, polygon, circle, path');
+                const label = node.querySelector('.nodeLabel');
+                return shape && label && [getComputedStyle(shape).fill, getComputedStyle(shape).stroke, getComputedStyle(label).color].join('|');
+            });
+            return palettes.length > 1 && palettes.every(Boolean) ? palettes.join('\n') : null;
         })()
         """;
 
-    private const string ContrastRatiosExpression = """
+    // The text of the article that is too faint for what is painted behind it, with its ratio.
+    private const string FaintTextExpression = """
         () => {
-            const channels = value => value.match(/[\d.]+/g).slice(0, 3).map(Number).map(channel => channel / 255);
-            const linear = channel => channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
-            const luminance = value => {
-                const [red, green, blue] = channels(value).map(linear);
-                return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+            const context = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+            const rgba = value => {
+                context.clearRect(0, 0, 1, 1);
+                context.fillStyle = value;
+                context.fillRect(0, 0, 1, 1);
+                const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+                return [red / 255, green / 255, blue / 255, alpha / 255];
             };
-            const background = luminance(getComputedStyle(document.body).backgroundColor);
-            const paragraph = document.querySelector('article p');
-            const link = document.querySelector('article p a');
-            if (!paragraph || !link) return [];
-            return [paragraph, link].map(element => {
-                const foreground = luminance(getComputedStyle(element).color);
-                return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+            const over = (top, below) => [0, 1, 2].map(i => top[i] * top[3] + below[i] * (1 - top[3]));
+            const linear = channel => channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+            const luminance = colour => 0.2126 * linear(colour[0]) + 0.7152 * linear(colour[1]) + 0.0722 * linear(colour[2]);
+            const behind = element => {
+                const layers = [];
+                for (let current = element; current; current = current.parentElement) layers.unshift(rgba(getComputedStyle(current).backgroundColor));
+                return layers.reduce((below, layer) => over(layer, below), [1, 1, 1]);
+            };
+            const elements = [...document.querySelectorAll('article h1, article h2, article h3, article p, article li, article th, article td, article a')]
+                .filter(element => element.offsetParent && [...element.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim()));
+            if (elements.length < 20) return [`only ${elements.length} pieces of text were found`];
+            return elements.flatMap(element => {
+                const background = behind(element), text = over(rgba(getComputedStyle(element).color), background);
+                const [low, high] = [luminance(text), luminance(background)].sort((a, b) => a - b);
+                const ratio = (high + 0.05) / (low + 0.05);
+                return ratio >= 4.5 ? [] : [`${ratio.toFixed(2)}:1 ${element.tagName} ${element.textContent.trim().slice(0, 40)}`];
             });
         }
         """;
@@ -123,10 +142,17 @@ public sealed class DocsSiteAcceptanceTests
         {
             Assert.Contains(root.GetProperty("sourceIdentity").GetProperty("commit").GetString()!, article, StringComparison.Ordinal);
             Assert.Contains(root.GetProperty("reportRunId").GetString()!, article, StringComparison.Ordinal);
-            var projects = root.GetProperty("metrics").GetProperty("projects").GetInt64()
-                .ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
-            Assert.Contains(projects, await page.Locator("article table").InnerTextAsync(), StringComparison.Ordinal);
-            Assert.Equal(8, await page.Locator("article table tbody tr").CountAsync());
+            (string Label, string Metric)[] rows =
+            [
+                ("Evaluated projects (solution and tracked projects)", "projects"), ("Tracked project files", "trackedProjects"),
+                ("Tracked C# files", "csharpFiles"), ("Type declarations", "types"), ("Method declarations", "methods"),
+                ("Commits in available history", "commits"), ("Source lines added across history", "sourceLinesAdded"),
+                ("Source lines deleted across history", "sourceLinesDeleted")
+            ];
+            var metrics = root.GetProperty("metrics");
+            Assert.Equal(
+                rows.Select(row => $"{row.Label}: {metrics.GetProperty(row.Metric).GetInt64().ToString("N0", System.Globalization.CultureInfo.InvariantCulture)}"),
+                await page.Locator("article table tbody tr").EvaluateAllAsync<string[]>("rows => rows.map(row => `${row.cells[0].innerText.trim()}: ${row.cells[1].innerText.trim()}`)"));
         }
         else
         {
@@ -156,6 +182,15 @@ public sealed class DocsSiteAcceptanceTests
         var locations = sitemap.Descendants(ns + "loc").Select(node => node.Value).ToArray();
         Assert.Contains("https://leancorpus.com/getting-started/01-installation", locations);
         Assert.Equal(locations.Length, locations.Distinct(StringComparer.Ordinal).Count());
+        // Every published page is listed, except the error page, the tables of contents, the coverage reports and redirects.
+        var published = Directory.EnumerateFiles(site.SiteDirectory, "*.html", SearchOption.AllDirectories)
+            .Where(static file => Path.GetFileName(file) is not ("404.html" or "toc.html"))
+            .Where(static file => !File.ReadAllText(file).Contains("http-equiv=\"refresh\"", StringComparison.OrdinalIgnoreCase))
+            .Select(file => Path.GetRelativePath(site.SiteDirectory, file).Replace('\\', '/'))
+            .Where(static route => !route.StartsWith("coverage/", StringComparison.Ordinal))
+            .Select(static route => Path.GetFileName(route) == "index.html" ? route[..^"index.html".Length] : route[..^".html".Length])
+            .Select(static route => "https://leancorpus.com/" + string.Join('/', route.Split('/').Select(Uri.EscapeDataString)));
+        Assert.Equal(published.Order(StringComparer.Ordinal), locations.Order(StringComparer.Ordinal));
         Assert.DoesNotContain(locations, url => url.Contains("/coverage/", StringComparison.Ordinal) || url.Contains("/evidence/", StringComparison.Ordinal));
         foreach (var route in new[] { "concepts/documents-and-fields", "api/Rowles.LeanCorpus.Index.Indexer.IndexWriter" })
         {
@@ -184,8 +219,21 @@ public sealed class DocsSiteAcceptanceTests
             await page.GotoAsync(site.Url("contributors/testing/index.html"));
             var cards = page.Locator("article .lc-test-grid .lc-feature-card");
             int count = await cards.CountAsync();
-            Assert.True(count >= 16);
             var actions = cards.Locator(".lc-card-action a");
+            string[] expected =
+            [
+                "Unit tests -> contracts.html#unit-tests", "Integration tests -> contracts.html#integration-tests",
+                "Architecture tests -> contracts.html#architecture-tests", "CodecKit -> codeckit.html",
+                "Property-based tests -> generated.html#property-based-tests", "State machines -> generated.html#state-machines",
+                "Metamorphic tests -> generated.html#metamorphic-tests", "Mutation testing -> mutation.html",
+                "Concurrency and sync points -> concurrency.html", "Storage and I/O faults -> storage.html",
+                "Crash recovery -> storage.html#crash-recovery", "Chaos and replay -> chaos.html",
+                "Native AOT -> targets.html#native-aot", "Browser tests -> targets.html#browser-tests",
+                "Generators and analysers -> targets.html#generators-and-analysers", "Server tests -> targets.html#server-tests",
+                "Hosting tests -> targets.html#hosting-tests", "Studio tests -> targets.html#studio-tests"
+            ];
+            Assert.Equal(expected, await cards.EvaluateAllAsync<string[]>(
+                "cards => cards.map(c => `${c.querySelector('h2, h3, h4').innerText.trim()} -> ${c.querySelector('.lc-card-action a').getAttribute('href')}`)"));
             foreach (int width in new[] { DocsSiteViewports.Desktop, DocsSiteViewports.NarrowPhone })
             {
                 await page.SetViewportSizeAsync(width, DocsSiteViewports.Height);
@@ -269,6 +317,8 @@ public sealed class DocsSiteAcceptanceTests
             await page.Keyboard.PressAsync("ArrowLeft");
             Assert.Equal("true", await tabs.Last.GetAttributeAsync("aria-selected"));
             await page.Keyboard.PressAsync("Home");
+            Assert.Equal("true", await tabs.First.GetAttributeAsync("aria-selected"));
+            Assert.True(await tabs.First.EvaluateAsync<bool>("tab => tab === document.activeElement"));
             foreach (var width in new[] { 1440, 360, 390 })
             {
                 await page.SetViewportSizeAsync(width, 900);
@@ -321,8 +371,10 @@ public sealed class DocsSiteAcceptanceTests
 
             await tabs.Last.PressAsync("ArrowDown");
             Assert.Equal("true", await tabs.First.GetAttributeAsync("aria-selected"));
+            Assert.True(await tabs.First.EvaluateAsync<bool>("tab => tab === document.activeElement"));
             await tabs.First.PressAsync("ArrowUp");
             Assert.Equal("true", await tabs.Last.GetAttributeAsync("aria-selected"));
+            Assert.True(await tabs.Last.EvaluateAsync<bool>("tab => tab === document.activeElement"));
             await tabs.Last.PressAsync("Home");
             Assert.True(await tabs.First.EvaluateAsync<bool>("tab => tab === document.activeElement"));
             await tabs.First.PressAsync("End");
@@ -418,6 +470,13 @@ public sealed class DocsSiteAcceptanceTests
                 var overflowElements = await page.EvaluateAsync<string>("""() => Array.from(document.querySelectorAll('body *')).filter(element => element.getBoundingClientRect().right > window.innerWidth + 1).slice(0, 8).map(element => element.tagName.toLowerCase() + '#' + element.id + '.' + Array.from(element.classList).join('.') + ':' + Math.round(element.getBoundingClientRect().right)).join(', ')""");
                 Assert.True(documentWidth <= width, $"The document overflows at {width}px: scroll width is {documentWidth}px. Elements: {overflowElements}");
                 Assert.Equal("auto", await table.EvaluateAsync<string>("element => getComputedStyle(element).overflowX"));
+                if (width <= DocsSiteViewports.Phone)
+                {
+                    // The table keeps its width and scrolls inside the article.
+                    Assert.True(await table.EvaluateAsync<bool>(
+                        "element => { element.scrollLeft = 1000; const moved = element.scrollLeft > 0; element.scrollLeft = 0; return moved; }"),
+                        $"The table does not scroll at {width}px.");
+                }
             }
 
             await page.GotoAsync(site.Url("api/Rowles.LeanCorpus.Index.Indexer.IndexWriter.html"));
@@ -448,14 +507,17 @@ public sealed class DocsSiteAcceptanceTests
             Assert.True(await code.CountAsync() > 0);
             var largestCodeBlock = await code.EvaluateAllAsync<int>("elements => Math.max(...elements.map(element => element.innerText.length))");
             Assert.True(largestCodeBlock >= 500, $"The representative large code block contains only {largestCodeBlock} characters.");
-            var preformattedBlock = page.Locator("article pre").First;
+            var blocks = page.Locator("article pre");
 
             foreach (var width in DocsSiteViewports.Widths)
             {
                 await page.SetViewportSizeAsync(width, DocsSiteViewports.Height);
                 var documentWidth = await page.EvaluateAsync<int>("() => document.documentElement.scrollWidth");
                 Assert.True(documentWidth <= width, $"A code block causes document overflow at {width}px: scroll width is {documentWidth}px.");
-                Assert.Equal("auto", await preformattedBlock.EvaluateAsync<string>("element => getComputedStyle(element).overflowX"));
+                // A line that is too long scrolls inside its own block, in every block.
+                Assert.Equal("", await blocks.EvaluateAllAsync<string>(
+                    "blocks => blocks.map((block, i) => { const box = [block, ...block.children].find(e => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0); return !box || ['auto', 'scroll'].includes(getComputedStyle(box).overflowX) ? '' : `block ${i}: ${box.scrollWidth} in ${box.clientWidth}`; }).filter(Boolean).join('; ')"));
+                Assert.True(await blocks.EvaluateAllAsync<bool>("blocks => blocks.every(b => b.getBoundingClientRect().right <= innerWidth + 1)"));
             }
         }
         catch
@@ -510,6 +572,17 @@ public sealed class DocsSiteAcceptanceTests
             await page.GotoAsync(site.Url("index.html"));
             var navigationToggle = page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Toggle navigation" });
             if (await navigationToggle.IsVisibleAsync()) await navigationToggle.ClickAsync();
+            foreach (string name in HeaderCategories)
+            {
+                var category = page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = name, Exact = true });
+                await category.ClickAsync();
+                Assert.Equal("true", await category.GetAttributeAsync("aria-expanded"));
+                Assert.Equal(1, await page.Locator(".lc-menu-category-toggle[aria-expanded='true']").CountAsync());
+                var panel = page.Locator("#" + await category.GetAttributeAsync("aria-controls"));
+                Assert.True(await panel.GetByRole(AriaRole.Link).First.IsVisibleAsync(), $"'{name}' shows no pages.");
+                await category.ClickAsync();
+                Assert.False(await panel.IsVisibleAsync(), $"'{name}' does not close.");
+            }
             var engine = page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Engine", Exact = true });
             await engine.WaitForAsync();
             await engine.PressAsync("Enter");
@@ -559,17 +632,18 @@ public sealed class DocsSiteAcceptanceTests
             await page.Locator(".lc-primary-nav").WaitForAsync();
             var navigationToggle = page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Toggle navigation" });
             var categoryButtons = page.Locator(".lc-menu-category-toggle");
-            Assert.Equal(5, await categoryButtons.CountAsync());
+            Assert.Equal(HeaderCategories, await categoryButtons.EvaluateAllAsync<string[]>("elements => elements.map(element => element.getAttribute('aria-label') ?? element.textContent.trim())"));
 
             foreach (var width in new[] { DocsSiteViewports.Laptop, DocsSiteViewports.Desktop, 1920 })
             {
                 await page.SetViewportSizeAsync(width, DocsSiteViewports.Height);
                 Assert.False(await navigationToggle.IsVisibleAsync(), $"The navigation drawer toggle remains visible at {width}px.");
-                Assert.True(await categoryButtons.First.IsVisibleAsync(), $"The category navigation is hidden at {width}px.");
+                foreach (var button in await categoryButtons.AllAsync())
+                    Assert.True(await button.IsVisibleAsync(), $"The category navigation is hidden at {width}px.");
                 var documentWidth = await page.EvaluateAsync<int>("() => document.documentElement.scrollWidth");
                 Assert.True(documentWidth <= width, $"The header overflows to {documentWidth}px at a {width}px viewport.");
                 var categoryHeights = await categoryButtons.EvaluateAllAsync<double[]>("elements => elements.map(element => element.getBoundingClientRect().height)");
-                Assert.All(categoryHeights, height => Assert.InRange(height, 0, 48));
+                Assert.All(categoryHeights, height => Assert.InRange(height, 1, 48));
             }
         }
         catch
@@ -626,7 +700,9 @@ public sealed class DocsSiteAcceptanceTests
                 null,
                 new PageWaitForFunctionOptions { Timeout = 10_000 });
             var darkPalette = await page.EvaluateAsync<string>(MermaidPaletteExpression);
-            Assert.NotEqual(lightPalette, darkPalette);
+            string[] light = lightPalette.Split('\n'), dark = darkPalette.Split('\n');
+            Assert.Equal(light.Length, dark.Length);
+            Assert.Empty(light.Where((palette, node) => palette == dark[node]));
 
             await themeControl.ClickAsync();
             await page.GetByText("Light", new PageGetByTextOptions { Exact = true }).ClickAsync();
@@ -736,6 +812,11 @@ public sealed class DocsSiteAcceptanceTests
                 }
 
                 Assert.True(await resultItems.CountAsync() > 0, $"Search for '{query.Text}' returned no results.");
+                foreach (string link in await resultItems.EvaluateAllAsync<string[]>("items => items.map(item => (item instanceof HTMLAnchorElement ? item : item.querySelector('a'))?.href ?? '')"))
+                {
+                    Assert.StartsWith(site.Url(""), link, StringComparison.Ordinal);
+                    Assert.Equal((link, 200), (link, (await page.Context.APIRequest.GetAsync(link)).Status));
+                }
                 if (query.ExpectedRoute is not null)
                 {
                     var resultRoutes = await resultItems.EvaluateAllAsync<string[]>("items => items.map(item => { const link = item instanceof HTMLAnchorElement ? item : item.querySelector('a'); return link?.getAttribute('href') ?? ''; })");
@@ -789,16 +870,12 @@ public sealed class DocsSiteAcceptanceTests
         {
             await page.GotoAsync(site.Url("getting-started/01-installation.html"));
             var themeControl = page.GetByTitle("Change theme");
-            var contrastRatios = await page.EvaluateAsync<double[]>(ContrastRatiosExpression);
-            Assert.Equal(2, contrastRatios.Length);
-            Assert.All(contrastRatios, ratio => Assert.True(ratio >= 4.5, $"Article text contrast is {ratio:F2}:1."));
+            Assert.Empty(await page.EvaluateAsync<string[]>(FaintTextExpression));
 
             await themeControl.ClickAsync();
             await page.GetByText("Dark", new PageGetByTextOptions { Exact = true }).ClickAsync();
             await page.WaitForFunctionAsync("() => document.documentElement.dataset.bsTheme === 'dark'");
-            contrastRatios = await page.EvaluateAsync<double[]>(ContrastRatiosExpression);
-            Assert.Equal(2, contrastRatios.Length);
-            Assert.All(contrastRatios, ratio => Assert.True(ratio >= 4.5, $"Dark theme article text contrast is {ratio:F2}:1."));
+            Assert.Empty(await page.EvaluateAsync<string[]>(FaintTextExpression));
         }
         catch
         {
@@ -851,8 +928,8 @@ public sealed class DocsSiteAcceptanceTests
             "changelog/text/2.0.0 - 2026-11-26.html",
             "changelog/engine/4.2.1 - 2026-12-20.html",
             "changelog/engine/4.2.0 - 2026-12-18.html",
-            "changelog/server/1.0.0-preview.2 - 2026-12-20.html",
-            "changelog/server/1.0.0-preview.1 - 2026-12-18.html",
+            "changelog/orchard/1.0.0-preview.2 - 2026-12-20.html",
+            "changelog/orchard/1.0.0-preview.1 - 2026-12-18.html",
             "changelog/di/1.0.0-preview.1 - 2026-12-18.html",
             "changelog/options/1.0.0-preview.1 - 2026-12-18.html",
             "getting-started/06-hosting.html",
@@ -941,7 +1018,18 @@ public sealed class DocsSiteAcceptanceTests
                 .ToArray();
             Assert.All(redirectRules, static rule => Assert.Equal(3, rule.Length));
             var redirectBySource = redirectRules.ToDictionary(static rule => rule[0], static rule => (rule[1], rule[2]), StringComparer.Ordinal);
-            Assert.Equal(LegacyImportRoutes.Length * 2, redirectBySource.Count);
+            Assert.Equal((LegacyImportRoutes.Length + MovedChangelogRoutes.Length) * 2, redirectBySource.Count);
+            foreach (var route in MovedChangelogRoutes)
+            {
+                foreach (var suffix in new[] { string.Empty, ".html" })
+                {
+                    var source = Uri.EscapeDataString($"/{route.OldPath}{suffix}").Replace("%2F", "/", StringComparison.Ordinal);
+                    var target = Uri.EscapeDataString($"/{route.NewPath}.html").Replace("%2F", "/", StringComparison.Ordinal);
+                    Assert.True(redirectBySource.TryGetValue(source, out var redirect), $"Missing moved changelog redirect: {source}");
+                    Assert.Equal((target, "301"), redirect);
+                }
+                Assert.True(File.Exists(Path.Combine(site.SiteDirectory, $"{route.NewPath}.html")), $"Missing moved changelog page: {route.NewPath}");
+            }
             foreach (var route in LegacyImportRoutes)
             {
                 foreach (var suffix in new[] { string.Empty, ".html" })
@@ -1018,6 +1106,10 @@ public sealed class DocsSiteAcceptanceTests
                 await page.EmulateMediaAsync(new PageEmulateMediaOptions { ReducedMotion = ReducedMotion.Reduce });
                 await page.GotoAsync(site.Url(layout.Route), new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle });
                 await page.WaitForFunctionAsync("() => document.fonts.status === 'loaded'");
+                // A wrong version is too few pixels to fail the comparison below.
+                Assert.Empty(await page.EvaluateAsync<string[]>(
+                    "version => [...document.querySelectorAll('pre code')].map(code => code.textContent.trim()).filter(text => /\\bLeanCorpus(\"|\\s)[^\\n]*?[Vv]ersion/.test(text) && !text.includes(version))",
+                    ReleasedEngineVersion(site.RepositoryRoot)));
 
                 if (layout.Dark)
                 {
@@ -1048,6 +1140,11 @@ public sealed class DocsSiteAcceptanceTests
 
         Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
     }
+
+    /// <summary>The newest version with a dated changelog. The pages tell readers to install that one, also while the next one is being made.</summary>
+    private static string ReleasedEngineVersion(string repositoryRoot)
+        => Directory.EnumerateFiles(Path.Combine(repositoryRoot, "changelog", "engine"), "* - *.md")
+            .Select(static file => Version.Parse(Path.GetFileName(file).Split(' ')[0])).Max()!.ToString();
 
     private static async Task AssertVisualBaselineAsync(BrowserSite site, IPage page, string name)
     {

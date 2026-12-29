@@ -21,7 +21,7 @@ public sealed partial class ActivityContractTests
     private static readonly string CoreSourceRoot = RepositoryPaths.FromRoot("src", "core", "Rowles.LeanCorpus");
 
     [Fact]
-    public void Span_names_follow_the_convention()
+    public void Engine_span_names_follow_the_convention()
     {
         var failures = SpanNames(OperationalSourceType).Concat(SpanNames(InvestigationSourceType))
             .Where(static name => !SpanName().IsMatch(name));
@@ -33,7 +33,7 @@ public sealed partial class ActivityContractTests
     }
 
     [Fact]
-    public void Spans_are_started_only_through_named_constants()
+    public void Engine_spans_are_started_only_through_named_constants()
     {
         var failures = CoreSources()
             .SelectMany(static file => LiteralSpanStart().Matches(File.ReadAllText(file))
@@ -43,7 +43,7 @@ public sealed partial class ActivityContractTests
     }
 
     [Fact]
-    public void Tag_keys_and_event_names_follow_the_convention()
+    public void Engine_tag_keys_and_event_names_follow_the_convention()
     {
         var keys = new List<string>();
         var events = new List<string>();
@@ -68,7 +68,7 @@ public sealed partial class ActivityContractTests
     }
 
     [Fact]
-    public void The_documented_inventory_matches_the_spans()
+    public void The_documented_inventory_matches_the_engine_spans()
     {
         var spans = SpanNames(OperationalSourceType).Concat(SpanNames(InvestigationSourceType))
             .ToHashSet(StringComparer.Ordinal);
@@ -124,4 +124,16 @@ public sealed partial class ActivityContractTests
 
     [GeneratedRegex(@"ActivityEvent\(\s*""(?<name>[^""]+)""", RegexOptions.CultureInvariant)]
     private static partial Regex EventName();
+
+    [Fact]
+    public void Spans_outside_the_engine_have_named_constants()
+    {
+        string separator = Path.DirectorySeparatorChar.ToString();
+        var literals = Directory.EnumerateFiles(RepositoryPaths.FromRoot("src"), "*.cs", SearchOption.AllDirectories)
+            .Where(file => !file.StartsWith(CoreSourceRoot + separator, StringComparison.Ordinal) && !file.Contains($"{separator}obj{separator}", StringComparison.Ordinal)
+                && !file.Contains($"{separator}devops{separator}", StringComparison.Ordinal))
+            .SelectMany(static file => LiteralSpanStart().Matches(File.ReadAllText(file)).Select(match => $"{Path.GetFileName(file)}: {match.Value}"));
+
+        Assert.Empty(literals);
+    }
 }

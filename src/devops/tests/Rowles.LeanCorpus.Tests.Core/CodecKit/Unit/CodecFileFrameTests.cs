@@ -1,4 +1,5 @@
 using System.Buffers;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Storage;
 
 namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit;
 [Category(TestCategory.Unit)]
@@ -116,16 +117,25 @@ public sealed class CodecFileFrameTests : IDisposable
     public void Complete_FinalisesSessionExplicitly()
     {
         string path = TempFile("explicit-complete.lccf");
-        using var output = new IndexOutput(path, durable: false);
-        using CodecWriteSession session = CodecFileWriter.Begin(output, FormatId, 7);
+        ulong checksum;
+        using (var output = new IndexOutput(path, durable: false))
+        {
+            using CodecWriteSession session = CodecFileWriter.Begin(output, FormatId, 7);
 
-        session.Output.WriteBytes([0x10, 0x20, 0x30]);
-        session.Complete();
+            session.Output.WriteBytes([0x10, 0x20, 0x30]);
+            session.Complete();
 
-        Assert.Equal(3, session.Metadata.BodyLength);
-        Assert.NotEqual(0ul, session.Metadata.StoredChecksum);
-        Assert.Throws<InvalidOperationException>(() => session.Output.WriteByte(0x40));
-        Assert.Throws<InvalidOperationException>(() => session.Complete());
+            Assert.Equal(3, session.Metadata.BodyLength);
+            checksum = session.Metadata.StoredChecksum;
+            Assert.Throws<InvalidOperationException>(() => session.Output.WriteByte(0x40));
+            Assert.Throws<InvalidOperationException>(() => session.Complete());
+        }
+
+        using var input = new IndexInput(path);
+        using var frame = CodecFileReader.Open(input, Descriptor());
+        frame.ValidateChecksum();
+        Assert.Equal(checksum, frame.Metadata.StoredChecksum);
+        Assert.Equal([0x10, 0x20, 0x30], frame.ReadBody());
     }
 
     [Fact(DisplayName = "Disposal without Complete never writes a footer")]
@@ -249,10 +259,13 @@ public sealed class CodecFileFrameTests : IDisposable
         AssertOpenError(path, CodecFileErrorCode.InvalidFormatIdentifier);
     }
 
-    [Fact(DisplayName = "Open rejects non-positive format version")]
-    public void Open_InvalidFormatVersion_ThrowsStructuredError()
+    [Theory(DisplayName = "Open rejects non-positive format version")]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(int.MinValue)]
+    public void Open_InvalidFormatVersion_ThrowsStructuredError(int version)
     {
-        string path = CorruptValidFrame("invalid-format-version.lccf", bytes => Array.Clear(bytes, 6, 4));
+        string path = CorruptValidFrame($"invalid-format-version-{version}.lccf", bytes => BitConverter.TryWriteBytes(bytes.AsSpan(6), version));
 
         AssertOpenError(path, CodecFileErrorCode.UnsupportedFormatVersion);
     }
@@ -486,6 +499,112 @@ public sealed class CodecFileFrameTests : IDisposable
         Assert.Equal(3, session.Metadata.BodyLength);
         Assert.Equal(session.Metadata.BodyStart, input.Position);
         AssertError(CodecFileErrorCode.ChecksumMismatch, session.ValidateChecksum);
+    }
+
+    [Fact(DisplayName = "Catalogue open enforces the checksum policy of the format")]
+    public void Open_CatalogueChecksumMismatch_ThrowsStructuredError()
+    {
+        string path = WriteFrame("catalogue-checksum-mismatch.lccf", [0x01], CodecFileChecksumAlgorithm.None);
+        using var input = new IndexInput(path);
+
+        AssertError(
+            CodecFileErrorCode.UnsupportedChecksumAlgorithm,
+            () => CodecFileReader.Open(input, Catalogue(Version(7, readable: true))));
+    }
+
+    [Fact(DisplayName = "A body input reads the file its session opened after the file is replaced")]
+    public void OpenBodyInput_FileReplaced_ReadsTheOpenedFile()
+    {
+        string path = WriteFrame("replaced.lccf", "first"u8.ToArray());
+        string replacement = WriteFrame("replacement.lccf", "other"u8.ToArray());
+        using var input = new IndexInput(path);
+        using CodecReadSession session = CodecFileReader.Open(input);
+        using var bodyInput = new IndexInput(path);
+        using CodecBodyReadSession bodySession = CodecFileReader.OpenSupported(bodyInput, Descriptor());
+
+        File.Move(path, TempFile("replaced-old.lccf"));
+        File.Move(replacement, path);
+        using IndexInput body = session.OpenBodyInput();
+        using IndexInput supportedBody = bodySession.OpenBodyInput();
+
+        Assert.Equal("first"u8.ToArray(), body.ReadBytesAt(0, 5));
+        Assert.Equal("first"u8.ToArray(), supportedBody.ReadBytesAt(0, 5));
+    }
+
+    [Fact(DisplayName = "A body input and its session can be disposed in any order")]
+    public void OpenBodyInput_IsDisposedOnItsOwn()
+    {
+        string path = WriteFrame("own-lifetime.lccf", "first"u8.ToArray());
+        var input = new IndexInput(path);
+        CodecReadSession session = CodecFileReader.Open(input, ownsInput: true);
+        IndexInput first = session.OpenBodyInput();
+        IndexInput second = session.OpenBodyInput();
+
+        first.Dispose();
+        Assert.Equal("first"u8.ToArray(), session.ReadBody());
+        session.Dispose();
+        using IndexInput third = second.OpenSlice(1, 3);
+        second.Dispose();
+
+        Assert.Equal("irs"u8.ToArray(), third.ReadBytesAt(0, 3));
+    }
+
+    [Theory(DisplayName = "An owned input is closed however early the frame is refused")]
+    [InlineData("magic")]
+    [InlineData("limit")]
+    [InlineData("format")]
+    [InlineData("version")]
+    [InlineData("checksum")]
+    public void Open_OwnedInput_IsClosedOnEveryFailure(string failure)
+    {
+        string path = WriteFrame(
+            "owned.lccf",
+            [0x01],
+            failure == "checksum" ? CodecFileChecksumAlgorithm.None : CodecFileChecksumAlgorithm.XxHash64,
+            failure == "format" ? "test.other" : FormatId);
+        if (failure == "magic")
+            File.WriteAllBytes(path, new byte[64]);
+        CodecOptions? options = failure == "limit" ? new CodecOptions { MaxCodecFileBytes = 1 } : null;
+        CodecCatalog catalogue = Catalogue(Version(failure == "version" ? 8 : 7, readable: true));
+
+        var first = new IndexInput(path);
+        Assert.Throws<CodecFileException>(() => CodecFileReader.Open(first, catalogue, options, ownsInput: true));
+        Assert.Throws<ObjectDisposedException>(() => first.ReadByte());
+
+        if (failure == "version")
+            return;
+        var second = new IndexInput(path);
+        Assert.Throws<CodecFileException>(() => CodecFileReader.Open(second, Descriptor(), options, ownsInput: true));
+        Assert.Throws<ObjectDisposedException>(() => second.ReadByte());
+    }
+
+    [Fact(DisplayName = "A frame with a failed write cannot be completed")]
+    public void Complete_AfterFailedWrite_Throws()
+    {
+        string root = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("chaos"), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            FailWriteThenComplete(root);
+        }
+        finally
+        {
+            TestDirectoryFixture.TryDeleteDirectory(root);
+        }
+    }
+
+    private static void FailWriteThenComplete(string root)
+    {
+        string path = Path.Combine(root, "failed-write.lccf");
+        using var faults = new StorageFaultPlan(root, new StorageRule(FileOperation.Write, StorageEffect.Fail, ".lccf"));
+        using var output = new IndexOutput(path, durable: false);
+        using CodecWriteSession session = CodecFileWriter.Begin(output, FormatId, 7);
+        byte[] body = new byte[200_000];
+
+        Assert.ThrowsAny<IOException>(() => session.Output.WriteBytes(body));
+
+        Assert.Throws<InvalidOperationException>(() => session.Output.WriteByte(1));
+        Assert.Throws<InvalidOperationException>(session.Complete);
     }
 
     private string WriteFrame(

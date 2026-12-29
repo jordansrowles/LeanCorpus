@@ -12,6 +12,8 @@ public sealed class CharFilterOffsetCorrectionTests
 
         Assert.Equal("prefix target", result.Text);
         AssertTargetOffsets(result, source, 10, 16);
+        // Also when the text goes on after it.
+        AssertTargetOffsets(Apply(source + " after", new PatternReplaceCharFilter(@"\d+", "")), source + " after", 10, 16);
     }
 
     [Fact(DisplayName = "Char filter offsets: insertion before token maps to original source")]
@@ -34,14 +36,14 @@ public sealed class CharFilterOffsetCorrectionTests
         AssertTargetOffsets(result, source, 3, 9);
     }
 
-    [Fact(DisplayName = "Char filter offsets: HTML entity collapse maps token to original source")]
-    public void HtmlEntityCollapseMapsTokenToOriginalSource()
+    [Fact(DisplayName = "Char filter offsets: HTML entity maps token to original source")]
+    public void HtmlEntityMapsTokenToOriginalSource()
     {
-        const string source = "&amp;target";
+        const string source = "&nbsp;target";
         CharFilterResult result = Apply(source, new HtmlStripCharFilter());
 
-        Assert.Equal(" target", result.Text);
-        AssertTargetOffsets(result, source, 5, 11);
+        Assert.Equal("\u00a0target", result.Text);
+        AssertTargetOffsets(result, source, 6, 12);
     }
 
     [Fact(DisplayName = "Char filter offsets: shorter regex replacement maps following token")]
@@ -86,6 +88,8 @@ public sealed class CharFilterOffsetCorrectionTests
 
         Assert.Equal(" target", result.Text);
         AssertTargetOffsets(result, source, 8, 14);
+        // Also when the text goes on after it.
+        AssertTargetOffsets(Apply(source + " after", filter), source + " after", 8, 14);
     }
 
     [Fact(DisplayName = "Char filter offsets: source positions count UTF-16 code units")]

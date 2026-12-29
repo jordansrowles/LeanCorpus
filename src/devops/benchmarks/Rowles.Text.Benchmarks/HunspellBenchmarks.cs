@@ -153,7 +153,7 @@ walk/RD
         return new LuceneDictionary(affix, dictionary);
     }
 
-    // --- Build ---
+    #region Build
 
     [Benchmark(Description = "LeanCorpus build, uncached")]
     [BenchmarkCategory("build")]
@@ -166,7 +166,9 @@ walk/RD
     [MethodImpl(MethodImplOptions.NoInlining)]
     public LuceneDictionary LuceneNet_Build() => BuildLuceneDictionary();
 
-    // --- Lookup ---
+    #endregion
+
+    #region Lookup
 
     [Benchmark(Description = "LeanCorpus lookup")]
     [BenchmarkCategory("lookup")]
@@ -197,7 +199,9 @@ walk/RD
         return count;
     }
 
-    // --- Pipeline ---
+    #endregion
+
+    #region Pipeline
 
     [Benchmark(Description = "LeanCorpus HunspellStemFilter")]
     [BenchmarkCategory("pipeline")]
@@ -233,4 +237,6 @@ walk/RD
 
         return count;
     }
+
+    #endregion
 }

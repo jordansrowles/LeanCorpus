@@ -7,18 +7,17 @@ public sealed class SimpleAnalyser : IThreadLocalAnalyser
 {
     private readonly LetterTokeniser _tokeniser = new();
     private readonly List<(int Start, int End)> _offsetBuf = new();
-    private readonly TokenTextCache _internCache;
     private readonly int _internCacheSize;
-    private char[] _lowerBuf = new char[64];
+    private readonly char[] _lowerBuf = new char[256];
 
     /// <summary>
     /// Initialises a new <see cref="SimpleAnalyser"/>.
     /// </summary>
-    /// <param name="internCacheSize">Maximum number of token strings retained for reuse. Defaults to 4096.</param>
+    /// <param name="internCacheSize">Has no effect: the analyser passes tokens on without creating strings. It must not be negative.</param>
     public SimpleAnalyser(int internCacheSize = 4096)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(internCacheSize);
         _internCacheSize = internCacheSize;
-        _internCache = new TokenTextCache(internCacheSize);
     }
 
     /// <inheritdoc/>
@@ -33,13 +32,10 @@ public sealed class SimpleAnalyser : IThreadLocalAnalyser
         {
             var (start, end) = _offsetBuf[i];
             int length = end - start;
-            if (length > _lowerBuf.Length)
-                _lowerBuf = new char[Math.Max(_lowerBuf.Length * 2, length)];
-
-            input.Slice(start, length).ToLowerInvariant(_lowerBuf.AsSpan(0, length));
-            var lowerSpan = _lowerBuf.AsSpan(0, length);
-            string text = _internCache.GetOrAdd(lowerSpan);
-            sink.Add(text.AsSpan(), start, end);
+            // A longer array is not kept, because a text that needs one is rare.
+            Span<char> lower = length <= _lowerBuf.Length ? _lowerBuf.AsSpan(0, length) : new char[length];
+            input[start..end].ToLowerInvariant(lower);
+            sink.Add(lower, start, end);
         }
     }
 }

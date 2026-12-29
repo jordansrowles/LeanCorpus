@@ -68,6 +68,8 @@ public sealed class ClosedVocabularyCatalogTests
         Assert.True(RemoteBenchmarkStateCatalog.IsTerminal("timed-out"));
         Assert.False(RemoteBenchmarkStateCatalog.IsTerminal("unknown"));
         Assert.False(RemoteBenchmarkStateCatalog.TryParse("Succeeded", out _));
+        Assert.Equal(["succeeded", "failed", "cancelled", "timed-out"], RemoteBenchmarkStateCatalog.All
+            .Select(static descriptor => descriptor.Name).Where(RemoteBenchmarkStateCatalog.IsTerminal));
     }
 
     [Fact]
@@ -80,6 +82,13 @@ public sealed class ClosedVocabularyCatalogTests
             TestExecutionOutcomeReportCatalog.CountedLabels);
         Assert.Equal("Incomplete", TestExecutionOutcomeReportCatalog.GetLabel(TestExecutionOutcome.DiscoveryFailure));
         Assert.Equal("InfrastructureError", TestExecutionOutcomeReportCatalog.GetLabel(TestExecutionOutcome.InfrastructureFailure));
+        Assert.Equal(
+            [
+                (TestExecutionOutcome.Passed, "Passed"), (TestExecutionOutcome.AssertionFailure, "Failed"), (TestExecutionOutcome.Crashed, "Crashed"),
+                (TestExecutionOutcome.Hung, "Hung"), (TestExecutionOutcome.Cancelled, "Cancelled"), (TestExecutionOutcome.DiscoveryFailure, "Incomplete"),
+                (TestExecutionOutcome.Incomplete, "Incomplete"), (TestExecutionOutcome.InfrastructureFailure, "InfrastructureError")
+            ],
+            TestExecutionOutcomeReportCatalog.All.Select(static descriptor => (descriptor.Outcome, TestExecutionOutcomeReportCatalog.GetLabel(descriptor.Outcome))));
     }
 
     [Fact]

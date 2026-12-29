@@ -77,7 +77,6 @@ public sealed class ScoreDocTests
     {
         var doc = new ScoreDoc(5, 0.99f);
         var s = doc.ToString();
-        Assert.Contains("5", s);
-        Assert.Contains("0.99", s);
+        Assert.Equal(FormattableString.CurrentCulture($"ScoreDoc {{ DocId = 5, Score = {0.99f} }}"), s);
     }
 }

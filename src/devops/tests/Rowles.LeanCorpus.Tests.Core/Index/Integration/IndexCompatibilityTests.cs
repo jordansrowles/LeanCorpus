@@ -189,6 +189,8 @@ public sealed class IndexCompatibilityTests : IClassFixture<TestDirectoryFixture
         WriteCodecKitVersion(directory, "*.dic", CodecConstants.TermDictionaryVersion + 1);
 
         Assert.Throws<InvalidDataException>(() => new IndexSearcher(directory));
+        // Recovery itself refuses the commit, before a reader opens the file.
+        Assert.Throws<InvalidDataException>(() => IndexRecovery.RecoverLatestCommit(directory.DirectoryPath, cleanupOrphans: false));
     }
 
     [Fact]

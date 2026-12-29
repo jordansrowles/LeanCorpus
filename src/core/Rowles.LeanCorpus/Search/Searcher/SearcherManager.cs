@@ -138,9 +138,9 @@ public sealed class SearcherManager : IDisposable
         return OpenSearcher(latestCommit);
     }
 
-    private IndexSearcher OpenSearcher(Index.IndexRecovery.RecoveryResult? validatedCommit)
+    private IndexSearcher OpenSearcher(Index.IndexRecovery.RecoveryResult? validatedCommit, IndexSearcher? previous = null)
     {
-        var searcher = new IndexSearcher(_directory, _config.SearcherConfig, _writerSimilarity, validatedCommit, _queryCache);
+        var searcher = new IndexSearcher(_directory, _config.SearcherConfig, _writerSimilarity, validatedCommit, _queryCache, previous);
 
         // The searcher opens a newer commit when a merge removed the validated one's files in the meantime.
         var commit = searcher.OpenedCommit;
@@ -192,7 +192,7 @@ public sealed class SearcherManager : IDisposable
             return null;
         }
 
-        var replacement = OpenSearcher(latestCommit);
+        var replacement = OpenSearcher(latestCommit, current);
         _queryCache?.Invalidate();
         return replacement;
     }

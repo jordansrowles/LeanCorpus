@@ -25,9 +25,6 @@ public sealed class BlockPostingsWriterTests : IDisposable
         TestDirectoryFixture.TryDeleteDirectory(_tempDir);
     }
 
-    /// <summary>
-    /// Verifies the Round-trip: Write Then Read Back Doc IDs Match scenario.
-    /// </summary>
     /// <param name="count">The count value for the test case.</param>
     [Theory(DisplayName = "Round-trip: Write Then Read Back Doc IDs Match")]
     [InlineData(1)]
@@ -38,82 +35,44 @@ public sealed class BlockPostingsWriterTests : IDisposable
     [InlineData(10000)]
     public void RoundTrip_WriteThenReadBack_DocIdsMatch(int count)
     {
-        // Generate sequential doc IDs with freq=1
-        var docIds = new int[count];
-        for (int i = 0; i < count; i++)
-            docIds[i] = i * 3; // gaps of 3
+        int[] docIds = [.. Enumerable.Range(0, count).Select(static i => i * 3 + 1 + i % 2)];
 
-        var docPath = Path.Combine(_tempDir, $"test_{count}.doc");
+        var (path, metadata) = Write($"test_{count}.doc", docIds.Select(static doc => (doc, 1)));
 
-        // Write
-        TermPostingMetadata meta;
-        using (var docOut = new IndexOutput(docPath))
-        {
-            using var writer = new BlockPostingsWriter(docOut);
-            writer.StartTerm();
-            for (int i = 0; i < count; i++)
-                writer.AddPosting(docIds[i], 1);
-            meta = writer.FinishTerm();
-        }
-
-        Assert.Equal(count, meta.DocFreq);
-        Assert.True(new FileInfo(docPath).Length > 0, "Output file should not be empty");
-
-        if (count == 1)
-            Assert.Equal(docIds[0], meta.SingletonDocId);
-        else
-            Assert.Equal(-1, meta.SingletonDocId);
+        Assert.Equal(count, metadata.DocFreq);
+        Assert.Equal(count == 1 ? docIds[0] : -1, metadata.SingletonDocId);
+        Assert.Equal(docIds.Select(static doc => (doc, 1)), Read(path, metadata));
     }
 
-    /// <summary>
-    /// Verifies the Round-trip: Frequencies Preserved scenario.
-    /// </summary>
     [Fact(DisplayName = "Round-trip: Frequencies Preserved")]
     public void RoundTrip_FrequenciesPreserved()
     {
-        var docPath = Path.Combine(_tempDir, "freq_test.doc");
-        int count = 200;
+        // Two packed blocks and a tail. One frequency is large, so its block needs more bits.
+        (int, int)[] postings = [.. Enumerable.Range(0, 300).Select(static i => (i, i == 150 ? 70_000 : i % 5 + 1))];
 
-        using (var docOut = new IndexOutput(docPath))
-        {
-            using var writer = new BlockPostingsWriter(docOut);
-            writer.StartTerm();
-            for (int i = 0; i < count; i++)
-                writer.AddPosting(i, (i % 5) + 1); // freq 1-5
-            writer.FinishTerm();
-        }
+        var (path, metadata) = Write("freq_test.doc", postings);
 
-        // Verify file was written (read-back will be tested after PostingsEnum rewrite)
-        Assert.True(new FileInfo(docPath).Length > 0);
+        Assert.Equal(postings, Read(path, metadata));
     }
 
-    /// <summary>
-    /// Verifies the Skip Data: Written For Full Blocks scenario.
-    /// </summary>
     [Fact(DisplayName = "Skip Data: Written For Full Blocks")]
     public void SkipData_WrittenForFullBlocks()
     {
-        var docPath = Path.Combine(_tempDir, "skip_test.doc");
-        int count = 5000; // should produce ~39 blocks → 39 skip entries
+        const int Count = 5000; // 39 full blocks and a tail of 8
+        var (path, metadata) = Write("skip_test.doc", Enumerable.Range(0, Count).Select(static i => (i * 2, i / 128 + 1)));
 
-        TermPostingMetadata meta;
-        using (var docOut = new IndexOutput(docPath))
-        {
-            using var writer = new BlockPostingsWriter(docOut);
-            writer.StartTerm();
-            for (int i = 0; i < count; i++)
-                writer.AddPosting(i, 1);
-            meta = writer.FinishTerm();
-        }
+        using var input = new IndexInput(path);
+        using var postings = BlockPostingsEnum.Create(input, metadata.DocStartOffset, metadata.SkipOffset, metadata.DocFreq);
+        var entries = postings.SkipEntries.ToArray();
 
-        Assert.Equal(count, meta.DocFreq);
-        Assert.True(meta.SkipOffset > 0, "Skip data offset should be positive");
-        Assert.True(meta.SkipOffset > meta.DocStartOffset, "Skip data should come after doc data");
+        Assert.Equal(Enumerable.Range(1, 39).Select(static block => (block * 128 - 1) * 2), entries.Select(static entry => entry.LastDocId));
+        Assert.Equal(Enumerable.Range(1, 39), entries.Select(static entry => (int)entry.MaxFreqInBlock));
+        Assert.Equal(0, entries[0].DocByteOffset);
+        Assert.Equal(entries.Select(static entry => entry.DocByteOffset).Distinct().Order(), entries.Select(static entry => entry.DocByteOffset));
+        Assert.Equal(9000, postings.Advance(8999));
+        Assert.Equal(4500 / 128 + 1, postings.Freq);
     }
 
-    /// <summary>
-    /// Verifies the Singleton: Doc Freq One scenario.
-    /// </summary>
     [Fact(DisplayName = "Singleton: Doc Freq One")]
     public void Singleton_DocFreqOne()
     {
@@ -132,66 +91,26 @@ public sealed class BlockPostingsWriterTests : IDisposable
         Assert.Equal(42, meta.SingletonDocId);
     }
 
-    /// <summary>
-    /// Verifies the Positions: Written To Separate File scenario.
-    /// </summary>
-    [Fact(DisplayName = "Positions: Written To Separate File")]
-    public void Positions_WrittenToSeparateFile()
-    {
-        var docPath = Path.Combine(_tempDir, "pos_doc.doc");
-        var posPath = Path.Combine(_tempDir, "pos_doc.pos");
-
-        using (var docOut = new IndexOutput(docPath))
-        using (var posOut = new IndexOutput(posPath))
-        {
-            using var writer = new BlockPostingsWriter(docOut, posOut);
-            writer.StartTerm();
-            for (int i = 0; i < 200; i++)
-            {
-                writer.AddPosting(i, 3);
-                writer.AddPosition(0);
-                writer.AddPosition(5);
-                writer.AddPosition(10);
-            }
-            writer.FinishTerm();
-        }
-
-        Assert.True(new FileInfo(docPath).Length > 0, "Doc file should contain data");
-        Assert.True(new FileInfo(posPath).Length > 0, "Position file should contain data");
-    }
-
-    /// <summary>
-    /// Verifies the Multiple Terms: Independent Metadata scenario.
-    /// </summary>
     [Fact(DisplayName = "Multiple Terms: Independent Metadata")]
     public void MultipleTerms_IndependentMetadata()
     {
-        var docPath = Path.Combine(_tempDir, "multi_term.doc");
-
-        TermPostingMetadata meta1, meta2;
-        using (var docOut = new IndexOutput(docPath))
+        (int, int)[] first = [.. Enumerable.Range(0, 150).Select(static i => (i, 1))];
+        (int, int)[] second = [.. Enumerable.Range(200, 300).Select(static i => (i, 2))];
+        var path = Path.Combine(_tempDir, "multi_term.doc");
+        TermPostingMetadata one, two;
+        using (var output = new IndexOutput(path))
         {
-            using var writer = new BlockPostingsWriter(docOut);
-
-            writer.StartTerm();
-            for (int i = 0; i < 150; i++)
-                writer.AddPosting(i, 1);
-            meta1 = writer.FinishTerm();
-
-            writer.StartTerm();
-            for (int i = 200; i < 500; i++)
-                writer.AddPosting(i, 2);
-            meta2 = writer.FinishTerm();
+            using var writer = new BlockPostingsWriter(output);
+            one = WriteTerm(writer, first);
+            two = WriteTerm(writer, second);
         }
 
-        Assert.Equal(150, meta1.DocFreq);
-        Assert.Equal(300, meta2.DocFreq);
-        Assert.True(meta2.DocStartOffset > meta1.DocStartOffset, "Second term should start after first");
+        Assert.Equal(150, one.DocFreq);
+        Assert.Equal(300, two.DocFreq);
+        Assert.Equal(first, Read(path, one));
+        Assert.Equal(second, Read(path, two));
     }
 
-    /// <summary>
-    /// Verifies the Large Scale: 100 K Postings Completes Without Error scenario.
-    /// </summary>
     [Fact(DisplayName = "Large Scale: 100 K Postings Completes Without Error")]
     public void LargeScale_100KPostings_CompletesWithoutError()
     {
@@ -210,5 +129,31 @@ public sealed class BlockPostingsWriterTests : IDisposable
         Assert.Equal(100_000, meta.DocFreq);
         // 100K/128 = 781 full blocks + 32 tail
         Assert.True(meta.SkipOffset > 0);
+    }
+
+    private (string Path, TermPostingMetadata Metadata) Write(string name, IEnumerable<(int Doc, int Freq)> postings)
+    {
+        var path = Path.Combine(_tempDir, name);
+        using var output = new IndexOutput(path);
+        using var writer = new BlockPostingsWriter(output);
+        return (path, WriteTerm(writer, postings));
+    }
+
+    private static TermPostingMetadata WriteTerm(BlockPostingsWriter writer, IEnumerable<(int Doc, int Freq)> postings)
+    {
+        writer.StartTerm();
+        foreach (var (doc, freq) in postings)
+            writer.AddPosting(doc, freq);
+        return writer.FinishTerm();
+    }
+
+    private static List<(int Doc, int Freq)> Read(string path, TermPostingMetadata metadata)
+    {
+        using var input = new IndexInput(path);
+        using var postings = BlockPostingsEnum.Create(input, metadata.DocStartOffset, metadata.SkipOffset, metadata.DocFreq);
+        var read = new List<(int, int)>();
+        while (postings.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+            read.Add((postings.DocId, postings.Freq));
+        return read;
     }
 }

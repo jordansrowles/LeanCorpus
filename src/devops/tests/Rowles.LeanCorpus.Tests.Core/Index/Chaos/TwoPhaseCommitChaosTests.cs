@@ -93,9 +93,9 @@ public sealed class TwoPhaseCommitChaosTests : IClassFixture<ChaosDirectoryFixtu
     }
 
     [Property(DisplayName = "Rollback followed by Commit produces consistent state")]
-    public void RollbackThenCommit_Consistent(int seed)
+    public void RollbackThenCommit_KeepsOnlyTheLaterDocument(int seed)
     {
-        var dir = new MMapDirectory(System.IO.Path.Combine(_fixture.Path, $"twophase_rb_{seed}"));
+        var dir = new MMapDirectory(System.IO.Path.Combine(_fixture.Path, $"twophase_rb_{seed}_{Guid.NewGuid():N}"));
         using var writer = new IndexWriter(dir, new IndexWriterConfig { MaxBufferedDocs = 3 });
 
         writer.AddDocument(CreateDoc("body", "rolled back"));
@@ -106,6 +106,8 @@ public sealed class TwoPhaseCommitChaosTests : IClassFixture<ChaosDirectoryFixtu
         writer.Commit();
 
         Assert.False(writer.HasPreparedCommit);
+        using var searcher = new IndexSearcher(dir);
+        Assert.Equal((0, 1), (searcher.Count(new TermQuery("body", "rolled")), searcher.Count(new TermQuery("body", "after"))));
     }
 
     private static LeanDocument CreateDoc(string field, string value)

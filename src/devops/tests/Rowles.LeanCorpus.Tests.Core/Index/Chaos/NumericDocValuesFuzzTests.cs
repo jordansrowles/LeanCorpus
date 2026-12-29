@@ -37,7 +37,7 @@ public sealed class NumericDocValuesFuzzTests : IClassFixture<ChaosDirectoryFixt
 
         Assert.Equal(values.Length, actual.Length);
         for (int i = 0; i < values.Length; i++)
-            Assert.Equal(values[i], actual[i], 0.0001);
+            Assert.Equal(BitConverter.DoubleToInt64Bits(values[i]), BitConverter.DoubleToInt64Bits(actual[i]));
     }
 
     /// <summary>

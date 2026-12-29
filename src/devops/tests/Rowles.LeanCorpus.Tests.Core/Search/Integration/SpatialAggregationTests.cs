@@ -175,6 +175,7 @@ public sealed class SpatialAggregationTests : IDisposable
         }
 
         using var searcher = new IndexSearcher(new MMapDirectory(_directoryPath));
+        Assert.Single(searcher.GetSegmentReaders());
         ISearchAggregationRequest[] requests =
         [
             new GeoDistanceAggregationRequest(
@@ -196,6 +197,10 @@ public sealed class SpatialAggregationTests : IDisposable
         GeoBoundsAggregationResult bounds = Assert.IsType<GeoBoundsAggregationResult>(results[2]);
         Assert.Equal(2, bounds.ContributingDocumentCount);
         Assert.True(bounds.Bounds!.Value.CrossesDateline);
+        Assert.Equal(179, bounds.Bounds.Value.West, 4);
+        Assert.Equal(-179, bounds.Bounds.Value.East, 4);
+        Assert.Equal(0, bounds.Bounds.Value.South, 4);
+        Assert.Equal(0, bounds.Bounds.Value.North, 4);
     }
 
     [Fact(DisplayName = "Shape metadata aggregations require complete Shape DocValues before query traversal")]
@@ -329,6 +334,8 @@ public sealed class SpatialAggregationTests : IDisposable
         Assert.Null(Assert.IsType<GeoCentroidAggregationResult>(results[0]).Dimension);
         Assert.Equal(0, Assert.IsType<GeoCentroidAggregationResult>(results[0]).ContributingDocumentCount);
         Assert.Null(Assert.IsType<GeoBoundsAggregationResult>(results[1]).Bounds);
+        Assert.Equal(0, Assert.IsType<GeoBoundsAggregationResult>(results[1]).ContributingDocumentCount);
+        Assert.Equal([("centre", "location"), ("bounds", "location")], results.Select(static result => (result.Name, result.Field)));
     }
 
     [Fact(DisplayName = "Geo distance ranges are half-open and count each multi-valued document once per bucket")]

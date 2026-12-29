@@ -1,3 +1,6 @@
+using Rowles.LeanCorpus.Search.Queries;
+using Rowles.LeanCorpus.Document.Fields;
+using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Index;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
@@ -17,22 +20,35 @@ public sealed class LocalIndexStoreTests
     {
         string root = RepositoryTemporaryStorage.NewPath("server-tests", "lean-corpus-recovery-");
         PhysicalIndexId id = PhysicalIndexId.New();
+        LocalIndexDescriptor descriptor = new(id,
+            new IndexSchema([new IndexFieldDefinition("content", IndexFieldType.Text, true, true)], new Dictionary<string, AnalysisDefinition>()),
+            "recovery-schema", new MutableIndexSettings(null, null, "content", null));
         string target = Path.Combine(root, id.Value);
         string previous = Path.Combine(root, $".previous-{id.Value}-recovery");
         try
         {
-            Directory.CreateDirectory(target);
-            await File.WriteAllTextAsync(Path.Combine(target, "marker"), "old");
+            await using (LocalIndexStore first = new(root, TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(1)))
+            {
+                LocalIndexHandle handle = await first.CreateAsync(descriptor);
+                var document = new LeanDocument();
+                document.Add(new TextField("content", "kept"));
+                handle.Runtime.Writer.AddDocument(document);
+                handle.Runtime.MarkWrite();
+                Assert.True(await handle.CommitAsync() is CommitPublished);
+            }
+            // An install that moved the old index away and then stopped.
             Directory.Move(target, previous);
             Directory.CreateDirectory(Path.Combine(root, $".install-{id.Value}-staging"));
             Directory.CreateDirectory(Path.Combine(root, $".failed-{id.Value}-failed"));
 
             await using LocalIndexStore store = new(root, TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(1));
-            Assert.True(File.Exists(Path.Combine(target, "marker")));
             Assert.False(Directory.Exists(previous));
             Assert.False(Directory.Exists(Path.Combine(root, $".install-{id.Value}-staging")));
             Assert.False(Directory.Exists(Path.Combine(root, $".failed-{id.Value}-failed")));
             Assert.Equal(id, Assert.Single(store.List()));
+            LocalIndexHandle recovered = await store.OpenAsync(descriptor, LocalIndexOpenMode.ReadWrite, TestContext.Current.CancellationToken);
+            using var lease = recovered.Runtime.Searchers.AcquireLease();
+            Assert.Equal(1, lease.Searcher.Search(new TermQuery("content", "kept"), 10, TestContext.Current.CancellationToken).TotalHits);
         }
         finally
         {
@@ -84,9 +100,17 @@ public sealed class LocalIndexStoreTests
                 "reopen-schema", new MutableIndexSettings(null, null, "content", null));
             LocalIndexHandle oldHandle = await store.CreateAsync(descriptor);
             Guid oldRuntime = oldHandle.GetLifecycleDiagnostics().RuntimeId;
-            await oldHandle.DisposeAsync();
+            // The old owner cannot close while an operation runs, and opening waits for it.
+            var operation = await oldHandle.EnterOperationAsync(TestContext.Current.CancellationToken);
+            Task closing = oldHandle.DisposeAsync().AsTask();
+            Task<LocalIndexHandle> opening = store.OpenAsync(descriptor, LocalIndexOpenMode.ReadWrite, TestContext.Current.CancellationToken).AsTask();
+            await Task.Delay(200, TestContext.Current.CancellationToken);
+            Assert.False(closing.IsCompleted);
+            Assert.False(opening.IsCompleted);
+            operation.Dispose();
 
-            LocalIndexHandle reopened = await store.OpenAsync(descriptor, LocalIndexOpenMode.ReadWrite);
+            LocalIndexHandle reopened = await opening.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            await closing;
             Assert.NotSame(oldHandle, reopened);
             Assert.NotEqual(oldRuntime, reopened.GetLifecycleDiagnostics().RuntimeId);
             Assert.Equal(PhysicalIndexRuntimeState.Open, reopened.GetLifecycleDiagnostics().Physical.State);

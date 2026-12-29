@@ -77,6 +77,9 @@ public sealed class SortedNumericResolutionTests : IClassFixture<TestDirectoryFi
 
         decimal Key(int id)
         {
+            // A document without a value sorts as nought.
+            if (id % 7 == 0)
+                return 0;
             decimal first = int64 ? AboveDoublePrecision + id % 5 : (decimal)((id % 5) * 1.25);
             decimal second = int64 ? -id : (decimal)(-id - 0.5);
             if (id % 3 != 0)
@@ -84,13 +87,13 @@ public sealed class SortedNumericResolutionTests : IClassFixture<TestDirectoryFi
             return selector == SortValueSelector.Min ? Math.Min(first, second) : Math.Max(first, second);
         }
 
-        var present = Enumerable.Range(0, DocumentCount).Where(static id => id % 7 != 0);
+        var all = Enumerable.Range(0, DocumentCount);
         int[] expected = (descending
-            ? present.OrderByDescending(Key).ThenBy(static id => id)
-            : present.OrderBy(Key).ThenBy(static id => id)).ToArray();
+            ? all.OrderByDescending(Key).ThenBy(static id => id)
+            : all.OrderBy(Key).ThenBy(static id => id)).ToArray();
 
         Assert.Equal(DocumentCount, ranked.Length);
-        Assert.Equal(expected, ranked.Where(static id => id % 7 != 0).ToArray());
+        Assert.Equal(expected, ranked);
     }
 
     [Fact(DisplayName = "Sorted Numeric: Allocation Does Not Grow With Candidate Count")]

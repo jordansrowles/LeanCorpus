@@ -96,6 +96,8 @@ public sealed class CompressionCodecParityTests
         var codec = new Lz4CompressionCodec();
 
         Assert.Throws<InvalidDataException>(() => codec.Decompress([1], 0));
+        Assert.Throws<InvalidDataException>(() => codec.Decompress([1, 2, 3], 0));
+        Assert.Throws<InvalidDataException>(() => codec.Decompress(codec.Compress([1, 2, 3]), 0));
     }
 
     /// <summary>

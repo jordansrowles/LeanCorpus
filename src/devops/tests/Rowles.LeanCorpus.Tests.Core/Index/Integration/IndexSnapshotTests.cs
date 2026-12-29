@@ -31,10 +31,10 @@ public sealed class IndexSnapshotTests : IDisposable
     }
 
     /// <summary>
-    /// Verifies the Create Snapshot: Returns Committed Segments scenario.
+    /// Verifies the Create Snapshot: Returns Committed And Buffered Documents Without Committing scenario.
     /// </summary>
-    [Fact(DisplayName = "Create Snapshot: Returns Committed Segments")]
-    public void CreateSnapshot_ReturnsCommittedSegments()
+    [Fact(DisplayName = "Create Snapshot: Returns Committed And Buffered Documents Without Committing")]
+    public void CreateSnapshot_ReturnsCommittedAndBufferedDocumentsWithoutCommitting()
     {
         var directory = new MMapDirectory(_dir);
         using var writer = new IndexWriter(directory, new IndexWriterConfig { MaxBufferedDocs = 100 });
@@ -50,7 +50,20 @@ public sealed class IndexSnapshotTests : IDisposable
         Assert.Equal("seg_0", snapshot.Segments[0].SegmentId);
         Assert.Equal(1, snapshot.Segments[0].DocCount);
 
+        Assert.Equal(0, snapshot.CommitGeneration);
+        Assert.Empty(Directory.GetFiles(_dir, "segments_*"));
         writer.ReleaseSnapshot(snapshot);
+
+        // With a commit, the snapshot names its generation and also has what came after it.
+        writer.Commit();
+        writer.AddDocument(CreateDocument("later"));
+        IndexSnapshot later = writer.CreateSnapshot();
+        Assert.Equal(1, later.CommitGeneration);
+        Assert.Equal(["seg_0", "seg_1"], later.Segments.Select(static segment => segment.SegmentId));
+        Assert.Equal(["segments_1"], Directory.GetFiles(_dir, "segments_*").Select(Path.GetFileName));
+        using (var published = new IndexSearcher(directory))
+            Assert.Equal(1, published.Stats.TotalDocCount);
+        writer.ReleaseSnapshot(later);
     }
 
     [Fact(DisplayName = "Create Snapshot: Exposes Deeply Immutable Segment Descriptors")]
@@ -60,6 +73,7 @@ public sealed class IndexSnapshotTests : IDisposable
         using var writer = new IndexWriter(directory, new IndexWriterConfig { MaxBufferedDocs = 1 });
         var document = CreateDocument("snapshot metadata");
         document.Add(new VectorField("embedding", new ReadOnlyMemory<float>([1f, 2f])));
+        document.Add(new GeoPointField("place", 51.5, -0.1));
         writer.AddDocument(document);
         writer.Commit();
 
@@ -97,6 +111,18 @@ public sealed class IndexSnapshotTests : IDisposable
         IList<VectorFieldInfo> vectorFields = Assert.IsAssignableFrom<IList<VectorFieldInfo>>(descriptor.VectorFields);
         Assert.True(vectorFields.IsReadOnly);
         Assert.Throws<NotSupportedException>(() => vectorFields[0] = new VectorFieldInfo());
+
+        IList<string> fieldNames = Assert.IsAssignableFrom<IList<string>>(descriptor.FieldNames);
+        Assert.Contains("body", fieldNames);
+        Assert.Throws<NotSupportedException>(() => fieldNames[0] = "changed");
+        IList<SpatialFieldInfo> spatialFields = Assert.IsAssignableFrom<IList<SpatialFieldInfo>>(descriptor.SpatialFields);
+        Assert.Equal("place", Assert.Single(spatialFields).FieldName);
+        Assert.Throws<NotSupportedException>(() => spatialFields.Clear());
+        Assert.True(descriptor.FormatVersions is null or IDictionary<string, int> { IsReadOnly: true });
+        source.FieldNames.Clear();
+        source.SpatialFields.Clear();
+        Assert.Contains("body", descriptor.FieldNames);
+        Assert.Single(descriptor.SpatialFields);
 
         writer.ReleaseSnapshot(snapshot);
     }

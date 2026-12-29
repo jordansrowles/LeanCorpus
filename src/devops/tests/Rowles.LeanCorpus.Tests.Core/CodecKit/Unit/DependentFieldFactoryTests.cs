@@ -15,8 +15,10 @@ public sealed class DependentFieldFactoryTests
     [Fact(DisplayName = "DependentFieldFactory: Constructor sets Factory correctly")]
     public void Constructor_SetsFactory()
     {
-        var factory = Codec.From<string, int>("len", dep => Codec.VarInt32);
-        Assert.NotNull(factory.Factory);
+        var factory = Codec.From<string, int>("len", dep => dep == "wide" ? Codec.Int32LE : Codec.VarInt32);
+
+        Assert.Same(Codec.Int32LE, factory.Factory("wide"));
+        Assert.Same(Codec.VarInt32, factory.Factory("narrow"));
     }
 
     [Fact(DisplayName = "DependentFieldFactory: Constructor throws ArgumentNullException when fieldName is null")]
@@ -65,7 +67,9 @@ public sealed class DependentFieldFactoryTests
 
         ICodec<byte[]> codec = factory.Factory("hello");
 
-        Assert.NotNull(codec);
+        Assert.Equal([1, 2, 3, 4, 5], Codec.EncodeToArray(codec, [1, 2, 3, 4, 5]));
+        Assert.Equal([1, 2, 3, 4, 5], Codec.Decode(codec, [1, 2, 3, 4, 5]));
+        Assert.ThrowsAny<Exception>(() => Codec.EncodeToArray(codec, [1, 2, 3, 4]));
     }
 
     [Fact(DisplayName = "DependentFieldFactory: Can be used in RecordBuilder Field chain")]

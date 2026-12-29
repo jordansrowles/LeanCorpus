@@ -84,6 +84,12 @@ public static partial class BrowserCases
             using var reader = new IndexSearcher(directory);
             Check(reader.Search(new TermQuery("body", "browser"), 20).TotalHits == (name == "async" ? 12 : 1), "Committed query count differs from accepted documents.");
             Check(reader.Search(new TermQuery("id", "cancelled"), 20).TotalHits == 0, "A cancelled document was admitted.");
+            if (name == "async")
+            {
+                int child = reader.Search(new TermQuery("id", "child"), 1).ScoreDocs[0].DocId;
+                int parent = reader.Search(new TermQuery("id", "parent"), 1).ScoreDocs[0].DocId;
+                Check(parent == child + 1, "The document block lost its order.");
+            }
             return "Accepted commands committed and reopened with exact counts";
         }
         finally

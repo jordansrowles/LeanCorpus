@@ -10,16 +10,14 @@ public class ClassicFilterTests
     [Fact(DisplayName = "ClassicFilter: plain tokens pass through unchanged")]
     public void PlainTokensPassThroughUnchanged()
     {
-        var filter = new ClassicFilter();
         var sink = new MaterialisingTokenSink();
+        byte[] payload = [7];
 
-        filter.Apply("quick", 0, 5, "term", 1, null, sink);
+        new ClassicFilter().Apply("quick", 4, 9, "custom", 3, payload, sink);
 
-        var tokens = sink.Tokens;
-        Assert.Single(tokens);
-        Assert.Equal("quick", tokens[0].Text);
-        Assert.Equal(0, tokens[0].StartOffset);
-        Assert.Equal(5, tokens[0].EndOffset);
+        Token token = Assert.Single(sink.Tokens);
+        Assert.Equal(("quick", 4, 9, "custom", 3, 1), (token.Text, token.StartOffset, token.EndOffset, token.Type, token.PositionIncrement, token.PositionLength));
+        Assert.Same(payload, token.Payload);
     }
 
     [Fact(DisplayName = "ClassicFilter: strips trailing possessive 's")]
@@ -90,26 +88,26 @@ public class ClassicFilterTests
     [Fact(DisplayName = "ClassicFilter: single character token passes through")]
     public void SingleCharacterPassesThrough()
     {
-        var filter = new ClassicFilter();
         var sink = new MaterialisingTokenSink();
+        byte[] payload = [7];
 
-        filter.Apply("A", 0, 1, "term", 1, null, sink);
+        new ClassicFilter().Apply("A", 4, 5, "custom", 3, payload, sink);
 
-        var tokens = sink.Tokens;
-        Assert.Single(tokens);
-        Assert.Equal("A", tokens[0].Text);
+        Token token = Assert.Single(sink.Tokens);
+        Assert.Equal(("A", 4, 5, "custom", 3, 1), (token.Text, token.StartOffset, token.EndOffset, token.Type, token.PositionIncrement, token.PositionLength));
+        Assert.Same(payload, token.Payload);
     }
 
-    [Fact(DisplayName = "ClassicFilter: token without special chars passes through zero allocation")]
+    [Fact(DisplayName = "ClassicFilter: token without special characters passes through unchanged")]
     public void TokenWithoutSpecialCharsPassesThrough()
     {
-        var filter = new ClassicFilter();
         var sink = new MaterialisingTokenSink();
+        byte[] payload = [7];
 
-        filter.Apply("hello", 0, 5, "term", 1, null, sink);
+        new ClassicFilter().Apply("hello", 4, 9, "custom", 3, payload, sink);
 
-        var tokens = sink.Tokens;
-        Assert.Single(tokens);
-        Assert.Equal("hello", tokens[0].Text);
+        Token token = Assert.Single(sink.Tokens);
+        Assert.Equal(("hello", 4, 9, "custom", 3, 1), (token.Text, token.StartOffset, token.EndOffset, token.Type, token.PositionIncrement, token.PositionLength));
+        Assert.Same(payload, token.Payload);
     }
 }

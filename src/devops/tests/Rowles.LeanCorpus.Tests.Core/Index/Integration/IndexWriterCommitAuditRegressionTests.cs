@@ -65,6 +65,15 @@ public sealed class IndexWriterCommitAuditRegressionTests : IDisposable
         Assert.Equal(2, nextSearcher.Search(new MatchAllDocsQuery(), 10, TestContext.Current.CancellationToken).TotalHits);
         Assert.Equal(generationOneStats, File.ReadAllBytes(generationOneStatsPath));
         Assert.Equal(2, IndexStats.TryLoadFrom(generationTwoStatsPath)!.LiveDocCount);
+        // Two and three words of the two documents.
+        Assert.Equal((1, 2), Body(generationOneStatsPath));
+        Assert.Equal((2, 5), Body(generationTwoStatsPath));
+
+        static (int Documents, long Length) Body(string statsPath)
+        {
+            var stats = IndexStats.TryLoadFrom(statsPath)!;
+            return (stats.GetFieldDocCount("body"), stats.GetFieldLengthSum("body"));
+        }
     }
 
     [Fact(DisplayName = "PrepareCommit rollback: Keeps published per-segment statistics")]

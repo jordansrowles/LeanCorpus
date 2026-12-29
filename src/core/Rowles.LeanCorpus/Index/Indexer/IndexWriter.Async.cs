@@ -7,7 +7,9 @@ public sealed partial class IndexWriter
     // Browser commands and commits execute inline. Async signatures preserve admission,
     // cancellation and source-await semantics, and do not offload CPU work to another thread.
     /// <summary>Adds one document asynchronously.</summary>
-    /// <remarks>A token-budget rejection affects only this document and does not poison the writer.</remarks>
+    /// <remarks>
+    /// A token-budget rejection, or an analyser that throws, affects only this document and does not make the writer unusable.
+    /// </remarks>
     public async ValueTask AddDocumentAsync(LeanDocument doc, CancellationToken cancellationToken = default)
     {
         EnterIndexingOperation();
@@ -219,7 +221,7 @@ public sealed partial class IndexWriter
 
     /// <summary>Adds an adjacent child-parent document block asynchronously.</summary>
     /// <remarks>
-    /// Token-budget validation is atomic for the complete block. Document blocks are
+    /// The block is added as a whole or not at all, also when an analyser throws. Document blocks are
     /// not supported when <see cref="IndexWriterConfig.IndexSort"/> is configured.
     /// </remarks>
     public async ValueTask AddDocumentBlockAsync(IReadOnlyList<LeanDocument> block, CancellationToken cancellationToken = default)

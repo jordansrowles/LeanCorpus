@@ -24,7 +24,11 @@ public sealed class BenchmarkWorkflowContractTests
         Assert.Contains("Write qualification summary", workflow, StringComparison.Ordinal);
         Assert.Contains("'benchmark', 'qualification-summary'", workflow, StringComparison.Ordinal);
         Assert.Contains("EXPECTED_BENCHMARK_RUN_COUNT=$($shards.Count + 1)", workflow, StringComparison.Ordinal);
-        Assert.Contains("--max-cases 2", workflow, StringComparison.Ordinal);
+        string[] steps = workflow.Split("- name: ");
+        Assert.Contains("--max-cases 1", Assert.Single(steps, static step => step.StartsWith("Smoke one BDN case", StringComparison.Ordinal)), StringComparison.Ordinal);
+        string[] shards = steps.Where(static step => step.StartsWith("Shard ", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(4, shards.Length);
+        Assert.All(shards, static step => Assert.Matches(@"--case \S+ --max-cases 2\s", step));
         Assert.DoesNotContain("Import-PowerShellDataFile", workflow, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("benchmark-suites.psd1", workflow, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("--strat exhaustive", workflow, StringComparison.OrdinalIgnoreCase);
@@ -48,7 +52,9 @@ public sealed class BenchmarkWorkflowContractTests
         Assert.Contains("$arguments += @('--expected-run-count', $env:EXPECTED_BENCHMARK_RUN_COUNT)", summaryStep, StringComparison.Ordinal);
         Assert.Contains("exit $LASTEXITCODE", summaryStep, StringComparison.Ordinal);
 
-        string uploadStep = workflow[summaryEnd..];
+        string uploadStep = workflow[summaryEnd..].Split("- name: ")[1];
+        Assert.Contains("uses: actions/upload-artifact@", uploadStep, StringComparison.Ordinal);
+        Assert.Contains("artifacts/benchmark/runs", uploadStep, StringComparison.Ordinal);
         Assert.Contains("if: always()", uploadStep, StringComparison.Ordinal);
         Assert.Contains("collected-run-reports.json", uploadStep, StringComparison.Ordinal);
         Assert.Contains("qualification-summary.json", uploadStep, StringComparison.Ordinal);

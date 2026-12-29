@@ -171,9 +171,12 @@ public sealed class PreV3BbqV2CompatibilityTests : IClassFixture<TestDirectoryFi
         pending.Add(new StringField("id", "pending"));
         writer.AddDocument(pending);
 
+        string[] files = Directory.GetFiles(targetPath).Order(StringComparer.Ordinal).ToArray();
+
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() => writer.AddIndexes(source));
         Assert.Contains("CodecReadOnly", exception.Message);
         Assert.Empty(Directory.GetFiles(targetPath, "seg_*.seg"));
+        Assert.Equal(files, Directory.GetFiles(targetPath).Order(StringComparer.Ordinal));
 
         writer.Commit();
         using var searcher = new IndexSearcher(target);

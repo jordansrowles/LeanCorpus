@@ -119,6 +119,7 @@ public sealed class TokenGraphQueryParserTests
         long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 
         Assert.Contains("traversal steps exceed the maximum of 65536", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("safe", Assert.IsType<TermQuery>(parser.Parse("safe")).Term);
         _output.WriteLine($"Traversal-budget rejection allocated {allocatedBytes:N0} bytes.");
         Assert.True(allocatedBytes < 16 * 1024 * 1024, $"Traversal-budget rejection allocated {allocatedBytes:N0} bytes.");
     }
@@ -254,7 +255,7 @@ public sealed class TokenGraphQueryParserTests
 
         public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
         {
-            if (switchToSingleTokenAfterFirstAnalysis && _analysisCount++ > 0)
+            if (input.SequenceEqual("safe") || (switchToSingleTokenAfterFirstAnalysis && _analysisCount++ > 0))
             {
                 sink.Add("safe".AsSpan(), 0, 4, Token.DefaultType,
                     positionIncrement: 1, positionLength: 1, payload: null);

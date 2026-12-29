@@ -35,4 +35,23 @@ public sealed class BoundedGenerationCacheTests
         Assert.Equal(7, cache.GetOrAdd("term", 7, static (_, value) => value));
         Assert.Equal(1, cache.Metrics.EntryCount);
     }
+
+    [Fact]
+    public void GetOrAdd_OneKeyTooMany_DropsEveryEarlierEntry()
+    {
+        var cache = new BoundedGenerationCache<string, int>(16);
+        int made = 0;
+        int Get(int i) => cache.GetOrAdd($"term-{i}", i, (_, value) => { made++; return value; });
+
+        for (int i = 0; i < 16; i++)
+            Get(i);
+        Get(0);
+        Assert.Equal((16, 16, 0L), (made, cache.Metrics.EntryCount, cache.Metrics.EvictionCount));
+
+        Get(16);
+        Assert.Equal((0, 1L), (cache.Metrics.EntryCount, cache.Metrics.EvictionCount));
+        for (int i = 0; i < 16; i++)
+            Get(i);
+        Assert.Equal(33, made);
+    }
 }

@@ -24,8 +24,8 @@ public sealed class BbqV3LifecycleDurabilityTests : IClassFixture<TestDirectoryF
 
     public BbqV3LifecycleDurabilityTests(TestDirectoryFixture fixture) => _fixture = fixture;
 
-    [Fact(DisplayName = "Historical BBQ framing refusal and partial graph writes preserve the committed segment")]
-    public void PartialVqAndHnswWritesLeaveTheCommittedIndexReadable()
+    [Fact(DisplayName = "Historical BBQ: a refused or interrupted codec file write preserves the committed segment")]
+    public void RefusedAndInterruptedFileWrites_LeaveTheCommittedIndexReadable()
     {
         string indexPath = Path.Combine(_fixture.Path, $"bbq-v3-atomic-{Guid.NewGuid():N}");
         CreateIndex(indexPath, useCompoundFile: false);
@@ -121,8 +121,15 @@ public sealed class BbqV3LifecycleDurabilityTests : IClassFixture<TestDirectoryF
 
             mergeStarted.Set();
             using (var mergeDirectory = new MMapDirectory(restorePath))
+            {
                 Assert.Throws<InvalidOperationException>(() =>
                     new IndexWriter(mergeDirectory, CreateWriterConfig(useCompoundFile: false)));
+                int ordinal = 1000;
+                var segments = IndexRecovery.RecoverLatestCommit(restorePath, cleanupOrphans: false)!.SegmentInfos;
+                var refused = Assert.Throws<InvalidOperationException>(() =>
+                    new SegmentMerger(mergeDirectory, mergeThreshold: 100, softDeleteRetentionSeconds: 0).MergeAll(segments, ref ordinal));
+                Assert.Contains("CodecReadOnly", refused.Message, StringComparison.Ordinal);
+            }
             await Task.WhenAll(parallelSearches);
 
             Assert.Equal(initialFingerprint, SearchFingerprint(pinnedSearcher, TestContext.Current.CancellationToken));
@@ -179,7 +186,7 @@ public sealed class BbqV3LifecycleDurabilityTests : IClassFixture<TestDirectoryF
             pinnedSearcher.Dispose();
         }
         Assert.All(sourceFiles, filePath => Assert.True(File.Exists(filePath), $"Read-only source file was removed after lease release: {filePath}"));
-        pinnedDirectory.Dispose();
+        // The searcher let go of them by itself: the directory is still open.
         foreach (string file in sourceFiles)
             using (File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
     }

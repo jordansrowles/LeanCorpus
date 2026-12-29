@@ -11,6 +11,11 @@ public sealed class BenchmarkCaseInventoryValidatorTests
         var cases = ImmutableArray.Create(CreateCase(["1000"], ["2"]));
 
         BenchmarkCaseInventoryValidator.Validate(cases, "core", CreateListing("MaxConcurrentFlushes: 2, UniqueTermCount: 1000"));
+        // The order of the parameters does not matter, and every value does.
+        BenchmarkCaseInventoryValidator.Validate(cases, "core", CreateListing("UniqueTermCount: 1000, MaxConcurrentFlushes: 2"));
+        foreach (string other in new[] { "MaxConcurrentFlushes: 3, UniqueTermCount: 1000", "MaxConcurrentFlushes: 2, UniqueTermCount: 1001", "UniqueTermCount: 1000",
+                     "MaxConcurrentFlushes: 2, UniqueTermCount: 1000, Extra: 1" })
+            Assert.Throws<InvalidDataException>(() => BenchmarkCaseInventoryValidator.Validate(cases, "core", CreateListing(other)));
     }
 
     [Fact]
@@ -108,6 +113,8 @@ public sealed class BenchmarkCaseInventoryValidatorTests
             "core",
             CreateListing("UniqueTermCount: 1000"),
             new DateOnly(2026, 10, 23));
+        BenchmarkCaseInventoryValidator.Validate(
+            ImmutableArray<BenchmarkCaseConfiguration>.Empty, exclusions, "core", Listing(1000, 10000, 100000), new DateOnly(2026, 10, 23));
     }
 
     [Fact]
@@ -130,6 +137,12 @@ public sealed class BenchmarkCaseInventoryValidatorTests
             """;
 
         BenchmarkCaseInventoryValidator.Validate(cases, [exclusion], "core", listing, new DateOnly(2026, 10, 23));
+        // Each of its parameters counts.
+        foreach (string name in new[] { "UniqueTermCount", "MaxConcurrentFlushes" })
+        {
+            var other = exclusion with { ParameterValues = exclusion.ParameterValues.SetItem(name, ["7"]) };
+            Assert.Throws<InvalidDataException>(() => BenchmarkCaseInventoryValidator.Validate(cases, [other], "core", listing, new DateOnly(2026, 10, 23)));
+        }
     }
 
     [Fact]
@@ -151,11 +164,14 @@ public sealed class BenchmarkCaseInventoryValidatorTests
         Assert.Contains("covered by multiple", error.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void RejectsExclusionThatNoLongerMatchesDiscoveredCase()
+    [Theory]
+    [InlineData("RenamedBenchmarks", "FlushUniqueTerms")]
+    [InlineData("FlushTermCardinalityBenchmarks", "RemovedMethod")]
+    [InlineData("flushTermCardinalityBenchmarks", "FlushUniqueTerms")]
+    public void RejectsExclusionThatNoLongerMatchesDiscoveredCase(string benchmarkClass, string method)
     {
         var exclusions = ImmutableArray.Create(new BenchmarkCaseExclusionConfiguration(
-            "core", "RenamedBenchmarks", "RemovedMethod", ImmutableDictionary<string, ImmutableArray<string>>.Empty,
+            "core", benchmarkClass, method, ImmutableDictionary<string, ImmutableArray<string>>.Empty,
             "Stale exclusion", new DateOnly(2027, 1, 31)));
 
         var error = Assert.Throws<InvalidDataException>(() =>
@@ -208,4 +224,16 @@ public sealed class BenchmarkCaseInventoryValidatorTests
               }
             ]
             """;
+
+    private static string Listing(params int[] termCounts)
+    {
+        var cases = new System.Text.Json.Nodes.JsonArray();
+        for (int i = 0; i < termCounts.Length; i++)
+        {
+            var one = System.Text.Json.Nodes.JsonNode.Parse(CreateListing($"UniqueTermCount: {termCounts[i]}"))!.AsArray()[0]!.DeepClone();
+            one["uid"] = $"case-{i:D3}";
+            cases.Add(one);
+        }
+        return cases.ToJsonString();
+    }
 }

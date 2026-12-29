@@ -40,8 +40,7 @@ public sealed class HighlighterTests : IClassFixture<TestDirectoryFixture>
         var fragment = highlighter.GetBestFragment(text, terms);
 
         // Assert
-        Assert.Contains("<b>search</b>", fragment);
-        Assert.Contains("<b>performance</b>", fragment);
+        Assert.Equal("The <b>search</b> engine provides fast <b>performance</b> for all queries.", fragment);
     }
 
     /// <summary>
@@ -60,6 +59,8 @@ public sealed class HighlighterTests : IClassFixture<TestDirectoryFixture>
 
         // Assert — should return original text (no truncation needed for short text)
         Assert.Equal("No matching terms here.", fragment);
+        Assert.Equal(Snippet.Truncate(text, 12), highlighter.GetBestFragment(text, terms, 12));
+        Assert.DoesNotContain("terms", highlighter.GetBestFragment(text, terms, 12), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -86,6 +87,8 @@ public sealed class HighlighterTests : IClassFixture<TestDirectoryFixture>
 
         var fragment = highlighter.GetBestFragment(text, new HashSet<string>());
         Assert.Equal("Some text content.", fragment);
+        Assert.Equal(Snippet.Truncate(text, 9), highlighter.GetBestFragment(text, new HashSet<string>(), 9));
+        Assert.DoesNotContain("content", highlighter.GetBestFragment(text, new HashSet<string>(), 9), StringComparison.Ordinal);
     }
 
     /// <summary>

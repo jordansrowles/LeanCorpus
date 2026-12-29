@@ -19,6 +19,13 @@ internal sealed class NumericColumn<T>(bool storeDocValues) where T : unmanaged,
     internal IReadOnlyList<int> Documents => _documents;
     internal IReadOnlyList<T> Values => _values;
     internal int Count => _documents.Count;
+
+    /// <summary>The memory of every place the lists have, used or not.</summary>
+    internal long AllocatedBytes
+        => (long)(_documents.Capacity + (_starts?.Capacity ?? 0)) * sizeof(int)
+            + (long)_values.Capacity * System.Runtime.CompilerServices.Unsafe.SizeOf<T>()
+            + (_separateDocValues?.AllocatedBytes ?? 0);
+
     internal int Start(int row) => _starts is null ? row : _starts[row];
     internal int End(int row) => row + 1 == Count ? _values.Count : Start(row + 1);
     internal T Last(int row) => _values[End(row) - 1];

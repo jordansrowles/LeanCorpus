@@ -3,7 +3,7 @@ using System.Collections.ObjectModel;
 namespace Rowles.LeanCorpus.Search.Queries;
 
 /// <summary>
-/// Exact ordered phrase match using positional data, with optional slop.
+/// Phrase match using positional data. Without slop the terms must stand next to each other in order.
 /// </summary>
 public sealed class PhraseQuery : Query
 {
@@ -29,7 +29,10 @@ public sealed class PhraseQuery : Query
 
     internal ReadOnlySpan<int> PositionSpan => _positions;
 
-    /// <summary>Maximum number of positional gaps allowed between terms, from 0 through <see cref="MaximumSlop"/>. 0 = exact phrase.</summary>
+    /// <summary>
+    /// How far the terms may stand from their places, for the whole phrase, from 0 through <see cref="MaximumSlop"/>.
+    /// 0 is an exact phrase. 2 or more also matches two neighbouring terms in reverse.
+    /// </summary>
     public int Slop
     {
         get => _slop;
@@ -75,7 +78,7 @@ public sealed class PhraseQuery : Query
 
     /// <summary>Initialises a new <see cref="PhraseQuery"/> with the specified field, slop, and terms.</summary>
     /// <param name="field">The field to search.</param>
-    /// <param name="slop">Maximum allowed positional gaps between terms.</param>
+    /// <param name="slop">Maximum total positional deviation from the phrase.</param>
     /// <param name="terms">The ordered terms that form the phrase.</param>
     public PhraseQuery(string field, int slop, params string[] terms)
     {

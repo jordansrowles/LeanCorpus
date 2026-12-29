@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Rowles.LeanCorpus.Store;
 
 namespace Rowles.LeanCorpus.Codecs.Fst;
 
@@ -15,9 +16,9 @@ namespace Rowles.LeanCorpus.Codecs.Fst;
 /// </code>
 /// <para>Arc addresses produced by the builder are offsets into the node-data section
 /// (the bytes following the header), not into the whole blob. The reader keeps the node
-/// section in <c>_nodes</c> so addresses index it directly.</para>
+/// section in <see cref="Nodes"/> so addresses index it directly.</para>
 /// </summary>
-public sealed class FstReader
+public sealed partial class FstReader
 {
     private const long NoAddress = -1L;
     private const byte FlagIsFinal = FstBuilder.FlagIsFinal;
@@ -26,15 +27,36 @@ public sealed class FstReader
     private const byte FlagHasTarget = FstBuilder.FlagHasTarget;
 
     private const int MaxStackKey = 256;
-    private readonly byte[] _nodes;
+    private readonly byte[]? _blob;
+    private readonly IndexInput? _input;
+
+    // Where the node data starts in the blob or input, and its length.
+    private readonly long _start;
+    private readonly int _length;
     private readonly long _rootAddress;
     private readonly long _count;
 
-    private FstReader(byte[] nodes, long rootAddress, long count)
+    private FstReader(byte[]? blob, IndexInput? input, long start, int length, long rootAddress, long count)
     {
-        _nodes = nodes;
+        _blob = blob;
+        _input = input;
+        _start = start;
+        _length = length;
         _rootAddress = rootAddress;
         _count = count;
+    }
+
+    /// <summary>The node data. With a mapped file the caller must hold what keeps the file mapped (ADR027).</summary>
+    private ReadOnlySpan<byte> Nodes
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get
+        {
+            if (_blob is not null)
+                return _blob.AsSpan((int)_start, _length);
+            long position = _start;
+            return _input!.BorrowSpan(_length, ref position);
+        }
     }
 
     /// <summary>Number of keys stored in the FST.</summary>
@@ -49,18 +71,36 @@ public sealed class FstReader
     public static FstReader Open(byte[] blob)
     {
         if (blob is null) throw new ArgumentNullException(nameof(blob));
+        var (nodes, rootAddress, count) = ReadHeader(blob);
+        return new FstReader(blob, null, nodes, blob.Length - nodes, rootAddress, count);
+    }
+
+    /// <summary>
+    /// Opens an FST in a mapped file without copying it. The input belongs to the caller, who keeps it open for as long as
+    /// anything reads the FST.
+    /// </summary>
+    internal static FstReader Open(IndexInput input, long start, long length)
+    {
+        if (length > int.MaxValue)
+            throw new InvalidDataException($"The FST has {length} bytes, and at most {int.MaxValue} can be read.");
+        long position = start;
+        var (nodes, rootAddress, count) = ReadHeader(input.BorrowSpan((int)length, ref position));
+        return new FstReader(null, input, start + nodes, (int)length - nodes, rootAddress, count);
+    }
+
+    private static (int Nodes, long RootAddress, long Count) ReadHeader(ReadOnlySpan<byte> blob)
+    {
         if (blob.Length < 4) throw new InvalidDataException("FST blob too small to contain header.");
-        var span = blob.AsSpan();
-        if (!span[..4].SequenceEqual(FstBuilder.HeaderMagic))
+        if (!blob[..4].SequenceEqual(FstBuilder.HeaderMagic))
             throw new InvalidDataException("Invalid FST magic; expected 'FST1'.");
 
         int pos = 4;
-        long rootAddress = FstBuilder.ReadVarInt(span, ref pos);
-        long count = FstBuilder.ReadVarInt(span, ref pos);
+        long rootAddress = FstBuilder.ReadVarInt(blob, ref pos);
+        long count = FstBuilder.ReadVarInt(blob, ref pos);
 
-        var nodes = new byte[blob.Length - pos];
-        Buffer.BlockCopy(blob, pos, nodes, 0, nodes.Length);
-        return new FstReader(nodes, rootAddress, count);
+        if (count == 0 && rootAddress != NoAddress)
+            throw new InvalidDataException("The FST has keys, but its header counts none.");
+        return (pos, rootAddress, count);
     }
 
     /// <summary>
@@ -72,13 +112,14 @@ public sealed class FstReader
         output = 0;
         if (_count == 0 || _rootAddress == NoAddress) return false;
 
+        var nodes = Nodes;
         long nodeAddr = _rootAddress;
         long accumulated = 0;
 
         for (int i = 0; i < key.Length; i++)
         {
             byte label = key[i];
-            if (!TryFollowArc(nodeAddr, label, out long target, out long arcOutput, out _, out _))
+            if (!TryFollowArc(nodes, nodeAddr, label, out long target, out long arcOutput, out _, out _))
                 return false;
 
             accumulated += arcOutput;
@@ -94,7 +135,7 @@ public sealed class FstReader
         }
 
         // Walked the full key. The current node must be final.
-        if (!TryGetFinalOutput(nodeAddr, out long finalOutput)) return false;
+        if (!TryGetFinalOutput(nodes, nodeAddr, out long finalOutput)) return false;
         output = accumulated + finalOutput;
         return true;
     }
@@ -116,7 +157,7 @@ public sealed class FstReader
         var prefixCopy = prefix.ToArray();
         for (int i = 0; i < prefixCopy.Length; i++)
         {
-            if (!TryFollowArc(nodeAddr, prefixCopy[i], out long target, out long arcOutput, out _, out _))
+            if (!TryFollowArc(Nodes, nodeAddr, prefixCopy[i], out long target, out long arcOutput, out _, out _))
                 return [];
             accumulated += arcOutput;
             if (target == NoAddress)
@@ -189,7 +230,7 @@ public sealed class FstReader
         long accumulated = 0;
         for (int i = 0; i < qualifier.Length; i++)
         {
-            if (!TryFollowArc(nodeAddr, qualifier[i], out long target, out long arcOutput, out _, out _))
+            if (!TryFollowArc(Nodes, nodeAddr, qualifier[i], out long target, out long arcOutput, out _, out _))
                 yield break;
             accumulated += arcOutput;
             if (target == NoAddress)
@@ -206,7 +247,7 @@ public sealed class FstReader
             yield return hit;
     }
 
-    // -- internal traversal -------------------------------------------------
+    #region Internal traversal
 
     private IEnumerable<(byte[] Key, long Output)> EnumerateFromNode(long nodeAddr, byte[] prefix, long accumulatedOutput)
     {
@@ -217,14 +258,14 @@ public sealed class FstReader
         int keyLen = prefix.Length;
 
         // Emit final output for the entry node if it is final.
-        if (TryGetFinalOutput(nodeAddr, out long entryFinal))
+        if (TryGetFinalOutput(Nodes, nodeAddr, out long entryFinal))
         {
             Span<byte> kBuf = keyLen <= MaxStackKey ? stackalloc byte[keyLen] : new byte[keyLen];
             keyBuf.AsSpan(0, keyLen).CopyTo(kBuf);
             yield return (kBuf.ToArray(), accumulatedOutput + entryFinal);
         }
 
-        stack.Push(new Frame(nodeAddr, FirstRealArcOffset(nodeAddr), accumulatedOutput, keyLen));
+        stack.Push(new Frame(nodeAddr, FirstRealArcOffset(Nodes, nodeAddr), accumulatedOutput, keyLen));
 
         while (stack.Count > 0)
         {
@@ -238,7 +279,7 @@ public sealed class FstReader
             }
 
             int pos = frame.ArcCursor;
-            var arc = DecodeArc(ref pos);
+            var arc = DecodeArc(Nodes, ref pos);
             // Replace the frame with one pointing to the next arc (or -1 if last).
             stack.Pop();
             stack.Push(new Frame(frame.NodeAddr, arc.IsLastArc ? -1 : pos, frame.AccumulatedOutput, frame.KeyLengthBeforeArc));
@@ -252,14 +293,14 @@ public sealed class FstReader
             if (arc.HasTarget)
             {
                 long childAddr = EarlierNode(arc.Target, frame.NodeAddr);
-                if (TryGetFinalOutput(childAddr, out long childFinal))
+                if (TryGetFinalOutput(Nodes, childAddr, out long childFinal))
                 {
                     Span<byte> kBuf = childKeyLen <= MaxStackKey ? stackalloc byte[childKeyLen] : new byte[childKeyLen];
                     keyBuf.AsSpan(0, childKeyLen).CopyTo(kBuf);
                     yield return (kBuf.ToArray(), childOutput + childFinal);
                 }
 
-                int firstChildArc = FirstRealArcOffset(childAddr);
+                int firstChildArc = FirstRealArcOffset(Nodes, childAddr);
                 if (firstChildArc >= 0)
                 {
                     stack.Push(new Frame(childAddr, firstChildArc, childOutput, childKeyLen));
@@ -285,14 +326,14 @@ public sealed class FstReader
         int keyLen = prefix.Length;
 
         // Entry node may itself be accepting; check before pushing arcs.
-        if (TryGetFinalOutput(startNode, out long startFinal) && automaton.IsAccept(startState))
+        if (TryGetFinalOutput(Nodes, startNode, out long startFinal) && automaton.IsAccept(startState))
         {
             Span<byte> kBuf = keyLen <= MaxStackKey ? stackalloc byte[keyLen] : new byte[keyLen];
             keyBuf.AsSpan(0, keyLen).CopyTo(kBuf);
             yield return (kBuf.ToArray(), accumulatedOutput + startFinal, startState);
         }
 
-        stack.Push(new IntersectFrame(startNode, FirstRealArcOffset(startNode), accumulatedOutput, startState, keyLen));
+        stack.Push(new IntersectFrame(startNode, FirstRealArcOffset(Nodes, startNode), accumulatedOutput, startState, keyLen));
 
         while (stack.Count > 0)
         {
@@ -306,7 +347,7 @@ public sealed class FstReader
             }
 
             int pos = frame.ArcCursor;
-            var arc = DecodeArc(ref pos);
+            var arc = DecodeArc(Nodes, ref pos);
             stack.Pop();
             stack.Push(new IntersectFrame(frame.NodeAddr, arc.IsLastArc ? -1 : pos, frame.AccumulatedOutput, frame.AutomatonState, frame.KeyLengthBeforeArc));
 
@@ -323,14 +364,14 @@ public sealed class FstReader
             if (arc.HasTarget)
             {
                 long childAddr = EarlierNode(arc.Target, frame.NodeAddr);
-                if (TryGetFinalOutput(childAddr, out long childFinal) && automaton.IsAccept(nextState))
+                if (TryGetFinalOutput(Nodes, childAddr, out long childFinal) && automaton.IsAccept(nextState))
                 {
                     Span<byte> kBuf = childKeyLen <= MaxStackKey ? stackalloc byte[childKeyLen] : new byte[childKeyLen];
                     keyBuf.AsSpan(0, childKeyLen).CopyTo(kBuf);
                     yield return (kBuf.ToArray(), childOutput + childFinal, nextState);
                 }
 
-                int firstChildArc = FirstRealArcOffset(childAddr);
+                int firstChildArc = FirstRealArcOffset(Nodes, childAddr);
                 if (firstChildArc >= 0)
                 {
                     stack.Push(new IntersectFrame(childAddr, firstChildArc, childOutput, nextState, childKeyLen));
@@ -346,548 +387,21 @@ public sealed class FstReader
         }
     }
 
-    // -- allocation-light outputs-only traversals -------------------------
+    #endregion
 
-    /// <summary>
-    /// Collects all outputs whose key matches <paramref name="automaton"/> when applied to the
-    /// suffix following <paramref name="qualifier"/>, appending to <paramref name="sink"/>.
-    /// Allocation-light: no iterator state-machine or per-arc copying.
-    /// </summary>
-    public void CollectIntersectOutputs(IAutomaton automaton, ReadOnlySpan<byte> qualifier, List<long> sink)
-    {
-        if (_count == 0 || _rootAddress == NoAddress) return;
-
-        long nodeAddr = _rootAddress;
-        long accumulated = 0;
-        for (int i = 0; i < qualifier.Length; i++)
-        {
-            if (!TryFollowArc(nodeAddr, qualifier[i], out long target, out long arcOutput, out _, out _))
-                return;
-            accumulated += arcOutput;
-            if (target == NoAddress)
-            {
-                if (i == qualifier.Length - 1 && automaton.IsAccept(automaton.Start))
-                    sink.Add(accumulated);
-                return;
-            }
-            nodeAddr = target;
-        }
-
-        int startState = automaton.Start;
-        if (!automaton.CanMatch(startState)) return;
-
-        if (TryGetFinalOutput(nodeAddr, out long startFinal) && automaton.IsAccept(startState))
-            sink.Add(accumulated + startFinal);
-
-        CollectIntersectRecursive(nodeAddr, startState, accumulated, automaton, sink);
-    }
-
-    private void CollectIntersectRecursive(long nodeAddr, int automatonState, long accumulatedOutput, IAutomaton automaton, List<long> sink)
-    {
-        // When the automaton is in a fully-permissive sink state, every remaining
-        // FST path is a match. Skip automaton calls and collect all outputs. The node's
-        // own final output was already added by the caller, so only descendants remain;
-        // adding it here returned a term such as "market" twice for "m*rket*".
-        if (automaton.IsSink(automatonState))
-        {
-            CollectOutputsRecursive(nodeAddr, accumulatedOutput, sink);
-            return;
-        }
-
-        int firstArc = FirstRealArcOffset(nodeAddr);
-        if (firstArc < 0) return;
-        int pos = firstArc;
-        while (true)
-        {
-            var arc = DecodeArc(ref pos);
-            int nextState = automaton.Step(automatonState, arc.Label);
-            if (automaton.CanMatch(nextState))
-            {
-                long childOutput = accumulatedOutput + arc.Output;
-                if (arc.HasTarget)
-                {
-                    long childAddr = EarlierNode(arc.Target, nodeAddr);
-                    if (TryGetFinalOutput(childAddr, out long childFinal) && automaton.IsAccept(nextState))
-                        sink.Add(childOutput + childFinal);
-                    CollectIntersectRecursive(childAddr, nextState, childOutput, automaton, sink);
-                }
-                else if (automaton.IsAccept(nextState))
-                {
-                    sink.Add(childOutput);
-                }
-            }
-            if (arc.IsLastArc) break;
-        }
-    }
-
-    /// <summary>
-    /// Collects all outputs whose key starts with <paramref name="prefix"/>, appending to
-    /// <paramref name="sink"/>. Allocation-light: no iterator state-machine.
-    /// </summary>
-    public void CollectOutputsWithPrefix(ReadOnlySpan<byte> prefix, List<long> sink)
-    {
-        if (_count == 0 || _rootAddress == NoAddress) return;
-
-        long nodeAddr = _rootAddress;
-        long accumulated = 0;
-        for (int i = 0; i < prefix.Length; i++)
-        {
-            if (!TryFollowArc(nodeAddr, prefix[i], out long target, out long arcOutput, out _, out _))
-                return;
-            accumulated += arcOutput;
-            if (target == NoAddress)
-            {
-                if (i == prefix.Length - 1) sink.Add(accumulated);
-                return;
-            }
-            nodeAddr = target;
-        }
-
-        if (TryGetFinalOutput(nodeAddr, out long entryFinal))
-            sink.Add(accumulated + entryFinal);
-
-        CollectOutputsRecursive(nodeAddr, accumulated, sink);
-    }
-
-    private void CollectOutputsRecursive(long nodeAddr, long accumulatedOutput, List<long> sink)
-        => CollectOutputsRecursive(nodeAddr, accumulatedOutput, sink, skipLineFeed: false);
-
-    /// <summary>
-    /// Collects every output below <paramref name="nodeAddr"/>. With <paramref name="skipLineFeed"/>,
-    /// arcs labelled 0x0A are not followed, so keys containing a line feed below this node are left out.
-    /// </summary>
-    private void CollectOutputsRecursive(long nodeAddr, long accumulatedOutput, List<long> sink, bool skipLineFeed)
-    {
-        int firstArc = FirstRealArcOffset(nodeAddr);
-        if (firstArc < 0) return;
-        int pos = firstArc;
-        while (true)
-        {
-            var arc = DecodeArc(ref pos);
-            if (skipLineFeed && arc.Label == LineFeed)
-            {
-                if (arc.IsLastArc) break;
-                continue;
-            }
-            long childOutput = accumulatedOutput + arc.Output;
-            if (arc.HasTarget)
-            {
-                long childAddr = EarlierNode(arc.Target, nodeAddr);
-                if (TryGetFinalOutput(childAddr, out long childFinal))
-                    sink.Add(childOutput + childFinal);
-                CollectOutputsRecursive(childAddr, childOutput, sink, skipLineFeed);
-            }
-            else
-            {
-                sink.Add(childOutput);
-            }
-            if (arc.IsLastArc) break;
-        }
-    }
-
-    private const byte LineFeed = 0x0A;
-
-    /// <summary>
-    /// Collects outputs for keys starting with <paramref name="qualifier"/> whose suffix contains
-    /// <paramref name="needle"/> (UTF-8 byte-wise). Allocation-light: reuses a single key buffer
-    /// and emits offsets directly into <paramref name="sink"/>.
-    /// </summary>
-    public void CollectContainsOutputs(ReadOnlySpan<byte> qualifier, ReadOnlySpan<byte> needle, List<long> sink)
-        => CollectContainsOutputs(qualifier, needle, sink, skipLineFeedKeys: false);
-
-    /// <summary>
-    /// As <see cref="CollectContainsOutputs(ReadOnlySpan{byte}, ReadOnlySpan{byte}, List{long})"/>. With
-    /// <paramref name="skipLineFeedKeys"/>, keys whose remainder contains a line feed (0x0A) are left
-    /// out, which matches an anchored <c>.*literal.*</c> regex under default options when the literal
-    /// itself has no line feed. UTF-8 encodes U+000A only as that byte.
-    /// </summary>
-    public void CollectContainsOutputs(ReadOnlySpan<byte> qualifier, ReadOnlySpan<byte> needle, List<long> sink, bool skipLineFeedKeys)
-    {
-        if (skipLineFeedKeys && needle.IndexOf(LineFeed) >= 0)
-            throw new ArgumentException("A needle containing a line feed cannot skip line-feed keys.", nameof(needle));
-
-        if (_count == 0 || _rootAddress == NoAddress) return;
-
-        long nodeAddr = _rootAddress;
-        long accumulated = 0;
-        for (int i = 0; i < qualifier.Length; i++)
-        {
-            if (!TryFollowArc(nodeAddr, qualifier[i], out long target, out long arcOutput, out _, out _))
-                return;
-            accumulated += arcOutput;
-            if (target == NoAddress) return;
-            nodeAddr = target;
-        }
-
-        if (needle.Length == 0)
-        {
-            // Empty needle matches every key with this qualifier.
-            if (TryGetFinalOutput(nodeAddr, out long entryFinal))
-                sink.Add(accumulated + entryFinal);
-            CollectOutputsRecursive(nodeAddr, accumulated, sink, skipLineFeedKeys);
-            return;
-        }
-
-        Span<byte> keyBuf = stackalloc byte[256];
-        byte[]? rented = null;
-        try
-        {
-            CollectContainsRecursive(nodeAddr, accumulated, ref keyBuf, ref rented, 0, needle, sink, skipLineFeedKeys);
-        }
-        finally
-        {
-            if (rented is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rented);
-        }
-    }
-
-    /// <summary>
-    /// Walks the field's subtree once, collecting every key containing <paramref name="needle"/>.
-    /// Only a match ending at the newest byte needs checking, because shorter prefixes were checked
-    /// on the way down; once a prefix contains the needle, every key below it matches, so the rest
-    /// of that subtree is collected without further comparison.
-    /// </summary>
-    private void CollectContainsRecursive(long nodeAddr, long accumulatedOutput, ref Span<byte> keyBuf, ref byte[]? rented, int keyLen, ReadOnlySpan<byte> needle, List<long> sink, bool skipLineFeed)
-    {
-        int firstArc = FirstRealArcOffset(nodeAddr);
-        if (firstArc < 0) return;
-        int pos = firstArc;
-        while (true)
-        {
-            var arc = DecodeArc(ref pos);
-            if (skipLineFeed && arc.Label == LineFeed)
-            {
-                if (arc.IsLastArc) break;
-                continue;
-            }
-            EnsureKeyCapacity(ref keyBuf, ref rented, keyLen + 1);
-            keyBuf[keyLen] = arc.Label;
-            int childKeyLen = keyLen + 1;
-            long childOutput = accumulatedOutput + arc.Output;
-            bool contains = childKeyLen >= needle.Length && keyBuf.Slice(childKeyLen - needle.Length, needle.Length).SequenceEqual(needle);
-
-            if (arc.HasTarget)
-            {
-                long childAddr = EarlierNode(arc.Target, nodeAddr);
-                if (contains)
-                {
-                    if (TryGetFinalOutput(childAddr, out long matchedFinal))
-                        sink.Add(childOutput + matchedFinal);
-                    CollectOutputsRecursive(childAddr, childOutput, sink, skipLineFeed);
-                }
-                else
-                {
-                    CollectContainsRecursive(childAddr, childOutput, ref keyBuf, ref rented, childKeyLen, needle, sink, skipLineFeed);
-                }
-            }
-            else if (contains)
-            {
-                sink.Add(childOutput);
-            }
-
-            if (arc.IsLastArc) break;
-        }
-    }
-
-    /// <summary>
-    /// Collects the keys and outputs under <paramref name="qualifier"/> whose remainder contains
-    /// <paramref name="needle"/>, in one walk with the same shortcuts as the outputs-only variant.
-    /// Keys are returned without the qualifier.
-    /// </summary>
-    public void CollectContainsKeys(ReadOnlySpan<byte> qualifier, ReadOnlySpan<byte> needle, List<(byte[] Key, long Output)> sink)
-    {
-        if (_count == 0 || _rootAddress == NoAddress || needle.Length == 0) return;
-
-        long nodeAddr = _rootAddress;
-        long accumulated = 0;
-        for (int i = 0; i < qualifier.Length; i++)
-        {
-            if (!TryFollowArc(nodeAddr, qualifier[i], out long target, out long arcOutput, out _, out _))
-                return;
-            accumulated += arcOutput;
-            if (target == NoAddress) return;
-            nodeAddr = target;
-        }
-
-        Span<byte> keyBuf = stackalloc byte[256];
-        byte[]? rented = null;
-        try
-        {
-            CollectContainsKeysRecursive(nodeAddr, accumulated, ref keyBuf, ref rented, 0, needle, matched: false, sink);
-        }
-        finally
-        {
-            if (rented is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rented);
-        }
-    }
-
-    private void CollectContainsKeysRecursive(long nodeAddr, long accumulatedOutput, ref Span<byte> keyBuf, ref byte[]? rented,
-        int keyLen, ReadOnlySpan<byte> needle, bool matched, List<(byte[] Key, long Output)> sink)
-    {
-        int firstArc = FirstRealArcOffset(nodeAddr);
-        if (firstArc < 0) return;
-        int pos = firstArc;
-        while (true)
-        {
-            var arc = DecodeArc(ref pos);
-            EnsureKeyCapacity(ref keyBuf, ref rented, keyLen + 1);
-            keyBuf[keyLen] = arc.Label;
-            int childKeyLen = keyLen + 1;
-            long childOutput = accumulatedOutput + arc.Output;
-            bool contains = matched || (childKeyLen >= needle.Length &&
-                                        keyBuf.Slice(childKeyLen - needle.Length, needle.Length).SequenceEqual(needle));
-
-            if (arc.HasTarget)
-            {
-                long childAddr = EarlierNode(arc.Target, nodeAddr);
-                if (contains && TryGetFinalOutput(childAddr, out long childFinal))
-                    sink.Add((keyBuf[..childKeyLen].ToArray(), childOutput + childFinal));
-                CollectContainsKeysRecursive(childAddr, childOutput, ref keyBuf, ref rented, childKeyLen, needle, contains, sink);
-            }
-            else if (contains)
-            {
-                sink.Add((keyBuf[..childKeyLen].ToArray(), childOutput));
-            }
-
-            if (arc.IsLastArc) break;
-        }
-    }
-
-    private static void EnsureKeyCapacity(ref Span<byte> keyBuf, ref byte[]? rented, int needed)
-    {
-        if (keyBuf.Length >= needed) return;
-        int newSize = keyBuf.Length;
-        while (newSize < needed) newSize *= 2;
-        var fresh = System.Buffers.ArrayPool<byte>.Shared.Rent(newSize);
-        keyBuf.Slice(0, keyBuf.Length).CopyTo(fresh);
-        if (rented is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rented);
-        rented = fresh;
-        keyBuf = fresh;
-    }
-
-    private IEnumerable<(long Output, int FinalState)> IntersectAutomatonOutputsQualified(
-        IAutomaton automaton, byte[] qualifier)
-    {
-        if (_count == 0 || _rootAddress == NoAddress) yield break;
-
-        long nodeAddr = _rootAddress;
-        long accumulated = 0;
-        for (int i = 0; i < qualifier.Length; i++)
-        {
-            if (!TryFollowArc(nodeAddr, qualifier[i], out long target, out long arcOutput, out _, out _))
-                yield break;
-            accumulated += arcOutput;
-            if (target == NoAddress)
-            {
-                if (i == qualifier.Length - 1 && automaton.IsAccept(automaton.Start))
-                    yield return (accumulated, automaton.Start);
-                yield break;
-            }
-            nodeAddr = target;
-        }
-
-        if (!automaton.CanMatch(automaton.Start)) yield break;
-        foreach (var hit in IntersectOutputsInternal(nodeAddr, automaton.Start, accumulated, automaton))
-            yield return hit;
-    }
-
-    private IEnumerable<(long Output, int FinalState)> IntersectOutputsInternal(
-        long startNode, int startState, long accumulatedOutput, IAutomaton automaton)
-    {
-        if (TryGetFinalOutput(startNode, out long startFinal) && automaton.IsAccept(startState))
-            yield return (accumulatedOutput + startFinal, startState);
-
-        var stack = new Stack<IntersectFrame>();
-        stack.Push(new IntersectFrame(startNode, FirstRealArcOffset(startNode), accumulatedOutput, startState, 0));
-
-        while (stack.Count > 0)
-        {
-            var frame = stack.Peek();
-            if (frame.ArcCursor < 0) { stack.Pop(); continue; }
-
-            int pos = frame.ArcCursor;
-            var arc = DecodeArc(ref pos);
-            stack.Pop();
-            stack.Push(new IntersectFrame(frame.NodeAddr, arc.IsLastArc ? -1 : pos, frame.AccumulatedOutput, frame.AutomatonState, 0));
-
-            int nextState = automaton.Step(frame.AutomatonState, arc.Label);
-            if (!automaton.CanMatch(nextState)) continue;
-
-            long childOutput = frame.AccumulatedOutput + arc.Output;
-
-            if (arc.HasTarget)
-            {
-                long childAddr = EarlierNode(arc.Target, frame.NodeAddr);
-                if (TryGetFinalOutput(childAddr, out long childFinal) && automaton.IsAccept(nextState))
-                    yield return (childOutput + childFinal, nextState);
-
-                int firstChildArc = FirstRealArcOffset(childAddr);
-                if (firstChildArc >= 0)
-                    stack.Push(new IntersectFrame(childAddr, firstChildArc, childOutput, nextState, 0));
-            }
-            else if (automaton.IsAccept(nextState))
-            {
-                yield return (childOutput, nextState);
-            }
-        }
-    }
-
-    private IEnumerable<long> EnumerateOutputsWithPrefixImpl(byte[] prefix)
-    {
-        if (_count == 0 || _rootAddress == NoAddress) yield break;
-
-        long nodeAddr = _rootAddress;
-        long accumulated = 0;
-        for (int i = 0; i < prefix.Length; i++)
-        {
-            if (!TryFollowArc(nodeAddr, prefix[i], out long target, out long arcOutput, out _, out _))
-                yield break;
-            accumulated += arcOutput;
-            if (target == NoAddress)
-            {
-                if (i == prefix.Length - 1)
-                    yield return accumulated;
-                yield break;
-            }
-            nodeAddr = target;
-        }
-
-        foreach (var output in EnumerateOutputsFromNode(nodeAddr, accumulated))
-            yield return output;
-    }
-
-    private IEnumerable<long> EnumerateOutputsFromNode(long nodeAddr, long accumulatedOutput)
-    {
-        if (TryGetFinalOutput(nodeAddr, out long entryFinal))
-            yield return accumulatedOutput + entryFinal;
-
-        var stack = new Stack<Frame>();
-        stack.Push(new Frame(nodeAddr, FirstRealArcOffset(nodeAddr), accumulatedOutput, 0));
-
-        while (stack.Count > 0)
-        {
-            var frame = stack.Peek();
-            if (frame.ArcCursor < 0) { stack.Pop(); continue; }
-
-            int pos = frame.ArcCursor;
-            var arc = DecodeArc(ref pos);
-            stack.Pop();
-            stack.Push(new Frame(frame.NodeAddr, arc.IsLastArc ? -1 : pos, frame.AccumulatedOutput, 0));
-
-            long childOutput = frame.AccumulatedOutput + arc.Output;
-
-            if (arc.HasTarget)
-            {
-                long childAddr = EarlierNode(arc.Target, frame.NodeAddr);
-                if (TryGetFinalOutput(childAddr, out long childFinal))
-                    yield return childOutput + childFinal;
-
-                int firstChildArc = FirstRealArcOffset(childAddr);
-                if (firstChildArc >= 0)
-                    stack.Push(new Frame(childAddr, firstChildArc, childOutput, 0));
-            }
-            else
-            {
-                yield return childOutput;
-            }
-        }
-    }
-
-    private IEnumerable<long> EnumerateContainsOutputsImpl(byte[] qualifier, byte[] needle)
-    {
-        if (_count == 0 || _rootAddress == NoAddress) yield break;
-
-        long nodeAddr = _rootAddress;
-        long accumulated = 0;
-        for (int i = 0; i < qualifier.Length; i++)
-        {
-            if (!TryFollowArc(nodeAddr, qualifier[i], out long target, out long arcOutput, out _, out _))
-                yield break;
-            accumulated += arcOutput;
-            if (target == NoAddress)
-            {
-                // The qualifier itself is a complete key; nothing follows for substring matching.
-                yield break;
-            }
-            nodeAddr = target;
-        }
-
-        // Stream the suffix bytes through a reusable buffer and run a byte-wise Contains on each accept.
-        var stack = new Stack<Frame>();
-        var keyBuf = new byte[64];
-        int keyLen = 0;
-
-        if (TryGetFinalOutput(nodeAddr, out long entryFinal))
-        {
-            // Empty suffix; matches only when needle itself is empty.
-            if (needle.Length == 0)
-                yield return accumulated + entryFinal;
-        }
-
-        stack.Push(new Frame(nodeAddr, FirstRealArcOffset(nodeAddr), accumulated, 0));
-
-        while (stack.Count > 0)
-        {
-            var frame = stack.Peek();
-            if (frame.ArcCursor < 0)
-            {
-                stack.Pop();
-                if (stack.Count > 0) keyLen = stack.Peek().KeyLengthBeforeArc;
-                continue;
-            }
-
-            int pos = frame.ArcCursor;
-            var arc = DecodeArc(ref pos);
-            stack.Pop();
-            stack.Push(new Frame(frame.NodeAddr, arc.IsLastArc ? -1 : pos, frame.AccumulatedOutput, frame.KeyLengthBeforeArc));
-
-            long childOutput = frame.AccumulatedOutput + arc.Output;
-            keyLen = frame.KeyLengthBeforeArc;
-            EnsureKeyCapacity(ref keyBuf, keyLen + 1);
-            keyBuf[keyLen] = arc.Label;
-            int childKeyLen = keyLen + 1;
-
-            if (arc.HasTarget)
-            {
-                long childAddr = EarlierNode(arc.Target, frame.NodeAddr);
-                if (TryGetFinalOutput(childAddr, out long childFinal))
-                {
-                    if (ContainsBytes(keyBuf.AsSpan(0, childKeyLen), needle))
-                        yield return childOutput + childFinal;
-                }
-
-                int firstChildArc = FirstRealArcOffset(childAddr);
-                if (firstChildArc >= 0)
-                {
-                    stack.Push(new Frame(childAddr, firstChildArc, childOutput, childKeyLen));
-                    keyLen = childKeyLen;
-                }
-            }
-            else
-            {
-                if (ContainsBytes(keyBuf.AsSpan(0, childKeyLen), needle))
-                    yield return childOutput;
-            }
-        }
-    }
-
-    private static bool ContainsBytes(ReadOnlySpan<byte> haystack, ReadOnlySpan<byte> needle)
-    {
-        if (needle.Length == 0) return true;
-        return haystack.IndexOf(needle) >= 0;
-    }
-
+    #region Allocation-light outputs-only traversals
 
     /// <summary>
     /// Reads the final output of the node at <paramref name="nodeAddr"/>, if it is final.
     /// Returns false when the node is non-final.
     /// </summary>
-    private bool TryGetFinalOutput(long nodeAddr, out long finalOutput)
+    private static bool TryGetFinalOutput(ReadOnlySpan<byte> nodes, long nodeAddr, out long finalOutput)
     {
         finalOutput = 0;
-        if (nodeAddr < 0 || nodeAddr + 1 >= _nodes.Length) return false;
+        if (nodeAddr < 0 || nodeAddr + 1 >= nodes.Length) return false;
         int pos = (int)nodeAddr;
-        int end = _nodes.Length;
-        var span = _nodes.AsSpan();
+        int end = nodes.Length;
+        var span = nodes;
         byte flags = span[pos];
         byte label = span[pos + 1];
 
@@ -905,7 +419,7 @@ public sealed class FstReader
         }
 
         // Virtual final-output arc (label 0xFF) prepended when node is final with non-zero final output.
-        if (label == 0xFF && (flags & FlagIsFinal) != 0 && (flags & FlagHasOutput) != 0)
+        if (IsFinalOutputArc(flags, label))
         {
             int p = pos + 2;
             if (!FstBuilder.TryReadVarInt(span, ref p, end, out finalOutput))
@@ -927,12 +441,12 @@ public sealed class FstReader
     /// Returns the offset of the first <em>real</em> arc of the node, or -1 when the node has
     /// no real arcs (final-only node). Skips the virtual final-output arc when present.
     /// </summary>
-    private int FirstRealArcOffset(long nodeAddr)
+    private static int FirstRealArcOffset(ReadOnlySpan<byte> nodes, long nodeAddr)
     {
-        if (nodeAddr < 0 || nodeAddr + 1 >= _nodes.Length) return -1;
+        if (nodeAddr < 0 || nodeAddr + 1 >= nodes.Length) return -1;
         int pos = (int)nodeAddr;
-        int end = _nodes.Length;
-        var span = _nodes.AsSpan();
+        int end = nodes.Length;
+        var span = nodes;
         byte flags = span[pos];
         byte label = span[pos + 1];
 
@@ -941,7 +455,7 @@ public sealed class FstReader
             return -1;
 
         // Skip virtual final-output arc.
-        if (label == 0xFF && (flags & FlagIsFinal) != 0 && (flags & FlagHasOutput) != 0)
+        if (IsFinalOutputArc(flags, label))
         {
             int p = pos + 2;
             if (!FstBuilder.TryReadVarInt(span, ref p, end, out _))
@@ -956,7 +470,7 @@ public sealed class FstReader
     /// Scans the arcs of the node at <paramref name="nodeAddr"/> for <paramref name="label"/>.
     /// On match, returns the arc's target (or <see cref="NoAddress"/> when inline-accept) and output.
     /// </summary>
-    private bool TryFollowArc(long nodeAddr, byte label,
+    private static bool TryFollowArc(ReadOnlySpan<byte> nodes, long nodeAddr, byte label,
         out long target, out long output, out bool isFinal, out bool isLastArc)
     {
         target = NoAddress;
@@ -964,12 +478,12 @@ public sealed class FstReader
         isFinal = false;
         isLastArc = false;
 
-        int pos = FirstRealArcOffset(nodeAddr);
+        int pos = FirstRealArcOffset(nodes, nodeAddr);
         if (pos < 0) return false;
 
-        while (pos < _nodes.Length)
+        while (pos < nodes.Length)
         {
-            var arc = DecodeArc(ref pos);
+            var arc = DecodeArc(nodes, ref pos);
             if (arc.Label == label)
             {
                 target = arc.HasTarget ? arc.Target : NoAddress;
@@ -990,14 +504,13 @@ public sealed class FstReader
     private static long EarlierNode(long target, long nodeAddr)
         => target < nodeAddr ? target : throw new InvalidDataException("The term dictionary is damaged: a node leads to itself or to a later one.");
 
-    private Arc DecodeArc(ref int pos)
+    private static Arc DecodeArc(ReadOnlySpan<byte> span, ref int pos)
     {
-        int end = _nodes.Length;
+        int end = span.Length;
         // Need at least flags + label (2 bytes).
         if (pos + 1 >= end)
             return new Arc(0, NoAddress, 0, false, true, false, false);
 
-        var span = _nodes.AsSpan();
         byte flags = span[pos++];
         byte label = span[pos++];
 
@@ -1018,16 +531,6 @@ public sealed class FstReader
             (flags & FlagIsLastArc) != 0,
             (flags & FlagHasOutput) != 0,
             (flags & FlagHasTarget) != 0);
-    }
-
-    private static void EnsureKeyCapacity(ref byte[] keyBuf, int required)
-    {
-        if (keyBuf.Length >= required) return;
-        int newCap = keyBuf.Length * 2;
-        while (newCap < required) newCap *= 2;
-        var grown = new byte[newCap];
-        Buffer.BlockCopy(keyBuf, 0, grown, 0, keyBuf.Length);
-        keyBuf = grown;
     }
 
     private readonly record struct Arc(
@@ -1055,8 +558,8 @@ public sealed class FstReader
         internal bool Move(byte label)
         {
             if (!_canAdvance
-                || !_reader.TryFollowArc(
-                    _nodeAddress,
+                || !TryFollowArc(
+                    _reader.Nodes, _nodeAddress,
                     label,
                     out long target,
                     out long arcOutput,
@@ -1092,7 +595,7 @@ public sealed class FstReader
                 return true;
             }
 
-            if (_canAdvance && _reader.TryGetFinalOutput(_nodeAddress, out long finalOutput))
+            if (_canAdvance && TryGetFinalOutput(_reader.Nodes, _nodeAddress, out long finalOutput))
             {
                 output = _output + finalOutput;
                 return true;
@@ -1107,4 +610,6 @@ public sealed class FstReader
 
     private readonly record struct IntersectFrame(
         long NodeAddr, int ArcCursor, long AccumulatedOutput, int AutomatonState, int KeyLengthBeforeArc);
+
+    #endregion
 }

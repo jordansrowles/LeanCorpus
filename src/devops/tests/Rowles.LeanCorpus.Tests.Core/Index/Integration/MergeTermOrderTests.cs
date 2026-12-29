@@ -78,8 +78,10 @@ public sealed class MergeTermOrderTests : IClassFixture<TestDirectoryFixture>
     public async Task BackgroundMerge_TermsWhereUtf8AndUtf16OrderDiffer_DoesNotFailTheWriter()
     {
         using var directory = new MMapDirectory(SubDir("background_merge_utf8_order"));
+        var metrics = new Rowles.LeanCorpus.Diagnostics.DefaultMetricsCollector();
         var config = new IndexWriterConfig
         {
+            Metrics = metrics,
             MergePolicy = new TieredMergePolicy(2),
             MergeThrottleSegments = 2,
         };
@@ -105,6 +107,7 @@ public sealed class MergeTermOrderTests : IClassFixture<TestDirectoryFixture>
         using var searcher = new IndexSearcher(directory);
         Assert.Equal(["a"], Find(searcher, FullWidthX));
         Assert.Equal(["b", "c", "d"], Find(searcher, ItalicX));
+        Assert.True(metrics.GetSnapshot().MergeCount > 0, "Nothing was merged.");
     }
 
     private static void Add(IndexWriter writer, string id, string term)

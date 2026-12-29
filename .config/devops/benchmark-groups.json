@@ -205,6 +205,8 @@
         "src/core/Rowles.LeanCorpus/Index/Segment/SegmentReader.cs",
         "src/core/Rowles.LeanCorpus/Index/Segment/SegmentReader.Facade.cs",
         "src/core/Rowles.LeanCorpus/Search/Searcher/IndexSearcher.cs",
+        "src/core/Rowles.LeanCorpus/Search/Searcher/IndexSearcher.Statistics.cs",
+        "src/core/Rowles.LeanCorpus/Search/Searcher/IndexSearcher.TermQueries.cs",
         "src/core/Rowles.LeanCorpus/Search/Searcher/BoundedGenerationCache.cs",
         "src/devops/benchmarks/Rowles.LeanCorpus.Benchmarks/Search/QualifiedTermCacheBenchmarks.cs"
       ],

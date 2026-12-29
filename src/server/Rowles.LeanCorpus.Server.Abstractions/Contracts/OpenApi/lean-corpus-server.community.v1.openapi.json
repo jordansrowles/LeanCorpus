@@ -110,7 +110,12 @@
           "consistency": { "type": "string", "enum": ["Local", "Primary", "Replica", "ReadYourWrites"], "default": "Local" },
           "includeDocuments": { "type": "boolean", "default": true },
           "includeHighlights": { "type": "boolean", "default": false },
-          "readToken": { "$ref": "#/components/schemas/WriteToken" }
+          "readToken": { "$ref": "#/components/schemas/WriteToken" },
+          "aggregations": { "type": "array", "items": { "type": "object", "required": ["name", "field", "kind"] } },
+          "highlight": { "type": "object", "properties": { "fields": { "type": "array", "items": { "type": "string" } }, "preTag": { "type": "string" }, "postTag": { "type": "string" }, "fragmentLength": { "type": "integer", "default": 150 }, "fragmentCount": { "type": "integer", "default": 3 } } },
+          "collapse": { "type": "object", "required": ["field"], "properties": { "field": { "type": "string" } } },
+          "sessionId": { "type": "string" },
+          "rescore": { "type": "object", "required": ["query"], "properties": { "query": { "type": "object", "required": ["kind"] }, "windowSize": { "type": "integer", "default": 50 }, "queryWeight": { "type": "number" }, "rescoreQueryWeight": { "type": "number" } } }
         }
       }
     }

@@ -31,9 +31,6 @@ public sealed class CodecsTests : IClassFixture<TestDirectoryFixture>
         _output = output;
     }
 
-    /// <summary>
-    /// Verifies the Dic File: Round-trip All Terms Recoverable scenario.
-    /// </summary>
     [Fact(DisplayName = "Dic File: Round-trip All Terms Recoverable")]
     public void DicFile_RoundTrip_AllTermsRecoverable()
     {
@@ -61,108 +58,6 @@ public sealed class CodecsTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
-    /// <summary>
-    /// Verifies the Dic File: Skip Index Bounds Cold Read Latency scenario.
-    /// </summary>
-    [Fact(DisplayName = "Dic File: Skip Index Bounds Cold Read Latency")]
-    public void DicFile_SkipIndex_BoundsColdReadLatency()
-    {
-        var filePath = System.IO.Path.Combine(_fixture.Path, "skipindex");
-        var terms = Enumerable.Range(0, 10_000)
-            .Select(i => $"term_{i:D6}")
-            .OrderBy(t => t, StringComparer.Ordinal)
-            .ToList();
-
-        var offsets = new Dictionary<string, long>();
-        for (int i = 0; i < terms.Count; i++)
-            offsets[terms[i]] = i * 50L;
-
-        TermDictionaryWriter.Write(filePath + ".dic", terms, offsets);
-        using var reader = TermDictionaryReader.Open(filePath + ".dic");
-        var target = terms[5000];
-        Assert.True(reader.TryGetPostingsOffset(target, out _));
-    }
-
-    [Fact(DisplayName = "Pos File: Delta Encoding Ids Restored Correctly")]
-    public void PosFile_DeltaEncoding_IdsRestoredCorrectly()
-    {
-        var docIds = new[] { 2, 5, 9 };
-        var filePath = Path.Combine(_fixture.Path, "posfile_delta.pos");
-        {
-            using var bodyMs = new MemoryStream();
-            using var bodyWriter = new BinaryWriter(bodyMs, Encoding.UTF8, leaveOpen: false);
-            bodyWriter.Write(3);
-            bodyWriter.Write(0L);
-            bodyWriter.Write(true);
-            bodyWriter.Write(false);
-            bodyWriter.Write(false);
-            WriteVarInt(bodyWriter, 2);
-            WriteVarInt(bodyWriter, 3);
-            WriteVarInt(bodyWriter, 4);
-            WriteVarInt(bodyWriter, 1);
-            WriteVarInt(bodyWriter, 2);
-            WriteVarInt(bodyWriter, 3);
-            bodyWriter.Flush();
-            using var output = new IndexOutput(filePath);
-            using var _scope = CodecFileHeader.BeginStreamingWrite(output, CodecConstants.PostingsVersion);
-            output.WriteBytes(bodyMs.ToArray());
-        }
-        var readIds = PostingsReader.ReadDocIds(filePath, "testterm");
-        Assert.Equal(docIds, readIds);
-    }
-
-    /// <summary>
-    /// Verifies the Pos File: Delta Decoding Overflow Throws Invalid Data Exception scenario.
-    /// </summary>
-    [Fact(DisplayName = "Pos File: Delta Decoding Overflow Throws Invalid Data Exception")]
-    public void PosFile_DeltaDecodingOverflow_ThrowsInvalidDataException()
-    {
-        var filePath = System.IO.Path.Combine(_fixture.Path, "posfile_overflow.pos");
-        using (var ms = new System.IO.MemoryStream())
-        {
-            using var innerWriter = new System.IO.BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: false);
-            // Write v3 header: docFreq, skipOffset, hasFreqs, hasPositions, hasPayloads
-            innerWriter.Write(2); // docFreq
-            innerWriter.Write(0L); // skipOffset = 0
-            innerWriter.Write(true); // hasFreqs
-            innerWriter.Write(false); // hasPositions
-            innerWriter.Write(false); // hasPayloads
-            // Doc ID deltas: all int.MaxValue to force overflow
-            WriteVarInt(innerWriter, int.MaxValue);
-            WriteVarInt(innerWriter, int.MaxValue);
-            // Frequencies
-            WriteVarInt(innerWriter, 1);
-            WriteVarInt(innerWriter, 1);
-            innerWriter.Flush();
-            byte[] body = ms.ToArray();
-            using var output = new IndexOutput(filePath);
-            using var _scope = CodecFileHeader.BeginStreamingWrite(output, CodecConstants.PostingsVersion);
-            output.WriteBytes(body);
-        }
-
-        Assert.Throws<InvalidDataException>(() => PostingsReader.ReadDocIds(filePath, "overflow"));
-    }
-
-    /// <summary>
-    /// Verifies the Pos File: Simple 8 b Compression Output Smaller Than Raw scenario.
-    /// </summary>
-    [Fact(DisplayName = "Pos File: Simple 8 b Compression Output Smaller Than Raw")]
-    public void PosFile_Simple8bCompression_OutputSmallerThanRaw()
-    {
-        var filePath = System.IO.Path.Combine(_fixture.Path, "posfile_compress");
-        var docIds = Enumerable.Range(0, 10_000).ToArray();
-
-        PostingsWriter.Write(filePath + ".pos", "bigterm", docIds);
-
-        var compressedSize = new FileInfo(filePath + ".pos").Length;
-        var rawSize = docIds.Length * sizeof(int);
-        Assert.True(compressedSize < rawSize,
-            $"Compressed {compressedSize} bytes should be less than raw {rawSize} bytes");
-    }
-
-    /// <summary>
-    /// Verifies the Nrm File: Round-trip Quantised Values Restored scenario.
-    /// </summary>
     [Fact(DisplayName = "Nrm File: Round-trip Quantised Values Restored")]
     public void NrmFile_RoundTrip_QuantisedValuesRestored()
     {
@@ -191,33 +86,23 @@ public sealed class CodecsTests : IClassFixture<TestDirectoryFixture>
         Assert.False(restored.Boosts.ContainsKey("testfield"));
     }
 
-    /// <summary>
-    /// Verifies the Fdt File: Stored Fields Exact Retrieval By Doc ID scenario.
-    /// </summary>
     [Fact(DisplayName = "Fdt File: Stored Fields Exact Retrieval By Doc ID")]
     public void FdtFile_StoredFields_ExactRetrievalByDocId()
     {
         var filePath = System.IO.Path.Combine(_fixture.Path, "fdtfile");
-        var docs = new[]
-        {
-            new Dictionary<string, List<string>> { ["title"] = new List<string> { "First Document" } },
-            new Dictionary<string, List<string>> { ["title"] = new List<string> { "Second Document" } },
-            new Dictionary<string, List<string>> { ["title"] = new List<string> { "Third Document" } }
-        };
+        // Three blocks, the last of them not full.
+        var docs = Enumerable.Range(0, 40).Select(static i => new Dictionary<string, List<string>> { ["title"] = [$"Document {i}"] }).ToArray();
 
-        StoredFieldsWriter.Write(filePath + ".fdt", filePath + ".fdx", docs);
+        StoredFieldsWriter.Write(filePath + ".fdt", filePath + ".fdx", docs, blockSize: 16);
         using var reader = StoredFieldsReader.Open(filePath + ".fdt", filePath + ".fdx");
 
         for (int i = 0; i < docs.Length; i++)
         {
             var stored = reader.ReadDocument(i);
-            Assert.Equal(docs[i]["title"][0], stored["title"][0]);
+            Assert.Equal(docs[i], stored);
         }
     }
 
-    /// <summary>
-    /// Verifies the Del File: Serialise Deserialise Bitset Preserved scenario.
-    /// </summary>
     [Fact(DisplayName = "Del File: Serialise Deserialise Bitset Preserved")]
     public void DelFile_Serialise_Deserialise_BitsetPreserved()
     {
@@ -239,9 +124,6 @@ public sealed class CodecsTests : IClassFixture<TestDirectoryFixture>
             Assert.Equal(liveDocs.IsLive(i), restored.IsLive(i));
     }
 
-    /// <summary>
-    /// Verifies the Vec File: Round-trip Float Vectors Restored Exactly scenario.
-    /// </summary>
     [Fact(DisplayName = "Vec File: Round-trip Float Vectors Restored Exactly")]
     public void VecFile_RoundTrip_FloatVectorsRestoredExactly()
     {

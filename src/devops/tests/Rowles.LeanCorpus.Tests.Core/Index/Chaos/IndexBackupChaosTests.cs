@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using System.Text.Json;
 using Rowles.LeanCorpus.Index.Backup;
 using Rowles.LeanCorpus.Search.Queries;
@@ -26,11 +27,13 @@ public sealed class IndexBackupChaosTests : IClassFixture<ChaosDirectoryFixture>
         var manifest = IndexBackup.CreateManifest(sourceDirectory.DirectoryPath);
         CopyOnlyFirstDataFile(sourceDirectory.DirectoryPath, backupPath, manifest);
 
+        string[] before = Contents(backupPath);
         var exception = Assert.Throws<InvalidOperationException>(
             () => IndexBackup.Backup(sourceDirectory.DirectoryPath, backupPath, cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Contains("Backup directory", exception.Message, StringComparison.Ordinal);
         Assert.Contains("is not empty", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(before, Contents(backupPath));
     }
 
     [Fact]
@@ -66,11 +69,13 @@ public sealed class IndexBackupChaosTests : IClassFixture<ChaosDirectoryFixture>
         var backup = IndexBackup.Backup(sourceDirectory.DirectoryPath, backupPath, cancellationToken: TestContext.Current.CancellationToken);
         CopyFirstDataFile(backupPath, restorePath, backup.Manifest);
 
+        string[] before = Contents(restorePath);
         var exception = Assert.Throws<InvalidOperationException>(
             () => IndexBackup.Restore(backupPath, restorePath, cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Contains("Restore target directory", exception.Message, StringComparison.Ordinal);
         Assert.Contains("is not empty", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(before, Contents(restorePath));
     }
 
     [Fact]
@@ -87,6 +92,10 @@ public sealed class IndexBackupChaosTests : IClassFixture<ChaosDirectoryFixture>
         Assert.NotNull(result.ValidationResult);
         Assert.True(result.ValidationResult.IsHealthy);
         AssertSearchable(restorePath);
+        Assert.Equal(
+            Contents(backupPath).Where(static file => !file.StartsWith(IndexBackup.ManifestFileName, StringComparison.Ordinal)),
+            Contents(restorePath));
+        Assert.Equal(IndexDescription.OfOneSegment(sourceDirectory), IndexDescription.OfOneSegment(new MMapDirectory(restorePath)));
     }
 
     [Fact]
@@ -174,6 +183,9 @@ public sealed class IndexBackupChaosTests : IClassFixture<ChaosDirectoryFixture>
         Assert.Contains("target.retired.", error.Message, StringComparison.Ordinal);
         string previous = failMove ? Assert.Single(Directory.EnumerateDirectories(parent, "target.retired.*")) : target;
         Assert.Equal(1, ChaosIndexes.Hits(previous, "previous"));
+        // After a failed move the previous index is only where the message says it is.
+        if (failMove)
+            Assert.Contains(previous, error.Message, StringComparison.Ordinal);
     }
 
     public static TheoryData<string, int> PublicationFaults => new()
@@ -245,6 +257,10 @@ public sealed class IndexBackupChaosTests : IClassFixture<ChaosDirectoryFixture>
         Assert.Contains("CRC-32", exception.Message, StringComparison.Ordinal);
         Assert.False(Directory.Exists(restorePath));
     }
+
+    private static string[] Contents(string path)
+        => [.. Directory.GetFiles(path, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+            .Select(file => $"{Path.GetRelativePath(path, file)} {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)))}")];
 
     private string CreatePath(string name)
         => Path.Combine(_fixture.Path, $"{name}_{Guid.NewGuid():N}");

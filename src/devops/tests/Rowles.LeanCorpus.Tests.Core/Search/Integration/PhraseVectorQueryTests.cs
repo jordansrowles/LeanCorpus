@@ -8,7 +8,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Search;
 [Area(TestArea.Search)]
 public sealed class PhraseVectorQueryTests
 {
-    // ── PhraseQuery ───────────────────────────────────────────────────────────
+    #region PhraseQuery
 
     [Fact(DisplayName = "PhraseQuery: Ctor Sets Field And Terms")]
     public void PhraseQuery_Ctor_SetsFieldAndTerms()
@@ -105,6 +105,8 @@ public sealed class PhraseVectorQueryTests
     {
         Assert.Throws<ArgumentException>(
             () => new PhraseQuery("body", ["quick", "brown"], [0]));
+        Assert.Throws<ArgumentException>(
+            () => new PhraseQuery("body", ["quick", "brown"], [0, 1, 2]));
     }
 
     [Fact(DisplayName = "PhraseQuery: Ctor With Slop Sets Slop")]
@@ -148,15 +150,8 @@ public sealed class PhraseVectorQueryTests
     public void PhraseQuery_QualifiedTerms_FormatsCorrectly()
     {
         var q = new PhraseQuery("f", "alpha", "beta");
-        var qt = q.QualifiedTerms;
-        Assert.Equal(2, qt.Length);
-        // Separator is the null char (U+0000); split on it to avoid xUnit null-char rendering quirks
-        var parts0 = qt[0].Split('\0');
-        Assert.Equal("f", parts0[0]);
-        Assert.Equal("alpha", parts0[1]);
-        var parts1 = qt[1].Split('\0');
-        Assert.Equal("f", parts1[0]);
-        Assert.Equal("beta", parts1[1]);
+        // xUnit does not show the null character between the field and the term.
+        Assert.Equal(["f|alpha", "f|beta"], q.QualifiedTerms.ToArray().Select(static term => term.Replace('\0', '|')));
     }
 
     [Fact(DisplayName = "PhraseQuery: QualifiedTerms Are Stable Across Reads")]
@@ -209,14 +204,18 @@ public sealed class PhraseVectorQueryTests
         Assert.False(q.Equals((object?)null));
     }
 
-    // ── VectorQuery ───────────────────────────────────────────────────────────
+    #endregion
 
-    [Fact(DisplayName = "VectorQuery: EfSearch Defaults To max(64, 4*topK)")]
-    public void VectorQuery_EfSearch_DefaultsToFormula()
-    {
-        var q = new VectorQuery("vec", [1f, 0f], topK: 5, efSearch: 0);
-        Assert.Equal(Math.Max(64, 4 * 5), q.EfSearch);
-    }
+    #region VectorQuery
+
+    [Theory(DisplayName = "VectorQuery: EfSearch Defaults To max(64, 4*topK)")]
+    [InlineData(5, 0, 64)]
+    [InlineData(16, 0, 64)]
+    [InlineData(17, 0, 68)]
+    [InlineData(100, -1, 400)]
+    [InlineData(100, 12, 12)]
+    public void VectorQuery_EfSearch_DefaultsToFormula(int topK, int efSearch, int expected)
+        => Assert.Equal(expected, new VectorQuery("vec", [1f, 0f], topK: topK, efSearch: efSearch).EfSearch);
 
     [Fact(DisplayName = "VectorQuery: Large defaults and oversampled shortlists are bounded safely")]
     public void VectorQuery_LargeDefaultsAndOversampledShortlists_DoNotOverflow()
@@ -241,12 +240,13 @@ public sealed class PhraseVectorQueryTests
         Assert.Equal(200, q.EfSearch);
     }
 
-    [Fact(DisplayName = "VectorQuery: OversamplingFactor Clamped To At Least 1")]
-    public void VectorQuery_OversamplingFactor_ClampedToOne()
-    {
-        var q = new VectorQuery("vec", [1f, 0f], oversamplingFactor: -3);
-        Assert.Equal(1, q.OversamplingFactor);
-    }
+    [Theory(DisplayName = "VectorQuery: OversamplingFactor Clamped To At Least 1")]
+    [InlineData(-3, 1)]
+    [InlineData(0, 1)]
+    [InlineData(1, 1)]
+    [InlineData(4, 4)]
+    public void VectorQuery_OversamplingFactor_ClampedToOne(int factor, int expected)
+        => Assert.Equal(expected, new VectorQuery("vec", [1f, 0f], oversamplingFactor: factor).OversamplingFactor);
 
     [Fact(DisplayName = "VectorQuery: OversamplingFactor Preserved When Positive")]
     public void VectorQuery_OversamplingFactor_Preserved()
@@ -287,7 +287,9 @@ public sealed class PhraseVectorQueryTests
         Assert.False(q.Equals((object?)null));
     }
 
-    // ── VectorQuery.CosineSimilarity ──────────────────────────────────────────
+    #endregion
+
+    #region VectorQuery.CosineSimilarity
 
     [Fact(DisplayName = "CosineSimilarity: Mismatched Lengths Returns Zero")]
     public void CosineSimilarity_MismatchedLengths_ReturnsZero()
@@ -330,6 +332,8 @@ public sealed class PhraseVectorQueryTests
     {
         var result = VectorQuery.CosineSimilarity([0f, 0f], [1f, 1f]);
         Assert.Equal(0f, result);
+        Assert.Equal(0f, VectorQuery.CosineSimilarity([1f, 1f], [0f, 0f]));
+        Assert.Equal(0f, VectorQuery.CosineSimilarity([0f, 0f], [0f, 0f]));
     }
 
     [Fact(DisplayName = "CosineSimilarity: Very Small Non-Zero Vectors Match Expected Similarity")]
@@ -357,10 +361,16 @@ public sealed class PhraseVectorQueryTests
     [Fact(DisplayName = "CosineSimilarity: Long Vectors Exercise SIMD Path")]
     public void CosineSimilarity_LongVectors_MatchesScalar()
     {
-        // 32 floats forces SIMD path (Vector<float>.Count is typically 4 or 8).
-        var a = Enumerable.Range(1, 32).Select(i => (float)i).ToArray();
-        var b = Enumerable.Range(1, 32).Select(i => (float)(33 - i)).ToArray();
-        var result = VectorQuery.CosineSimilarity(a, b);
-        Assert.True(result is > 0f and <= 1f);
+        // Every length around the width of a hardware vector, and past it.
+        for (int length = 1; length <= 40; length++)
+        {
+            float[] a = [.. Enumerable.Range(1, length).Select(static i => (float)i)];
+            float[] b = [.. Enumerable.Range(1, length).Select(i => i % 3 == 0 ? -i : (float)(length + 1 - i))];
+            double dot = a.Zip(b, static (x, y) => (double)x * y).Sum();
+            double expected = dot / Math.Sqrt(a.Sum(static x => (double)x * x) * b.Sum(static x => (double)x * x));
+            Assert.Equal(expected, VectorQuery.CosineSimilarity(a, b), 5);
+        }
     }
+
+    #endregion
 }

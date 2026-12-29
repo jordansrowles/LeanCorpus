@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Analysis.Tokenisers;
@@ -35,34 +36,16 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
-    // --- Prefix Query ---
+    #region Prefix Query
 
-    /// <summary>
-    /// Verifies the Prefix Query: Matches Terms With Prefix scenario.
-    /// </summary>
     [Fact(DisplayName = "Prefix Query: Matches Terms With Prefix")]
     public void PrefixQuery_MatchesTermsWithPrefix()
     {
-        var dir = new MMapDirectory(SubDir("prefix_match"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var index = SearchIndex.OfTexts("search", "other", "searching", "sear", "searched");
 
-        var terms = new[] { "search", "searching", "searched", "other" };
-        foreach (var t in terms)
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", t));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new PrefixQuery("body", "search"), 10, TestContext.Current.CancellationToken);
-        Assert.Equal(3, results.TotalHits);
+        index.AssertFinds(new PrefixQuery("body", "search"), 0, 2, 4);
     }
 
-    /// <summary>
-    /// Verifies the Pattern Query: Multiple Matching Terms In Document Returns Document Once scenario.
-    /// </summary>
     /// <param name="queryType">The queryType value for the test case.</param>
     /// <param name="pattern">The pattern value for the test case.</param>
     [Theory(DisplayName = "Pattern Query: Multiple Matching Terms In Document Returns Document Once")]
@@ -71,32 +54,12 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
     [InlineData("wildcard", "*ord*")]
     public void PatternQuery_MultipleMatchingTermsInDocument_ReturnsDocumentOnce(string queryType, string pattern)
     {
-        var pathPattern = pattern.Replace("*", "star", StringComparison.Ordinal);
-        var dir = new MMapDirectory(SubDir($"pattern_dedup_{queryType}_{pathPattern}"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        // The second and third document need the later words to be looked up as well.
+        using var index = SearchIndex.OfTexts("word wordy wordless", "wordless", "wordy", "other");
 
-        var doc = new LeanDocument();
-        doc.Add(new TextField("title", "word wordy wordless", stored: false));
-        doc.Add(new StoredField("id", "1"));
-        writer.AddDocument(doc);
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        Query query = queryType == "prefix"
-            ? new PrefixQuery("title", pattern)
-            : new WildcardQuery("title", pattern);
-
-        var results = searcher.Search(query, topN: 10, cancellationToken: TestContext.Current.CancellationToken);
-
-        var hit = Assert.Single(results.ScoreDocs);
-        Assert.Equal(1, results.TotalHits);
-        var stored = searcher.GetStoredFields(hit.DocId);
-        Assert.Equal("1", stored["id"][0]);
+        index.AssertFinds(queryType == "prefix" ? new PrefixQuery("body", pattern) : new WildcardQuery("body", pattern), 0, 1, 2);
     }
 
-    /// <summary>
-    /// Verifies the Prefix Query: No Match Returns Empty scenario.
-    /// </summary>
     [Fact(DisplayName = "Prefix Query: No Match Returns Empty")]
     public void PrefixQuery_NoMatch_ReturnsEmpty()
     {
@@ -113,34 +76,18 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(0, results.TotalHits);
     }
 
-    // --- Wildcard Query ---
+    #endregion
 
-    /// <summary>
-    /// Verifies the Wildcard Query: Question Mark Matches Single Char scenario.
-    /// </summary>
+    #region Wildcard Query
+
     [Fact(DisplayName = "Wildcard Query: Question Mark Matches Single Char")]
     public void WildcardQuery_QuestionMark_MatchesSingleChar()
     {
-        var dir = new MMapDirectory(SubDir("wildcard_single"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var index = SearchIndex.OfTexts("test", "text", "tent", "tilt", "tet", "teapot");
 
-        foreach (var t in new[] { "test", "text", "tent", "tilt" })
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", t));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new WildcardQuery("body", "te?t"), 10, TestContext.Current.CancellationToken);
-        // "test", "text", "tent" match; "tilt" does not
-        Assert.Equal(3, results.TotalHits);
+        index.AssertFinds(new WildcardQuery("body", "te?t"), 0, 1, 2);
     }
 
-    /// <summary>
-    /// Verifies the Wildcard Query: Asterisk Matches Multiple Chars scenario.
-    /// </summary>
     [Fact(DisplayName = "Wildcard Query: Asterisk Matches Multiple Chars")]
     public void WildcardQuery_Asterisk_MatchesMultipleChars()
     {
@@ -160,11 +107,10 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(3, results.TotalHits);
     }
 
-    // --- Fuzzy Query ---
+    #endregion
 
-    /// <summary>
-    /// Verifies the Fuzzy Query: One Edit Distance Matches Typo scenario.
-    /// </summary>
+    #region Fuzzy Query
+
     [Fact(DisplayName = "Fuzzy Query: One Edit Distance Matches Typo")]
     public void FuzzyQuery_OneEditDistance_MatchesTypo()
     {
@@ -191,9 +137,6 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
         Assert.DoesNotContain("lycexe", bodies);
     }
 
-    /// <summary>
-    /// Verifies the Fuzzy Query: Exact Match Includes Zero Distance scenario.
-    /// </summary>
     [Fact(DisplayName = "Fuzzy Query: Exact Match Includes Zero Distance")]
     public void FuzzyQuery_ExactMatch_IncludesZeroDistance()
     {
@@ -210,28 +153,16 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(1, results.TotalHits);
     }
 
-    /// <summary>
-    /// Verifies the Fuzzy Query: Beyond Threshold No Match scenario.
-    /// </summary>
     [Fact(DisplayName = "Fuzzy Query: Beyond Threshold No Match")]
     public void FuzzyQuery_BeyondThreshold_NoMatch()
     {
-        var dir = new MMapDirectory(SubDir("fuzzy_beyond"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var index = SearchIndex.OfTexts("abcdef", "uvwxyz");
+        var twoAway = "abxyef";
 
-        var doc = new LeanDocument();
-        doc.Add(new TextField("body", "abcdef"));
-        writer.AddDocument(doc);
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new FuzzyQuery("body", "xyz", 1), 10, TestContext.Current.CancellationToken);
-        Assert.Equal(0, results.TotalHits);
+        index.AssertFinds(new FuzzyQuery("body", twoAway, 1));
+        index.AssertFinds(new FuzzyQuery("body", twoAway, 2), 0);
     }
 
-    /// <summary>
-    /// Verifies the Fuzzy Query: Benchmark Terms Match Expected Documents scenario.
-    /// </summary>
     [Fact(DisplayName = "Fuzzy Query: Benchmark Terms Match Expected Documents")]
     public void FuzzyQuery_BenchmarkTerms_MatchExpectedDocuments()
     {
@@ -252,31 +183,14 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
         AssertMatchedBodies(searcher, new FuzzyQuery("body", "markts", 1), "markets rally");
     }
 
-    /// <summary>
-    /// Verifies the Fuzzy Query: Multiple Term Expansions Count A Document Once scenario.
-    /// </summary>
     [Fact(DisplayName = "Fuzzy Query: Multiple Term Expansions Count A Document Once")]
     public void FuzzyQuery_MultipleTermExpansions_CountDocumentOnce()
     {
-        var dir = new MMapDirectory(SubDir("fuzzy_unique_docs"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var index = SearchIndex.OfTexts("goverment government", "government", "other", "goverment");
 
-        AddBody(writer, "goverment government");
-        AddBody(writer, "government");
-        AddBody(writer, "other");
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new FuzzyQuery("body", "goverment", 1), 10, TestContext.Current.CancellationToken);
-        var docIds = results.ScoreDocs.Select(scoreDoc => scoreDoc.DocId).ToArray();
-
-        Assert.Equal(2, results.TotalHits);
-        Assert.Equal(docIds.Distinct().Count(), docIds.Length);
+        index.AssertFinds(new FuzzyQuery("body", "goverment", 1), 0, 1, 3);
     }
 
-    /// <summary>
-    /// Verifies the Fuzzy Query: Max Expansions Keeps Closest Terms scenario.
-    /// </summary>
     [Fact(DisplayName = "Fuzzy Query: Max Expansions Keeps Closest Terms")]
     public void FuzzyQuery_MaxExpansions_KeepsClosestTerms()
     {
@@ -295,38 +209,28 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal("markts", searcher.GetStoredFields(results.ScoreDocs[0].DocId)["body"][0]);
     }
 
-    // --- Levenshtein Distance ---
+    #endregion
 
-    /// <summary>
-    /// Verifies the Levenshtein Distance: Identical Strings Returns Zero scenario.
-    /// </summary>
+    #region Levenshtein Distance
+
     [Fact(DisplayName = "Levenshtein Distance: Identical Strings Returns Zero")]
     public void LevenshteinDistance_IdenticalStrings_ReturnsZero()
     {
         Assert.Equal(0, LevenshteinDistance.Compute("hello", "hello"));
     }
 
-    /// <summary>
-    /// Verifies the Levenshtein Distance: One Insertion Returns One scenario.
-    /// </summary>
     [Fact(DisplayName = "Levenshtein Distance: One Insertion Returns One")]
     public void LevenshteinDistance_OneInsertion_ReturnsOne()
     {
         Assert.Equal(1, LevenshteinDistance.Compute("cat", "cats"));
     }
 
-    /// <summary>
-    /// Verifies the Levenshtein Distance: One Substitution Returns One scenario.
-    /// </summary>
     [Fact(DisplayName = "Levenshtein Distance: One Substitution Returns One")]
     public void LevenshteinDistance_OneSubstitution_ReturnsOne()
     {
         Assert.Equal(1, LevenshteinDistance.Compute("cat", "bat"));
     }
 
-    /// <summary>
-    /// Verifies the Levenshtein Distance: Empty Strings Returns Other Length scenario.
-    /// </summary>
     [Fact(DisplayName = "Levenshtein Distance: Empty Strings Returns Other Length")]
     public void LevenshteinDistance_EmptyStrings_ReturnsOtherLength()
     {
@@ -335,52 +239,27 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(0, LevenshteinDistance.Compute("", ""));
     }
 
-    // --- Proximity / Slop ---
+    #endregion
 
-    /// <summary>
-    /// Verifies the Phrase Query: With Slop Matches Non Adjacent Terms scenario.
-    /// </summary>
+    #region Proximity / Slop
+
     [Fact(DisplayName = "Phrase Query: With Slop Matches Non Adjacent Terms")]
     public void PhraseQuery_WithSlop_MatchesNonAdjacentTerms()
     {
-        var dir = new MMapDirectory(SubDir("slop_match"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var index = SearchIndex.OfTexts("quick brown fox jumps", "quick one two fox", "fox brown quick", "quick fox");
 
-        var doc = new LeanDocument();
-        doc.Add(new TextField("body", "the quick brown fox jumps"));
-        writer.AddDocument(doc);
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var pq = new PhraseQuery("body", 1, "quick", "fox");
-        var results = searcher.Search(pq, 10, TestContext.Current.CancellationToken);
-        Assert.Equal(1, results.TotalHits);
+        index.AssertFinds(new PhraseQuery("body", 1, "quick", "fox"), 0, 3);
     }
 
-    /// <summary>
-    /// Verifies the Phrase Query: Slop Too Small No Match scenario.
-    /// </summary>
     [Fact(DisplayName = "Phrase Query: Slop Too Small No Match")]
     public void PhraseQuery_SlopTooSmall_NoMatch()
     {
-        var dir = new MMapDirectory(SubDir("slop_nomatch"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var index = SearchIndex.OfTexts("quick brown fox jumps");
 
-        var doc = new LeanDocument();
-        doc.Add(new TextField("body", "the quick brown fox jumps"));
-        writer.AddDocument(doc);
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        // "quick" is at 1, "jumps" is at 4 — distance 3, slop 1 is too small
-        var pq = new PhraseQuery("body", 1, "quick", "jumps");
-        var results = searcher.Search(pq, 10, TestContext.Current.CancellationToken);
-        Assert.Equal(0, results.TotalHits);
+        index.AssertFinds(new PhraseQuery("body", 1, "quick", "jumps"));
+        index.AssertFinds(new PhraseQuery("body", 2, "quick", "jumps"), 0);
     }
 
-    /// <summary>
-    /// Verifies the Phrase Query: Exact Phrase Slop 0 Matches Adjacent Only scenario.
-    /// </summary>
     [Fact(DisplayName = "Phrase Query: Exact Phrase Slop 0 Matches Adjacent Only")]
     public void PhraseQuery_ExactPhraseSlop0_MatchesAdjacentOnly()
     {
@@ -424,9 +303,6 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
             searcher.GetStoredFields(results.ScoreDocs[0].DocId)["body"][0]);
     }
 
-    /// <summary>
-    /// Verifies the Phrase Query: Exact Three Word Matches Adjacent Terms scenario.
-    /// </summary>
     [Fact(DisplayName = "Phrase Query: Exact Three Word Matches Adjacent Terms")]
     public void PhraseQuery_ExactThreeWord_MatchesAdjacentTerms()
     {
@@ -445,9 +321,6 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal("new york city guide", searcher.GetStoredFields(results.ScoreDocs[0].DocId)["body"][0]);
     }
 
-    /// <summary>
-    /// Verifies the Phrase Query: Slop One Allows One Gap On Adjacent Links scenario.
-    /// </summary>
     [Fact(DisplayName = "Phrase Query: Slop One Allows One Gap On Adjacent Links")]
     public void PhraseQuery_SlopOne_AllowsOneGapOnAdjacentLinks()
     {
@@ -469,9 +342,6 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Contains("the quick agile brown fox", bodies);
     }
 
-    /// <summary>
-    /// Verifies the Phrase Query: Repeated Term Uses Ordered Positions scenario.
-    /// </summary>
     [Fact(DisplayName = "Phrase Query: Repeated Term Uses Ordered Positions")]
     public void PhraseQuery_RepeatedTerm_UsesOrderedPositions()
     {
@@ -489,11 +359,10 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal("alpha alpha beta", searcher.GetStoredFields(results.ScoreDocs[0].DocId)["body"][0]);
     }
 
-    // --- Field-Level Boosting ---
+    #endregion
 
-    /// <summary>
-    /// Verifies the Boosting: Higher Boost Produces Higher Score scenario.
-    /// </summary>
+    #region Field-Level Boosting
+
     [Fact(DisplayName = "Boosting: Higher Boost Produces Higher Score")]
     public void Boosting_HigherBoost_ProducesHigherScore()
     {
@@ -525,11 +394,10 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
             $"Boosted score {r2.ScoreDocs[0].Score} should be > unboosted {r1.ScoreDocs[0].Score}");
     }
 
-    // --- Update Documents ---
+    #endregion
 
-    /// <summary>
-    /// Verifies the Update Document: Replaces Existing scenario.
-    /// </summary>
+    #region Update Documents
+
     [Fact(DisplayName = "Update Document: Replaces Existing")]
     public void UpdateDocument_ReplacesExisting()
     {
@@ -566,11 +434,10 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(1, gammaResults.TotalHits);
     }
 
-    // --- Per-Field Analysers ---
+    #endregion
 
-    /// <summary>
-    /// Verifies the Per Field Analyser: Different Fields Use Different Analysis scenario.
-    /// </summary>
+    #region Per-Field Analysers
+
     [Fact(DisplayName = "Per Field Analyser: Different Fields Use Different Analysis")]
     public void PerFieldAnalyser_DifferentFieldsUseDifferentAnalysis()
     {
@@ -601,11 +468,10 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(1, exactThe.TotalHits);
     }
 
-    // --- Concurrent Indexing ---
+    #endregion
 
-    /// <summary>
-    /// Verifies the Concurrent Indexing: Parallel Adds All Docs Searchable scenario.
-    /// </summary>
+    #region Concurrent Indexing
+
     [Fact(DisplayName = "Concurrent Indexing: Parallel Adds All Docs Searchable")]
     public void ConcurrentIndexing_ParallelAdds_AllDocsSearchable()
     {
@@ -636,11 +502,10 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
-    // --- Query-Time Analysis ---
+    #endregion
 
-    /// <summary>
-    /// Verifies the Query Time Analysis: String Search Matches Case Insensitive scenario.
-    /// </summary>
+    #region Query-Time Analysis
+
     [Fact(DisplayName = "Query Time Analysis: String Search Matches Case Insensitive")]
     public void QueryTimeAnalysis_StringSearch_MatchesCaseInsensitive()
     {
@@ -662,61 +527,25 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(1, results.TotalHits);
     }
 
-    // --- PostingsEnum.Advance ---
+    #endregion
 
-    /// <summary>
-    /// Verifies the Postings Enum: Advance Skips To Target Doc ID scenario.
-    /// </summary>
-    [Fact(DisplayName = "Postings Enum: Advance Skips To Target Doc ID")]
-    public void PostingsEnum_Advance_SkipsToTargetDocId()
-    {
-        var dir = new MMapDirectory(SubDir("advance_skip"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+    #region Stored Fields Compression
 
-        for (int i = 0; i < 20; i++)
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", i % 2 == 0 ? "even" : "odd"));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        // Just verify search still works — the Advance is used internally
-        var results = searcher.Search(new TermQuery("body", "even"), 20, TestContext.Current.CancellationToken);
-        Assert.Equal(10, results.TotalHits);
-    }
-
-    // --- Stored Fields Compression ---
-
-    /// <summary>
-    /// Verifies the Stored Fields Compression: Round-trip Preserves Data scenario.
-    /// </summary>
     [Fact(DisplayName = "Stored Fields Compression: Round-trip Preserves Data")]
     public void StoredFieldsCompression_RoundTrip_PreservesData()
     {
-        var dir = new MMapDirectory(SubDir("stored_compress"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        // More documents than one block of stored fields holds.
+        string[] bodies = [.. Enumerable.Range(0, 20).Select(static i => $"document number {i} with some content")];
+        using var index = SearchIndex.OfTexts(bodies);
 
-        // Index enough docs to fill at least one compression block (16)
-        for (int i = 0; i < 20; i++)
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", $"document number {i} with some content"));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new TermQuery("body", "document"), 20, TestContext.Current.CancellationToken);
-        Assert.Equal(20, results.TotalHits);
+        index.AssertFinds(new TermQuery("body", "document"), [.. Enumerable.Range(0, 20)]);
+        Assert.Equal(bodies, Enumerable.Range(0, 20).Select(document => Assert.Single(index.Searcher.GetStoredFields(document)["body"])));
     }
 
-    // --- Wildcard Pattern Matching Utility ---
+    #endregion
 
-    /// <summary>
-    /// Verifies the Wildcard Query: Matches Correct Results scenario.
-    /// </summary>
+    #region Wildcard Pattern Matching Utility
+
     /// <param name="text">The text value for the test case.</param>
     /// <param name="pattern">The pattern value for the test case.</param>
     /// <param name="expected">The expected value for the test case.</param>
@@ -754,4 +583,6 @@ public sealed class AdvancedSearchTests : IClassFixture<TestDirectoryFixture>
 
         Assert.Equal(expectedBodies.OrderBy(body => body, StringComparer.Ordinal), bodies);
     }
+
+    #endregion
 }

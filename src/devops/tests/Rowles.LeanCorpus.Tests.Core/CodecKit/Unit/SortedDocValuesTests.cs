@@ -58,6 +58,11 @@ public sealed class SortedDocValuesTests : IDisposable
         var result = SortedDocValuesReader.Read(path);
 
         Assert.Equal(fields["status"], result.Values["status"]);
+
+        // Without bits for each value, more documents take no more room.
+        var longer = Path.Combine(_dir, "const-longer.dvs");
+        SortedDocValuesWriter.Write(longer, new Dictionary<string, string?[]> { ["status"] = [.. Enumerable.Repeat("active", 3_000)] }, 3_000);
+        Assert.Equal(new FileInfo(path).Length, new FileInfo(longer).Length);
     }
 
     /// <summary>
@@ -165,6 +170,7 @@ public sealed class SortedDocValuesTests : IDisposable
     {
         var result = SortedDocValuesReader.Read(Path.Combine(_dir, "nonexistent.dvs"));
         Assert.Empty(result.Values);
+        Assert.Empty(result.Presence);
     }
 
     private static void WriteLegacyV2WithMissingValue(string path)

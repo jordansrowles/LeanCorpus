@@ -105,8 +105,10 @@ public sealed class DependentFieldDefinitionTests
         // Generate valid encoded data using the record codec
         var record = new TypedPayload("int", 42);
         byte[] data = Codec.EncodeToArray(codec, record);
-        Codec.Decode(codec, data);
+        Assert.Equal("int", capturedDep);
 
+        capturedDep = null;
+        Assert.Equal(record, Codec.Decode(codec, data));
         Assert.Equal("int", capturedDep);
     }
 

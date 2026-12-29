@@ -35,16 +35,24 @@ public sealed class MergeFailureTests : IClassFixture<TestDirectoryFixture>
             writer.AddDocument(MakeDoc("doc-0", "hello world first"));
             writer.Commit();
 
-            // The file goes after the next commit has checked that it is there, and before the merge.
+            // The merge starts when doc-1 is flushed or at the commit. The file goes once that commit no longer needs it,
+            // and before the merge reads it.
             var seg0Dic = Path.Combine(dirPath, "seg_0.dic");
             Assert.True(File.Exists(seg0Dic), "Expected seg_0.dic to exist before it is removed.");
-            using var hooks = new WriterTestHooks(writer) { CommitBeforePublication = _ => File.Delete(seg0Dic) };
+            using var committed = new ManualResetEventSlim();
+            using var observer = writer.RegisterSyncSink((in WriterSyncContext context) =>
+            {
+                if (context.Point != WriterSyncPoint.MergeStarting)
+                    return;
+                committed.Wait(TimeSpan.FromSeconds(30));
+                File.Delete(seg0Dic);
+            });
 
             writer.AddDocument(MakeDoc("doc-1", "hello world second"));
 
-            // Commit triggers ScheduleBackgroundMerge. The merge runs on a thread-pool
-            // thread, fails because seg_0.dic is missing, and marks the writer failed.
+            // The merge runs on a thread-pool thread, fails because seg_0.dic is missing, and marks the writer failed.
             writer.Commit();
+            committed.Set();
 
             // Wait for the background merge to complete (or fault).
             var task = writer.MergeTask;

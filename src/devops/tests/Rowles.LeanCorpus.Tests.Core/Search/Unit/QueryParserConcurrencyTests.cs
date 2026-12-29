@@ -88,6 +88,10 @@ public sealed class QueryParserConcurrencyTests
         var complexPhraseParser = new ComplexPhraseQueryParser("body", static () => new StandardAnalyser());
         var phrase = Assert.IsType<PhraseQuery>(complexPhraseParser.Parse("\"quick brown\""));
         Assert.Equal(["quick", "brown"], phrase.Terms);
+        // An analyser that keeps the case shows that the factory's own one is used.
+        Assert.Equal("QUICK", Assert.IsType<PrefixQuery>(new AnalysingQueryParser("body", static () => new KeywordAnalyser()).Parse("QUICK*")).Prefix);
+        Assert.Equal(["QUICK", "brown"], Assert.IsType<PhraseQuery>(
+            new ComplexPhraseQueryParser("body", static () => new WhitespaceAnalyser()).Parse("\"QUICK brown\"")).Terms);
     }
 
     private sealed class BlockingAnalyser(

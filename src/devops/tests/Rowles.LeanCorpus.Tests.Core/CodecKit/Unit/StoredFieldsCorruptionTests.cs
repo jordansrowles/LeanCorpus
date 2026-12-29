@@ -23,9 +23,10 @@ public sealed class StoredFieldsCorruptionTests : IClassFixture<TestDirectoryFix
         long blockOffset = ReadBlockOffsets(path + ".fdx")[0];
         WriteInt32(path + ".fdt", blockOffset + 2 * sizeof(int), encodedLength);
 
+        long before = GC.GetAllocatedBytesForCurrentThread();
         var error = Assert.Throws<InvalidDataException>(() => StoredFieldsReader.Open(path + ".fdt", path + ".fdx"));
         Assert.Contains(message, error.Message, StringComparison.Ordinal);
-        Assert.True(new FileInfo(path + ".fdt").Length < 1024);
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 4_000_000);
 
         string validPath = CreateIndex([CreateStringDocument("valid")], blockSize: 1);
         using var reader = StoredFieldsReader.Open(validPath + ".fdt", validPath + ".fdx");
@@ -179,14 +180,14 @@ public sealed class StoredFieldsCorruptionTests : IClassFixture<TestDirectoryFix
         long fieldCountRaw = ReadRawDataOffset(fieldCountPath + ".fdt", fieldCountBlock);
         WriteInt32(fieldCountPath + ".fdt", fieldCountRaw, -1);
         using (var reader = StoredFieldsReader.Open(fieldCountPath + ".fdt", fieldCountPath + ".fdx"))
-            Assert.Throws<InvalidDataException>(() => reader.ReadDocumentValues(0));
+            Assert.Contains("-1", Assert.Throws<InvalidDataException>(() => reader.ReadDocumentValues(0)).Message, StringComparison.Ordinal);
 
         string valueCountPath = CreateIndex([CreateStringDocument("first")], blockSize: 1);
         long valueCountBlock = ReadBlockOffsets(valueCountPath + ".fdx")[0];
         long valueCountRaw = ReadRawDataOffset(valueCountPath + ".fdt", valueCountBlock);
         WriteInt32(valueCountPath + ".fdt", valueCountRaw + ValueCountOffset(), -1);
         using var valueReader = StoredFieldsReader.Open(valueCountPath + ".fdt", valueCountPath + ".fdx");
-        Assert.Throws<InvalidDataException>(() => valueReader.ReadDocumentValues(0));
+        Assert.Contains("-1", Assert.Throws<InvalidDataException>(() => valueReader.ReadDocumentValues(0)).Message, StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "Stored Fields: document field IDs must reference the segment name table")]
@@ -215,17 +216,21 @@ public sealed class StoredFieldsCorruptionTests : IClassFixture<TestDirectoryFix
         Assert.Throws<InvalidDataException>(() => reader.ReadDocumentValues(0));
     }
 
-    [Fact(DisplayName = "Stored Fields: long values require exactly eight payload bytes")]
-    public void ReadDocumentValues_RejectsLongWithIncorrectLength()
+    [Theory(DisplayName = "Stored Fields: long values require exactly eight payload bytes")]
+    [InlineData(0)]
+    [InlineData(7)]
+    [InlineData(9)]
+    [InlineData(16)]
+    public void ReadDocumentValues_RejectsLongWithIncorrectLength(int length)
     {
         var document = new Dictionary<string, List<StoredFieldValue>>(StringComparer.Ordinal)
         {
-            ["count"] = [StoredFieldValue.FromLong(42)]
+            ["count"] = [StoredFieldValue.FromLong(42), StoredFieldValue.FromString("enough bytes for a longer value")]
         };
         string path = CreateIndex([document], blockSize: 1);
         long blockOffset = ReadBlockOffsets(path + ".fdx")[0];
         long rawDataOffset = ReadRawDataOffset(path + ".fdt", blockOffset);
-        WriteInt32(path + ".fdt", rawDataOffset + ValueLengthOffset(), sizeof(long) - 1);
+        WriteInt32(path + ".fdt", rawDataOffset + ValueLengthOffset(), length);
 
         using var reader = StoredFieldsReader.Open(path + ".fdt", path + ".fdx");
 

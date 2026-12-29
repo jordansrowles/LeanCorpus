@@ -74,6 +74,14 @@ public sealed class PositionContractWarningTests : IDisposable
         Assert.Empty(plan.Actions);
         using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance });
         writer.Commit();
+
+        // What is written now has the contract, and what was there stays as it is.
+        var added = new LeanDocument();
+        added.Add(new TextField("body", "said the government"));
+        writer.AddDocument(added);
+        writer.Commit();
+        Assert.Equal([false, false, true], writer.CommittedSegments.Select(static segment => segment.HasPositionContract));
+        Assert.Equal(2, IndexValidator.Check(directory).DetailedIssues.Count);
     }
 
     [Theory]
@@ -90,7 +98,7 @@ public sealed class PositionContractWarningTests : IDisposable
         Assert.Equal(0, IndexCheckerCli.Run(arguments, output, error));
         Assert.Empty(error.ToString());
         Assert.Contains("LLIDX052", output.ToString());
-        Assert.Contains("original text", output.ToString());
+        Assert.Contains("Reindex from the original text for correct phrase behaviour", output.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]

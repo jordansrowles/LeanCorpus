@@ -113,7 +113,7 @@ public class MoreLikeThisBenchmarks
             IODirectory.Delete(_luceneIndexPath, recursive: true);
     }
 
-    // --- Cold extraction + query construction + search ---
+    #region Cold extraction + query construction + search
 
     [Benchmark(Description = "LeanCorpus DataForge MLT cold extraction + query + search")]
     [BenchmarkCategory("Unqualified DataForge MLT Default Cold")]
@@ -177,7 +177,9 @@ public class MoreLikeThisBenchmarks
     [IterationSetup(Target = nameof(LeanCorpus_MoreLikeThisQuery_NoBoost))]
     public void ResetNoBoostLeanMltCache() => ResetMltCacheAndVerifyEmpty(_leanSearcher!);
 
-    // --- Prebuilt query search ---
+    #endregion
+
+    #region Prebuilt query search
 
     [Benchmark(Description = "LeanCorpus BVAL-03 fixture prebuilt query search")]
     [BenchmarkCategory("BVAL-03 Fixture Prebuilt Query Search")]
@@ -191,7 +193,9 @@ public class MoreLikeThisBenchmarks
     public int LuceneNet_MoreLikeThis_FixturePrebuiltSearch()
         => SearchLucenePrebuilt(_bval03LuceneSearcher!, _bval03LucenePrebuiltQuery, _bval03TopN, sourceDocId: 0);
 
-    // --- Engine-specific warm LeanCorpus term-cache hit ---
+    #endregion
+
+    #region Engine-specific warm LeanCorpus term-cache hit
 
     [Benchmark(Description = "LeanCorpus BVAL-03 fixture warm term-cache hit + query + search")]
     [BenchmarkCategory("BVAL-03 Fixture Warm Cache (LeanCorpus only)")]
@@ -208,7 +212,9 @@ public class MoreLikeThisBenchmarks
             throw new InvalidOperationException("BVAL-03 warm-cache setup did not seed exactly one MLT entry.");
     }
 
-    // --- WAND's engine-specific warm cache path ---
+    #endregion
+
+    #region WAND's engine-specific warm cache path
 
     [Benchmark(Description = "LeanCorpus DataForge MLT WAND warm term-cache hit + query + search")]
     [BenchmarkCategory("Unqualified DataForge MLT WAND Warm Cache")]
@@ -585,7 +591,9 @@ public class MoreLikeThisBenchmarks
             throw new InvalidOperationException($"{label} logical IDs differ. Expected=[{string.Join(",", orderedExpected)}]; actual=[{string.Join(",", orderedActual)}].");
     }
 
-    // --- Index builders ---
+    #endregion
+
+    #region Index builders
 
     private void BuildLeanIndex(string[] documents)
     {
@@ -655,4 +663,6 @@ public class MoreLikeThisBenchmarks
         BenchmarkFixtureEvidence.RecordLucene(TopologyFixture, _luceneDirectory!, _luceneReader);
         _luceneSearcher = new Lucene.Net.Search.IndexSearcher(_luceneReader);
     }
+
+    #endregion
 }

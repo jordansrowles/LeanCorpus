@@ -1,3 +1,5 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
+using System.Text.Json;
 using Rowles.LeanCorpus.Cli;
 using Rowles.LeanCorpus.Codecs;
 using Rowles.LeanCorpus.Document;
@@ -25,7 +27,7 @@ public sealed class IndexCheckerCliGapsTests : IClassFixture<TestDirectoryFixtur
 
     public IndexCheckerCliGapsTests(TestDirectoryFixture fixture) => _fixture = fixture;
 
-    // ── Single-overload null-arg guard ────────────────────────────────────────
+    #region No arguments
 
     [Fact(DisplayName = "IndexCheckerCli: Run(null) throws ArgumentNullException")]
     public void Run_NullArgs_Throws()
@@ -33,7 +35,9 @@ public sealed class IndexCheckerCliGapsTests : IClassFixture<TestDirectoryFixtur
         Assert.Throws<ArgumentNullException>(() => IndexCheckerCli.Run(null!));
     }
 
-    // ── RunCheck catch block (lines 90-93) ───────────────────────────────────
+    #endregion
+
+    #region A path that is no directory
 
     [Fact(DisplayName = "IndexCheckerCli: RunCheck with file path returns InvalidArguments")]
     public void RunCheck_FilePath_ReturnsInvalidArguments()
@@ -56,7 +60,9 @@ public sealed class IndexCheckerCliGapsTests : IClassFixture<TestDirectoryFixtur
         Assert.NotEmpty(error.ToString());
     }
 
-    // ── CreateRequest guards (lines 111-114) ─────────────────────────────────
+    #endregion
+
+    #region CreateRequest guards
 
     [Fact(DisplayName = "IndexCheckerCli: CreateRequest with empty path throws ArgumentException")]
     public void CreateRequest_EmptyPath_Throws()
@@ -73,7 +79,9 @@ public sealed class IndexCheckerCliGapsTests : IClassFixture<TestDirectoryFixtur
             IndexCheckerCli.CreateRequest(nonExistent, false, false, false, false, false, false, false, false, false, false, null));
     }
 
-    // ── OpenDirectory guards (lines 450-453) ─────────────────────────────────
+    #endregion
+
+    #region OpenDirectory guards
 
     [Fact(DisplayName = "IndexCheckerCli: Inspect empty path returns InvalidArguments")]
     public void Inspect_EmptyPath_ReturnsInvalidArguments()
@@ -126,7 +134,9 @@ public sealed class IndexCheckerCliGapsTests : IClassFixture<TestDirectoryFixtur
         Assert.NotEmpty(error.ToString());
     }
 
-    // ── WriteInspectText (lines 518-527) ─────────────────────────────────────
+    #endregion
+
+    #region WriteInspectText
 
     [Fact(DisplayName = "IndexCheckerCli: Inspect text mode writes segment inventory")]
     public void Inspect_TextOutput_WritesSegmentInventory()
@@ -138,14 +148,13 @@ public sealed class IndexCheckerCliGapsTests : IClassFixture<TestDirectoryFixtur
         int code = IndexCheckerCli.Run(["inspect", path], output, error);
 
         Assert.Equal(0, code);
-        var text = output.ToString();
-        Assert.Contains("Commit generation:", text);
-        Assert.Contains("Segments:", text);
-        Assert.Contains("Segment ", text);
+        AssertInventory(path, output.ToString());
         Assert.Empty(error.ToString());
     }
 
-    // ── WriteCliResult output-file branch (lines 477-487) ────────────────────
+    #endregion
+
+    #region WriteCliResult output-file branch
 
     [Fact(DisplayName = "IndexCheckerCli: Inspect with output file writes file and confirms")]
     public void Inspect_WithOutputFile_WritesFileAndPrintsConfirmation()
@@ -160,11 +169,13 @@ public sealed class IndexCheckerCliGapsTests : IClassFixture<TestDirectoryFixtur
         Assert.Equal(0, code);
         Assert.Contains("Wrote result to", output.ToString());
         Assert.True(File.Exists(outPath));
-        Assert.Contains("Commit generation:", File.ReadAllText(outPath));
+        AssertInventory(path, File.ReadAllText(outPath));
         Assert.Empty(error.ToString());
     }
 
-    // ── WriteOutputFile JSON branch (line 498) ────────────────────────────────
+    #endregion
+
+    #region WriteOutputFile JSON branch
 
     [Fact(DisplayName = "IndexCheckerCli: Check with output file and JSON writes JSON to file")]
     public void Check_WithOutputFileAndJson_WritesJsonToFile()
@@ -178,11 +189,17 @@ public sealed class IndexCheckerCliGapsTests : IClassFixture<TestDirectoryFixtur
 
         Assert.Equal(0, code);
         Assert.True(File.Exists(outPath));
-        Assert.Contains("\"isHealthy\":true", File.ReadAllText(outPath));
+        using var result = JsonDocument.Parse(File.ReadAllText(outPath));
+        Assert.True(result.RootElement.GetProperty("isHealthy").GetBoolean());
+        Assert.Equal(1, result.RootElement.GetProperty("segmentsChecked").GetInt32());
+        Assert.Equal(1, result.RootElement.GetProperty("documentsChecked").GetInt32());
+        Assert.Empty(result.RootElement.GetProperty("issues").EnumerateArray());
         Assert.Empty(error.ToString());
     }
 
-    // ── WriteCompatibilityText migration actions loop (line 543) ─────────────
+    #endregion
+
+    #region WriteCompatibilityText migration actions loop
 
     [Fact(DisplayName = "IndexCheckerCli: Compat older readable index text output writes migration actions")]
     public void Compat_OlderReadableIndex_TextOutput_WritesMigrationActions()
@@ -197,10 +214,14 @@ public sealed class IndexCheckerCliGapsTests : IClassFixture<TestDirectoryFixtur
         Assert.Equal(0, code);
         var text = output.ToString();
         Assert.Contains("Status: MigrationRecommended", text);
+        using var directory = new MMapDirectory(path);
+        AssertActions(IndexCompatibility.Check(directory, new IndexCompatibilityOptions()).MigrationActions, text);
         Assert.Empty(error.ToString());
     }
 
-    // ── WriteMigrationText actions loop (line 551) ───────────────────────────
+    #endregion
+
+    #region WriteMigrationText actions loop
 
     [Fact(DisplayName = "IndexCheckerCli: Migrate dry-run older readable index text output writes actions")]
     public void Migrate_DryRun_OlderReadableIndex_TextOutput_WritesActions()
@@ -216,10 +237,14 @@ public sealed class IndexCheckerCliGapsTests : IClassFixture<TestDirectoryFixtur
         var text = output.ToString();
         Assert.Contains("Migration dry-run", text);
         Assert.Contains("Succeeded: True", text);
+        using var directory = new MMapDirectory(path);
+        AssertActions(IndexCodecMigrator.Plan(directory, new IndexCodecMigrationOptions { DryRun = true }).Actions, text);
         Assert.Empty(error.ToString());
     }
 
-    // ── WriteJson migration switch arm (line 611) ────────────────────────────
+    #endregion
+
+    #region WriteJson migration switch arm
 
     [Fact(DisplayName = "IndexCheckerCli: Migrate dry-run JSON output writes migration DTO")]
     public void Migrate_DryRun_Json_WritesMigrationDto()
@@ -232,13 +257,22 @@ public sealed class IndexCheckerCliGapsTests : IClassFixture<TestDirectoryFixtur
         int code = IndexCheckerCli.Run(["migrate", path, "--dry-run", "--json"], output, error);
 
         Assert.Equal(0, code);
-        var json = output.ToString();
-        Assert.Contains("\"dryRun\":true", json);
-        Assert.Contains("\"actions\"", json);
+        using var result = JsonDocument.Parse(output.ToString());
+        Assert.True(result.RootElement.GetProperty("dryRun").GetBoolean());
+        Assert.True(result.RootElement.GetProperty("succeeded").GetBoolean());
+        using var directory = new MMapDirectory(path);
+        var planned = IndexCodecMigrator.Plan(directory, new IndexCodecMigrationOptions { DryRun = true }).Actions;
+        Assert.NotEmpty(planned);
+        Assert.Equal(
+            planned.Select(static action => (action.Kind.ToString(), action.FileName, action.Description)),
+            result.RootElement.GetProperty("actions").EnumerateArray().Select(static action =>
+                (action.GetProperty("kind").GetString()!, action.GetProperty("fileName").GetString(), action.GetProperty("description").GetString()!)));
         Assert.Empty(error.ToString());
     }
 
-    // ── WriteRestoreText (lines 572-583) ──────────────────────────────────────
+    #endregion
+
+    #region WriteRestoreText
 
     [Fact(DisplayName = "IndexCheckerCli: Restore text output writes restore summary")]
     public void Restore_TextOutput_WritesRestoreSummary()
@@ -254,15 +288,17 @@ public sealed class IndexCheckerCliGapsTests : IClassFixture<TestDirectoryFixtur
         int code = IndexCheckerCli.Run(["restore", backupPath, restorePath, "--overwrite"], output, error);
 
         Assert.Equal(0, code);
-        var text = output.ToString();
-        Assert.Contains("Restore", text);
-        Assert.Contains("Commit generation:", text);
-        Assert.Contains("Target directory:", text);
-        Assert.Contains("Healthy:", text);
+        string[] files = [.. Directory.GetFiles(indexPath).Select(static file => Path.GetFileName(file)).Where(static name => !name.EndsWith(".lock", StringComparison.Ordinal))];
+        Assert.Equal(
+            ["Restore", "Commit generation: 1", $"Target directory: {restorePath}", $"Files: {files.Length}", "Healthy: True"],
+            output.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        Assert.All(files, name => Assert.True(File.Exists(Path.Combine(restorePath, name)), name));
         Assert.Empty(error.ToString());
     }
 
-    // ── CliRestoreResultDto null ValidationResult branch (line 902) ──────────
+    #endregion
+
+    #region CliRestoreResultDto null ValidationResult branch
 
     [Fact(DisplayName = "IndexCheckerCli: Restore with skip-validation reports IsHealthy=true")]
     public void Restore_SkipValidation_IsHealthyTrue()
@@ -284,12 +320,17 @@ public sealed class IndexCheckerCliGapsTests : IClassFixture<TestDirectoryFixtur
         Assert.Empty(error.ToString());
     }
 
-    // ── ShouldFail failOnWarnings fourth branch (line 620) ───────────────────
+    #endregion
+
+    #region ShouldFail failOnWarnings fourth branch
 
     [Fact(DisplayName = "IndexCheckerCli: Check with fail-on-warnings and stale temp file returns ValidationErrors")]
     public void Check_FailOnWarnings_WithStaleTempFile_ReturnsValidationErrors()
     {
         var path = CreateIndex("cli_gaps_fail_on_warnings");
+        using (var healthy = new StringWriter())
+            Assert.Equal(CliExitCodes.Success, IndexCheckerCli.Run(["check", path, "--fail-on-warnings"], healthy, healthy));
+
         // Add a recognised stale temp file so IndexValidator emits a Warning issue.
         File.WriteAllBytes(Path.Combine(path, "segments_1.tmp"), [0x00]);
 
@@ -298,9 +339,17 @@ public sealed class IndexCheckerCliGapsTests : IClassFixture<TestDirectoryFixtur
         int code = IndexCheckerCli.Run(["check", path, "--fail-on-warnings"], output, error);
 
         Assert.Equal(CliExitCodes.ValidationErrors, code);
+        Assert.Contains("segments_1.tmp", output.ToString());
+
+        // Without the switch it is only a warning.
+        using var tolerant = new StringWriter();
+        Assert.Equal(CliExitCodes.Success, IndexCheckerCli.Run(["check", path], tolerant, error));
+        Assert.Contains("segments_1.tmp", tolerant.ToString());
     }
 
-    // ── Helpers ───────────────────────────────────────────────────────────────
+    #endregion
+
+    #region Helpers
 
     private string CreateIndex(string name)
     {
@@ -323,4 +372,27 @@ public sealed class IndexCheckerCliGapsTests : IClassFixture<TestDirectoryFixtur
         stream.Position = 6;
         stream.Write(BitConverter.GetBytes(version));
     }
+
+    private static void AssertInventory(string path, string text)
+    {
+        string[] lines = text.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal([$"Index: {path}", "Commit generation: 1", "Segments: 1"], lines[..3]);
+        Assert.StartsWith("Segment seg_0: docs=1, live=1, files=", lines[3], StringComparison.Ordinal);
+
+        // Every file of the segment, with what is known about it.
+        using var directory = new MMapDirectory(path);
+        string[] files = [.. IndexFormatInspector.Inspect(directory).Segments.Single().Files.Select(static file => file.FileName)];
+        Assert.Contains("seg_0.pos", files);
+        Assert.Equal(files, lines.Where(static line => line.StartsWith("  seg_", StringComparison.Ordinal)).Select(static line => line.Trim()));
+        Assert.Equal(files.Length, lines.Count(static line => line == "    current: True"));
+    }
+
+    private static void AssertActions(IReadOnlyList<IndexCodecMigrationAction> actions, string text)
+    {
+        Assert.NotEmpty(actions);
+        string[] lines = text.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        Assert.All(actions, action => Assert.Contains($"{action.Kind} {action.FileName ?? "-"} {action.Description}", lines));
+    }
+
+    #endregion
 }

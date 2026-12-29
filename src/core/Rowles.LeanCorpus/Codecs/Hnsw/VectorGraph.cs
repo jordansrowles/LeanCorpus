@@ -337,7 +337,7 @@ internal sealed class VectorGraph : IDisposable
         ReadOnlySpan<float> vector = vectors.GetVector(_docIds[ordinal]);
         float inverseNorm = InverseNorm(ordinal);
         return inverseNorm >= 0f
-            ? FiniteDistance(-VectorMath.DotProduct(query, vector) * inverseNorm)
+            ? FiniteDistance(-VectorMath.ScaledDotProduct(query, vector, inverseNorm))
             : FiniteDistance(-VectorMath.CosineSimilarity(query, vector));
     }
 
@@ -348,7 +348,7 @@ internal sealed class VectorGraph : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static float NodeDistance(ReadOnlySpan<float> a, float inverseNormA, ReadOnlySpan<float> b, float inverseNormB)
         => inverseNormA >= 0f && inverseNormB >= 0f
-            ? FiniteDistance(-VectorMath.DotProduct(a, b) * inverseNormA * inverseNormB)
+            ? FiniteDistance(-VectorMath.ScaledDotProduct(a, b, (double)inverseNormA * inverseNormB))
             : FiniteDistance(-VectorMath.CosineSimilarity(a, b));
 
     /// <summary>

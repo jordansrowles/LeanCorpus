@@ -22,6 +22,7 @@ public sealed class CodecContext
 
     // Delimited scope stack
     private readonly Stack<ScopeInfo> _scopes = new();
+    private int _followers;
 
     public CodecContext(CodecOptions options, CodecRegistry registry)
     {
@@ -48,7 +49,10 @@ public sealed class CodecContext
     /// <summary>Whether we are inside a delimited scope.</summary>
     public bool InScope => _scopes.Count > 0;
 
-    /// <summary>Remaining bytes in the current delimited scope, or -1 if not in a scope.</summary>
+    /// <summary>
+    /// Remaining bytes in the current delimited scope, or -1 if not in a scope. Inside a frame, the reader ends where the
+    /// frame ends, so its own remaining bytes are the ones to go by: only <see cref="ConsumeScope"/> changes this number.
+    /// </summary>
     public long RemainingInScope => _scopes.Count > 0 ? _scopes.Peek().Remaining : -1;
 
     #region Depth tracking
@@ -120,7 +124,8 @@ public sealed class CodecContext
     public void Rewind(ref SequenceReader<byte> reader, CodecCheckpoint checkpoint)
     {
         reader = new SequenceReader<byte>(checkpoint.Sequence);
-        reader.Advance(checkpoint.Sequence.GetOffset(checkpoint.Position));
+        // GetOffset counts from the start of the first buffer, not from the start of the sequence.
+        reader.Advance(checkpoint.Sequence.GetOffset(checkpoint.Position) - checkpoint.Sequence.GetOffset(checkpoint.Sequence.Start));
     }
 
     #endregion
@@ -175,6 +180,35 @@ public sealed class CodecContext
         if (_scopes.Count > 0) _scopes.Pop();
     }
 
+    /// <summary>
+    /// Enters the body of a frame, which has a reader of its own that ends with it. What follows the frame does not
+    /// concern the codecs inside.
+    /// </summary>
+    internal BodyGuard EnterBody(long length)
+    {
+        var guard = new BodyGuard(this, _followers);
+        _scopes.Push(new ScopeInfo(length) { HasOwnReader = true });
+        _followers = 0;
+        return guard;
+    }
+
+    /// <summary>Marks that more data belongs after what is decoded until the guard is disposed.</summary>
+    internal FollowerGuard FollowedByMore()
+    {
+        _followers++;
+        return new FollowerGuard(this);
+    }
+
+    /// <summary>Whether an enclosing codec has more to decode after the current one, from the same reader.</summary>
+    internal bool IsFollowedByMore => _followers > 0;
+
+    /// <summary>Gets the bytes from the reader's position to the end of the current scope.</summary>
+    internal long GetRemainingInScope(ref SequenceReader<byte> reader)
+        => _scopes.Peek() is { HasOwnReader: false } scope ? scope.Remaining : reader.Remaining;
+
+    /// <summary>Marks the current scope as read to its end.</summary>
+    internal void FinishScope() => _scopes.Peek().Remaining = 0;
+
     #endregion
 
     #region Scratch buffers
@@ -205,7 +239,7 @@ public sealed class CodecContext
     public long GetByteOffset(ref SequenceReader<byte> reader) => _byteOffsetBase + reader.Consumed;
 
     /// <summary>
-    /// Sets the byte offset base for decompression sub-streams.
+    /// Sets the byte offset base for a reader of its own: of a frame's body or of decompressed bytes.
     /// Returns a disposable guard that restores the old base.
     /// </summary>
     public IDisposable SetByteOffsetBase(long newBase)
@@ -252,6 +286,20 @@ public sealed class CodecContext
         }
     }
 
+    internal readonly struct BodyGuard(CodecContext context, int followers) : IDisposable
+    {
+        public void Dispose()
+        {
+            context.ExitScope();
+            context._followers = followers;
+        }
+    }
+
+    internal readonly struct FollowerGuard(CodecContext context) : IDisposable
+    {
+        public void Dispose() => context._followers--;
+    }
+
     private sealed class OffsetBaseGuard : IDisposable
     {
         private CodecContext? _ctx;
@@ -267,6 +315,7 @@ public sealed class CodecContext
     private sealed class ScopeInfo
     {
         public long Remaining;
+        public bool HasOwnReader { get; init; }
         public ScopeInfo(long length) => Remaining = length;
     }
 

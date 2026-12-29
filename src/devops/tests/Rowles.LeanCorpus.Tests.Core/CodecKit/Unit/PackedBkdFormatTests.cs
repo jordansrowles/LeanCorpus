@@ -54,6 +54,9 @@ public sealed class PackedBkdFormatTests
             var header = PackedBkdTestSupport.ReadFirstLeafHeader(path);
             Assert.Equal(expectedWidth, header.DocumentWidth);
             Assert.Equal(0, header.MinimumDocument);
+            Assert.Equal(
+                [(0, PackedBkdTestSupport.PointText(0, 0)), (secondDocument, PackedBkdTestSupport.PointText(1, 1))],
+                PackedBkdTestSupport.ReadValues(path));
         }
         finally
         {
@@ -85,6 +88,9 @@ public sealed class PackedBkdFormatTests
 
             Assert.Equal(0, PackedBkdTestSupport.ReadFirstLeafHeader(rawPath).Encoding);
             Assert.Equal(1, PackedBkdTestSupport.ReadFirstLeafHeader(prefixPath).Encoding);
+            float next = float.BitIncrement(0);
+            Assert.Equal([(0, PackedBkdTestSupport.PointText(-1, -1)), (1, PackedBkdTestSupport.PointText(1, 1))], PackedBkdTestSupport.ReadValues(rawPath));
+            Assert.Equal([(0, PackedBkdTestSupport.PointText(0, 0)), (1, PackedBkdTestSupport.PointText(next, next))], PackedBkdTestSupport.ReadValues(prefixPath));
         }
         finally
         {
@@ -104,6 +110,7 @@ public sealed class PackedBkdFormatTests
             buffer.Append([0, 1, 2, 3, 4, 5, 6, 7], 1);
             PackedBkdWriter.Write(path, new Dictionary<string, PackedBkdFieldBuffer> { ["location"] = buffer });
             Assert.Equal(1, PackedBkdTestSupport.ReadFirstLeafHeader(path).Encoding);
+            Assert.Equal([(0, "0001020304050607"), (1, "0001020304050607")], PackedBkdTestSupport.ReadValues(path));
         }
         finally
         {

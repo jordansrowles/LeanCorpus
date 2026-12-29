@@ -38,7 +38,8 @@ public sealed class SearchAndInspectionTests
                 new QueryStringDefinition("guide"),
                 Facets: [new FacetDefinition("categories", "category", FacetKind.Terms, 10)]))).Value!;
             Assert.Equal(2, faceted.TotalHits);
-            Assert.Equal(2, Assert.Single(Assert.Single(faceted.Facets!).Buckets).Count);
+            var bucket = Assert.Single(Assert.Single(faceted.Facets!).Buckets);
+            Assert.Equal(("guide", 2L), (bucket.Key, bucket.Count));
             Assert.True(faceted.Timing.TookMilliseconds >= 0);
         }
         finally
@@ -160,6 +161,21 @@ public sealed class SearchAndInspectionTests
             Assert.True(firstResult.IsSuccess, firstResult.Failure?.Code);
             IReadOnlyList<object?> cursor = firstResult.Value!.NextSearchAfter!;
 
+            // As a client sends it back: every value is JSON, and each one may be of the wrong type.
+            string sent = System.Text.Json.JsonSerializer.Serialize(cursor);
+            object?[] received = [.. System.Text.Json.JsonDocument.Parse(sent).RootElement.EnumerateArray().Select(static item => (object?)item)];
+            Assert.True((await server.SearchAsync("books", request with { SearchAfter = received })).IsSuccess);
+            for (int position = 0; position < received.Length; position++)
+            {
+                foreach (string wrong in new[] { "true", "null", "[]", "{}", received[position]!.ToString() is { } text && double.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out _) ? "\"1\"" : "1" })
+                {
+                    object?[] changed = [.. received];
+                    changed[position] = System.Text.Json.JsonDocument.Parse(wrong).RootElement;
+                    var refused = await server.SearchAsync("books", request with { SearchAfter = changed });
+                    Assert.Equal((position, wrong, false), (position, wrong, refused.IsSuccess));
+                }
+            }
+
             ServiceResult<SearchResponse> wrongLength = await server.SearchAsync("books", request with { SearchAfter = cursor.Take(cursor.Count - 1).ToArray() });
             Assert.Equal("invalid_search_after", wrongLength.Failure?.Code);
 
@@ -200,7 +216,27 @@ public sealed class SearchAndInspectionTests
                 InspectionResource.Documents
             })
             {
-                Assert.True((await server.InspectAsync("books", new InspectionRequest(resource, 10))).IsSuccess, resource.ToString());
+                var complete = await server.InspectAsync("books", new InspectionRequest(resource, 10));
+                Assert.True(complete.IsSuccess, resource.ToString());
+                Assert.False(complete.Value!.IsTruncated, resource.ToString());
+            }
+
+            // A second segment, so that every list below holds more than one item.
+            using JsonDocument third = JsonDocument.Parse("{\"title\":\"third guide\",\"category\":\"guide\",\"year\":2027}");
+            Assert.True((await server.BulkAsync(new BulkDocumentsRequest("books",
+                [new BulkDocumentOperation(DocumentOperationKind.Index, "third", third.RootElement.Clone())], Refresh: true))).IsSuccess);
+            foreach (InspectionResource resource in new[]
+            {
+                InspectionResource.Storage,
+                InspectionResource.Fields,
+                InspectionResource.Segments,
+                InspectionResource.Documents
+            })
+            {
+                InspectionResponse limited = (await server.InspectAsync("books", new InspectionRequest(resource, 1))).Value!;
+                Assert.True(limited.IsTruncated, resource.ToString());
+                JsonElement items = resource == InspectionResource.Storage ? limited.Data.GetProperty("segments") : limited.Data;
+                Assert.Equal(1, items.GetArrayLength());
             }
 
             Assert.Equal("inspection_not_supported", (await server.InspectAsync("books", new InspectionRequest(InspectionResource.Postings, 10))).Failure?.Code);

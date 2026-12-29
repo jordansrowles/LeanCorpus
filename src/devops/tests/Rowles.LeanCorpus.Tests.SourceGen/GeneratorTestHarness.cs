@@ -38,7 +38,13 @@ internal static class GeneratorTestHarness
             .Concat(outputCompilation.GetDiagnostics())
             .ToArray();
 
-        return new GeneratorRunResult(generatedSources, allDiagnostics, outputCompilation);
+        var result = new GeneratorRunResult(generatedSources, allDiagnostics, outputCompilation);
+
+        // A test of one line of generated code must not pass while the rest does not compile.
+        if (result.CompilationErrors.Count > 0 && !result.GeneratorDiagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
+            throw new InvalidOperationException("The generated code does not compile:\n" + string.Join('\n', result.CompilationErrors));
+
+        return result;
     }
 
     private static IReadOnlyList<MetadataReference> BuildReferences()
@@ -82,6 +88,17 @@ internal sealed record GeneratorRunResult(
     public IReadOnlyList<Diagnostic> GeneratorDiagnostics => Diagnostics
         .Where(d => d.Id.StartsWith("LCGEN", StringComparison.Ordinal))
         .ToArray();
+
+    /// <summary>Loads the compiled source with the generated code and runs a static method of its <c>Sample.Try</c> class.</summary>
+    public T Try<T>(string method)
+    {
+        using var image = new MemoryStream();
+        var emitted = Compilation.Emit(image);
+        if (!emitted.Success)
+            throw new InvalidOperationException(string.Join('\n', emitted.Diagnostics));
+        return (T)Assembly.Load(image.ToArray()).GetType("Sample.Try", throwOnError: true)!
+            .InvokeMember(method, BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Static | BindingFlags.DoNotWrapExceptions, null, null, null)!;
+    }
 
     public IReadOnlyList<Diagnostic> CompilationErrors => Diagnostics
         .Where(d => d.Severity == DiagnosticSeverity.Error && !d.Id.StartsWith("LCGEN", StringComparison.Ordinal))

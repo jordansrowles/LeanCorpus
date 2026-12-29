@@ -30,7 +30,7 @@ public sealed class SegmentReaderCorruptionTests : IClassFixture<ChaosDirectoryF
             static reader => Assert.Equal([1.5], reader.GetNumericDocValues("price")!));
 
     [Fact]
-    public void SegmentReader_CorruptedNumericDocValuesChecksumCanBeRetriedWithoutPoisoningOtherColumns()
+    public void SegmentReader_CorruptedNumericDocValuesChecksumCanBeRetriedWithoutPoisoningStringColumns()
     {
         var path = Path.Combine(_fixture.Path, $"sr_corrupt_dvn_checksum_{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);

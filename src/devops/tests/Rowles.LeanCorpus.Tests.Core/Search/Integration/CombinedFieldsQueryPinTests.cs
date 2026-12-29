@@ -27,8 +27,8 @@ public sealed class CombinedFieldsQueryPinTests : IClassFixture<TestDirectoryFix
 
     public CombinedFieldsQueryPinTests(TestDirectoryFixture fixture) => _fixture = fixture;
 
-    [Fact(DisplayName = "Query Pin: Pinned Reads Match Unpinned Reads")]
-    public void QueryPin_PinnedReadsMatchUnpinnedReads()
+    [Fact(DisplayName = "Query Pin: Reads The Same As Without It")]
+    public void QueryPin_ReadsTheSameAsWithoutIt()
     {
         using var directory = Build("pin_reads", segments: 3, deleteEvery: 5);
         using var searcher = new IndexSearcher(directory);
@@ -42,6 +42,35 @@ public sealed class CombinedFieldsQueryPinTests : IClassFixture<TestDirectoryFix
         }
     }
 
+    [Fact(DisplayName = "Query Pin: Holds the segment while the operation runs, and lets go of it after")]
+    public void QueryPin_HoldsTheSegment()
+    {
+        using var directory = Build("pin_held", segments: 2, deleteEvery: 0);
+        using var searcher = new IndexSearcher(directory, new IndexSearcherConfig { MaxCachedSegmentReaders = 1 });
+        var readers = searcher.GetSegmentReaders();
+        Read(readers[0]);
+        Read(readers[1]);
+        Assert.Equal(1, searcher.SegmentReaderCacheMetrics.EntryCount);
+
+        long evicted = readers[0].WithQueryPin(readers[1], (pinned, other) =>
+        {
+            Read(other);
+            long before = searcher.SegmentReaderCacheMetrics.EvictionCount;
+            Read(pinned);
+            return searcher.SegmentReaderCacheMetrics.EvictionCount - before;
+        });
+
+        Assert.Equal(0, evicted);
+        Read(readers[1]);
+        Assert.Equal(1, searcher.SegmentReaderCacheMetrics.EntryCount);
+
+        static void Read(Rowles.LeanCorpus.Index.Segment.SegmentReader reader)
+        {
+            using var postings = reader.GetPostingsEnum("body\0common");
+            Assert.False(postings.IsExhausted);
+        }
+    }
+
     [Fact(DisplayName = "Query Pin: Releases The Pin When The Operation Throws")]
     public void QueryPin_ReleasesWhenOperationThrows()
     {
@@ -49,7 +78,16 @@ public sealed class CombinedFieldsQueryPinTests : IClassFixture<TestDirectoryFix
         using var searcher = new IndexSearcher(directory, new IndexSearcherConfig { MaxCachedSegmentReaders = 1 });
         var reader = searcher.GetSegmentReaders()[0];
 
-        Assert.Throws<InvalidOperationException>(() => reader.WithQueryPin(0, static (_, _) => ThrowExpected()));
+        Assert.Throws<InvalidOperationException>(() => reader.WithQueryPin(searcher, static (pinned, owner) =>
+        {
+            // The segment is held while the operation runs: it is not loaded again after another one was.
+            using (pinned.GetPostingsEnum("body\0common")) { }
+            using (owner.GetSegmentReaders()[1].GetPostingsEnum("body\0common")) { }
+            long before = owner.SegmentReaderCacheMetrics.EvictionCount;
+            using (pinned.GetPostingsEnum("body\0common")) { }
+            Assert.Equal(before, owner.SegmentReaderCacheMetrics.EvictionCount);
+            return ThrowExpected();
+        }));
 
         // A leaked pin would keep the first state leased, so the cache could not evict it while the
         // search loads the second segment.
@@ -112,7 +150,12 @@ public sealed class CombinedFieldsQueryPinTests : IClassFixture<TestDirectoryFix
                 }
                 writer.Commit();
             },
-            search: searcher => Search(searcher).TotalHits,
+            search: searcher =>
+            {
+                var results = Search(searcher);
+                Assert.Equal(results.TotalHits, results.ScoreDocs.Select(hit => searcher.GetStoredFields(hit.DocId)["id"][0]).Distinct().Count());
+                return results.TotalHits;
+            },
             validate: hits =>
             {
                 // A snapshot sees the original matches plus whole committed batches of 16.
@@ -145,6 +188,9 @@ public sealed class CombinedFieldsQueryPinTests : IClassFixture<TestDirectoryFix
 
         // 12 segments x 3 terms x 2 fields; the budget does not grow with the number of postings.
         Assert.True(allocated < AllocationBudgetBytes, $"combined-fields search allocated {allocated} bytes");
+        // Every document that is left contains one of the words.
+        var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
+        Assert.Equal((DocumentCount - (int)Math.Ceiling(DocumentCount / 9.0), 10), (results.TotalHits, results.ScoreDocs.Length));
     }
 
     // Measured at 27,608 bytes on net11.0 with one pin per segment; the budget allows about 1.8x.

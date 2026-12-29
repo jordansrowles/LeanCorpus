@@ -517,7 +517,7 @@
         ".github/workflows/build.yml",
         "devops.ps1",
         "src/devops/tooling/Rowles.LeanCorpus.DevOps/Repository/ManagedHostFingerprint.cs",
-        "src/devops/tooling/Rowles.LeanCorpus.DevOps/Program.cs",
+        "src/devops/tooling/Rowles.LeanCorpus.DevOps/Program*.cs",
         "src/devops/tooling/Rowles.LeanCorpus.DevOps.Tests/Bootstrap/ManagedBootstrapIntegrationTests.cs",
         "src/devops/tooling/Rowles.LeanCorpus.DevOps.Tests/Commands/ManagedCliWorkflowContractTests.cs"
       ],

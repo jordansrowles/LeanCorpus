@@ -49,10 +49,26 @@ public sealed class VectorProfileTests
         var full = VectorGroundTruth.Compute(records, query, 10);
         var filtered = VectorGroundTruth.Compute(records, query, 10, static ordinal => ordinal % 2 == 0);
         Assert.Equal("cosine", full.Metric);
+        Assert.Equal(Nearest(records, query), full.NeighbourOrdinals);
+        Assert.Equal(Nearest(records.Where(static record => record.Ordinal % 2 == 0), query),
+            filtered.NeighbourOrdinals);
         Assert.Equal(10, full.NeighbourOrdinals.Length);
         Assert.Equal(10, filtered.NeighbourOrdinals.Length);
         Assert.All(filtered.NeighbourOrdinals, static ordinal => Assert.Equal(0, ordinal % 2));
         Assert.Equal(full.NeighbourOrdinals, VectorGroundTruth.Compute(records, query, 10).NeighbourOrdinals);
+
+        static IEnumerable<long> Nearest(IEnumerable<VectorRecord> candidates, VectorQueryCase query) => candidates
+            .OrderByDescending(record =>
+            {
+                double dot = 0, length = 0;
+                for (int i = 0; i < query.Vector.Length; i++)
+                {
+                    dot += (double)record.Vector[i] * query.Vector[i];
+                    length += (double)record.Vector[i] * record.Vector[i];
+                }
+                return dot / Math.Sqrt(length);
+            })
+            .Take(10).Select(static record => (long)record.Ordinal);
     }
 
     [Fact]
@@ -61,16 +77,21 @@ public sealed class VectorProfileTests
         var profile = new LeanCorpusVectorProfile();
         var uniformOptions = Options(32, VectorDistribution.Uniform);
         var anisotropicOptions = Options(32, VectorDistribution.Anisotropic);
-        VectorRecord uniform = profile.Generate(uniformOptions).First();
-        VectorRecord anisotropic = profile.Generate(anisotropicOptions).First();
+        VectorRecord[] uniform = profile.Generate(uniformOptions).ToArray();
+        VectorRecord[] anisotropic = profile.Generate(anisotropicOptions).ToArray();
         VectorQueryCase uniformQuery = profile.GenerateQuery(uniformOptions, 0);
         VectorQueryCase anisotropicQuery = profile.GenerateQuery(anisotropicOptions, 0);
 
-        for (var dimension = 0; dimension < uniform.Vector.Length; dimension++)
+        Assert.Equal(32, anisotropic.Length);
+        for (var ordinal = 0; ordinal < uniform.Length; ordinal++)
+            AssertScaled(uniform[ordinal].Vector, anisotropic[ordinal].Vector);
+        AssertScaled(uniformQuery.Vector, anisotropicQuery.Vector);
+
+        static void AssertScaled(float[] plain, float[] scaled)
         {
-            float scale = 1f / MathF.Sqrt(dimension + 1f);
-            Assert.Equal(uniform.Vector[dimension] * scale, anisotropic.Vector[dimension], precision: 7);
-            Assert.Equal(uniformQuery.Vector[dimension] * scale, anisotropicQuery.Vector[dimension], precision: 7);
+            Assert.Equal(plain.Length, scaled.Length);
+            for (var dimension = 0; dimension < plain.Length; dimension++)
+                Assert.Equal(plain[dimension] * (1f / MathF.Sqrt(dimension + 1f)), scaled[dimension], precision: 7);
         }
     }
 
@@ -79,13 +100,18 @@ public sealed class VectorProfileTests
     {
         var profile = new LeanCorpusVectorProfile();
         var records = profile.Generate(Options(32, VectorDistribution.NearDuplicate)).ToArray();
-        for (var member = 1; member < 16; member++)
+        foreach (int first in new[] { 0, 16 })
         {
-            var changed = Enumerable.Range(0, 64)
-                .Where(dimension => records[0].Vector[dimension] != records[member].Vector[dimension])
-                .ToArray();
-            Assert.Equal([member], changed);
+            for (var member = 1; member < 16; member++)
+            {
+                var changed = Enumerable.Range(0, 64)
+                    .Where(dimension => BitConverter.SingleToInt32Bits(records[first].Vector[dimension]) !=
+                        BitConverter.SingleToInt32Bits(records[first + member].Vector[dimension]))
+                    .ToArray();
+                Assert.Equal([member], changed);
+            }
         }
+        Assert.NotEqual(records[0].Vector, records[16].Vector);
     }
 
     [Fact]

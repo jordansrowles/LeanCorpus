@@ -50,6 +50,11 @@ internal sealed class Utf8BytesOwnedCodec : ICodec<byte[]>
 
     public void Encode(byte[] value, IBufferWriter<byte> writer, CodecContext context)
     {
+        if (_byteLength > context.Options.MaxStringBytes)
+            throw new LimitExceededException(
+                CodecErrorCode.Overflow, 0, context.CurrentPath,
+                "MaxStringBytes", _byteLength, context.Options.MaxStringBytes);
+
         if (value.Length != _byteLength)
             throw new ArgumentException(
                 $"Expected {_byteLength} bytes but got {value.Length}.", nameof(value));

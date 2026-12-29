@@ -44,7 +44,9 @@ internal sealed class VersionedCodec<TBase, TVersion> : ICodec<TBase> where TVer
         var checkpoint = context.Checkpoint(ref reader);
         try
         {
-            TVersion version = _versionCodec.Decode(ref reader, context);
+            TVersion version;
+            using (context.FollowedByMore())
+                version = _versionCodec.Decode(ref reader, context);
 
             if (!_versionToCaseMap.TryGetValue(version, out var caseDef))
             {

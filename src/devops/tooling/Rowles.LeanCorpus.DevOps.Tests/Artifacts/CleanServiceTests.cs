@@ -12,10 +12,8 @@ public sealed class CleanServiceTests
         using var checkout = TemporaryCheckout.Create();
         var paths = new ArtifactPaths(checkout.Root);
         var store = new ArtifactRunStore(paths);
-        foreach (var relative in new[] { "bin", "obj", "publish", "build/output", "test/output", "coverage/output", "diagnostics/output", "docs/output", "temp/output" })
-        {
-            CreateFile(paths.ArtifactRoot, relative);
-        }
+        string[] removed = [.. new[] { "bin/output", "obj/output", "publish/output", "build/output", "test/output", "coverage/output", "diagnostics/output", "docs/output", "temp/output" }
+            .Select(relative => CreateFile(paths.ArtifactRoot, relative))];
 
         foreach (var relative in new[] { "package/release/package.nupkg", "benchmark/cache/data/corpus.bin", "benchmark/runs/previous/report.json", "dataforge/reference/corpus.bin", "lab/runs/previous/preparation/workload.dll" })
         {
@@ -26,8 +24,7 @@ public sealed class CleanServiceTests
         var result = await service.CleanAsync(new CleanRequest { Checkout = checkout.Identity, Target = "default" }, TestContext.Current.CancellationToken);
 
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
-        Assert.False(File.Exists(Path.Combine(paths.ArtifactRoot, "bin", "output")));
-        Assert.False(File.Exists(Path.Combine(paths.ArtifactRoot, "build", "output")));
+        Assert.All(removed, static path => Assert.False(File.Exists(path), path));
         Assert.True(File.Exists(Path.Combine(paths.ArtifactRoot, "package", "release", "package.nupkg")));
         Assert.True(File.Exists(Path.Combine(paths.ArtifactRoot, "benchmark", "cache", "data", "corpus.bin")));
         Assert.True(File.Exists(Path.Combine(paths.ArtifactRoot, "benchmark", "runs", "previous", "report.json")));
@@ -43,12 +40,15 @@ public sealed class CleanServiceTests
         var store = new ArtifactRunStore(paths);
         var active = await store.StartAsync("build", cancellationToken: TestContext.Current.CancellationToken);
         CreateFile(paths.ArtifactRoot, "build/old/output.log");
+        string activeFile = $"build/runs/{active.RunId:D}/logs/compiler.log";
+        CreateFile(paths.ArtifactRoot, activeFile);
         var service = new CleanService(paths, store);
 
         var result = await service.CleanAsync(new CleanRequest { Checkout = checkout.Identity, Target = "build" }, TestContext.Current.CancellationToken);
 
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
         Assert.True(File.Exists(Path.Combine(paths.BuildRunRoot, active.RunId.ToString("D"), "run.json")));
+        Assert.True(File.Exists(Path.Combine(paths.ArtifactRoot, activeFile)));
         Assert.False(File.Exists(Path.Combine(paths.ArtifactRoot, "build", "old", "output.log")));
         var cleanManifest = await store.ReadAsync(result.RunId!.Value, TestContext.Current.CancellationToken);
         Assert.NotNull(cleanManifest);
@@ -62,7 +62,9 @@ public sealed class CleanServiceTests
         var paths = new ArtifactPaths(checkout.Root);
         var store = new ArtifactRunStore(paths);
         CreateFile(paths.ArtifactRoot, "temp/output");
-        CreateFile(paths.ArtifactRoot, "devops/staging/current/payload");
+        string[] bootstrap = ["devops/staging/current/payload", "devops/host/devops.dll", "devops/bootstrap.json", "devops/temp/output"];
+        foreach (string file in bootstrap)
+            CreateFile(paths.ArtifactRoot, file);
         Directory.CreateDirectory(Path.GetDirectoryName(paths.RootApphostPath)!);
         await File.WriteAllTextAsync(paths.RootApphostPath, "managed apphost", TestContext.Current.CancellationToken);
 
@@ -71,8 +73,8 @@ public sealed class CleanServiceTests
 
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
         Assert.False(File.Exists(Path.Combine(paths.ArtifactRoot, "temp", "output")));
-        Assert.True(File.Exists(Path.Combine(paths.ArtifactRoot, "devops", "staging", "current", "payload")));
-        Assert.True(File.Exists(paths.RootApphostPath));
+        Assert.All(bootstrap, file => Assert.True(File.Exists(Path.Combine(paths.ArtifactRoot, file)), file));
+        Assert.Equal("managed apphost", await File.ReadAllTextAsync(paths.RootApphostPath, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -89,11 +91,12 @@ public sealed class CleanServiceTests
             manifests.Add(Path.Combine(paths.GetRunDirectory(category, run.RunId), "run.json"));
         }
 
+        var contents = manifests.ToDictionary(static path => path, static path => File.ReadAllText(path));
         var result = await new CleanService(paths, new ArtifactRunStore(paths)).CleanAsync(
             new CleanRequest { Checkout = checkout.Identity, Target = "all" }, TestContext.Current.CancellationToken);
 
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
-        Assert.All(manifests, path => Assert.True(File.Exists(path), path));
+        Assert.All(contents, entry => Assert.Equal(entry.Value, File.ReadAllText(entry.Key)));
     }
 
     [Fact]

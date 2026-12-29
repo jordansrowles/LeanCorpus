@@ -1,6 +1,8 @@
+using Rowles.LeanCorpus.Search.Scoring;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Search;
 
@@ -64,11 +66,8 @@ public class CollapsingTests : IDisposable
             new PrefixQuery("title", ""), 10,
             new CollapseField("category"));
 
-        // Should have at most 3 groups (pets, tech, food)
-        Assert.True(results.ScoreDocs.Length <= 3, 
-            $"Expected ≤3 groups, got {results.ScoreDocs.Length}");
-        Assert.True(results.TotalHits >= 3,
-            "TotalHits should reflect number of groups");
+        Assert.Equal(3, results.TotalHits);
+        Assert.Equal(["food", "pets", "tech"], results.ScoreDocs.Select(hit => searcher.GetStoredFields(hit.DocId)["category"][0]).Order(StringComparer.Ordinal));
     }
 
     /// <summary>
@@ -77,15 +76,23 @@ public class CollapsingTests : IDisposable
     [Fact(DisplayName = "Collapse: Top Score Keeps Best Per Group")]
     public void Collapse_TopScore_KeepsBestPerGroup()
     {
-        IndexArticles();
+        // The more often the word stands in a title of the same length, the higher the score.
+        string[] titles = ["cat dog dog dog", "cat cat cat dog", "cat cat dog dog", "cat cat dog dog", "cat dog dog dog", "cat cat cat cat", "dog dog dog dog"];
+        string[] categories = ["pets", "pets", "pets", "tech", "tech", "food", "none"];
+        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
+        {
+            for (int i = 0; i < titles.Length; i++)
+                AddArticle(writer, titles[i], categories[i], 1f);
+            writer.Commit();
+        }
         using var searcher = new IndexSearcher(new MMapDirectory(_dir));
+        var query = new TermQuery("title", "cat");
+        ScoreDoc[] all = searcher.Search(query, 10, TestContext.Current.CancellationToken).ScoreDocs;
 
-        var results = searcher.SearchWithCollapse(
-            new PrefixQuery("title", ""), 10,
-            new CollapseField("category", CollapseMode.TopScore));
+        var results = searcher.SearchWithCollapse(query, 10, new CollapseField("category", CollapseMode.TopScore));
 
-        // All returned docs should have the highest score in their group
-        Assert.True(results.ScoreDocs.Length > 0);
+        Assert.Equal([5, 1, 3], results.ScoreDocs.Select(static hit => hit.DocId));
+        Assert.All(results.ScoreDocs, hit => Assert.Equal(all.Single(other => other.DocId == hit.DocId).Score, hit.Score));
     }
 
     /// <summary>
@@ -173,6 +180,7 @@ public class CollapsingTests : IDisposable
             writer.Commit();
         }
 
+        Foundation.OldIndexFormat.RemoveFileRecords(_dir);
         foreach (var pathToDelete in Directory.GetFiles(_dir, "seg_*.dvs"))
             File.Delete(pathToDelete);
 

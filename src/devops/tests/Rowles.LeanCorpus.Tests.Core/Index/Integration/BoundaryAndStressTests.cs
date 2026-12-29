@@ -34,7 +34,7 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
-    // ── Empty field value ───────────────────────────────────────────────────
+    #region Empty field value
 
     /// <summary>
     /// Verifies the Empty Text Field: Index And Search No Crash Zero Hits scenario.
@@ -86,15 +86,12 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(1, results.TotalHits);
 
         var stored = searcher.GetStoredFields(results.ScoreDocs[0].DocId);
-        _output.WriteLine($"Stored 'tag' field values: {stored.ContainsKey("tag")}");
-        // The empty string field should be present in stored fields
-        if (stored.ContainsKey("tag"))
-        {
-            _output.WriteLine($"  tag value: '{stored["tag"][0]}'");
-        }
+        Assert.Equal([""], stored["tag"]);
     }
 
-    // ── Unicode / multi-byte UTF-8 stored fields ────────────────────────────
+    #endregion
+
+    #region Unicode / multi-byte UTF-8 stored fields
 
     /// <summary>
     /// Verifies the Unicode Stored Fields: Emoji Round Trips scenario.
@@ -175,7 +172,9 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(mixed, stored["greeting"][0]);
     }
 
-    // ── GetStoredFields out-of-range ────────────────────────────────────────
+    #endregion
+
+    #region GetStoredFields out-of-range
 
     /// <summary>
     /// Verifies the Get Stored Fields: Out Of Range Doc ID Returns Empty Or Throws scenario.
@@ -210,7 +209,9 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
-    // ── Very long document (heap fallback paths) ────────────────────────────
+    #endregion
+
+    #region Very long document (heap fallback paths)
 
     /// <summary>
     /// Verifies the Very Long Document: 5000 Tokens Index And Search Correctly scenario.
@@ -222,7 +223,8 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
         // Build a 5000-word document with repeating words
         string[] words = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta"];
         var rng = new Random(42);
-        var bodyWords = Enumerable.Range(0, 5000).Select(_ => words[rng.Next(words.Length)]);
+        string[] bodyWords = [.. Enumerable.Range(0, 5000).Select(_ => words[rng.Next(words.Length)])];
+        bodyWords[^1] = "last";
         var body = string.Join(" ", bodyWords);
 
         using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
@@ -238,9 +240,19 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
         _output.WriteLine($"5000-token doc: TermQuery('alpha') → {results.TotalHits} hits, score={results.ScoreDocs[0].Score:F4}");
         Assert.Equal(1, results.TotalHits);
         Assert.True(results.ScoreDocs[0].Score > 0);
+        var reader = Assert.Single(searcher.GetSegmentReaders());
+        Assert.Equal(5000, reader.GetFieldLength(0, "body"));
+        foreach (string word in words.Append("last"))
+        {
+            using var postings = reader.GetPostingsEnumWithPositions($"body\0{word}");
+            Assert.True(postings.MoveNext());
+            Assert.Equal(Enumerable.Range(0, 5000).Where(place => bodyWords[place] == word), postings.GetCurrentPositions().ToArray());
+        }
     }
 
-    // ── Concurrent readers ──────────────────────────────────────────────────
+    #endregion
+
+    #region Concurrent readers
 
     /// <summary>
     /// Verifies the Concurrent Readers: No Exception All Return Results scenario.
@@ -271,6 +283,7 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
                 for (int q = 0; q < 50; q++)
                 {
                     var results = searcher.Search(new TermQuery("body", "common"), 10);
+                    Assert.Equal(Enumerable.Range(0, 10), results.ScoreDocs.Select(static hit => hit.DocId));
                     hitCounts.Add(results.TotalHits);
                 }
             }
@@ -283,9 +296,12 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
         _output.WriteLine($"Concurrent readers: {hitCounts.Count} queries, {exceptions.Count} exceptions");
         Assert.Empty(exceptions);
         Assert.All(hitCounts, h => Assert.Equal(50, h));
+        Assert.Equal(200, hitCounts.Count);
     }
 
-    // ── IndexWriterConfig boundary values ───────────────────────────────────
+    #endregion
+
+    #region IndexWriterConfig boundary values
 
     /// <summary>
     /// Verifies the Index Writer Config: Max Buffered Docs 1 Flushes Every Doc scenario.
@@ -294,7 +310,7 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
     public void IndexWriterConfig_MaxBufferedDocs1_FlushesEveryDoc()
     {
         var dir = new MMapDirectory(SubDir("config_maxbuf1"));
-        var config = new IndexWriterConfig { MaxBufferedDocs = 1 };
+        var config = new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance };
 
         using (var writer = new IndexWriter(dir, config))
         {
@@ -311,5 +327,10 @@ public sealed class BoundaryAndStressTests : IClassFixture<TestDirectoryFixture>
         var results = searcher.Search(new TermQuery("body", "doc"), 10, TestContext.Current.CancellationToken);
         _output.WriteLine($"MaxBufferedDocs=1: {results.TotalHits} total hits across segments");
         Assert.Equal(5, results.TotalHits);
+        // One segment for each document, as long as nothing merges them.
+        Assert.All(searcher.GetSegmentReaders(), static reader => Assert.Equal(1, reader.MaxDoc));
+        Assert.Equal(5, searcher.GetSegmentReaders().Count);
     }
+
+    #endregion
 }

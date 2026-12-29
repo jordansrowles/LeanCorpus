@@ -40,6 +40,18 @@ public sealed class PackedBkdLifecycleTests
             Assert.True(reader.IntersectPackedBkd("location", ref visitor));
             Assert.Equal(3, merged.DocCount);
             Assert.Equal([0, 1, 2], visitor.Documents.Order());
+            // The live document of the first segment, then both of the second, each still with its own point.
+            Assert.Equal(
+                [(0, Point(1)), (1, Point(0)), (2, Point(1))],
+                PackedBkdTestSupport.ReadValues(Path.Combine(directoryPath, merged.SegmentId + ".pbkd")));
+
+            static string Point(int coordinate)
+            {
+                byte[] packed = new byte[8];
+                XYEncodingUtils.Encode(coordinate, packed.AsSpan(0, 4));
+                XYEncodingUtils.Encode(coordinate, packed.AsSpan(4, 4));
+                return Convert.ToHexString(packed);
+            }
         }
         finally
         {

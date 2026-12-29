@@ -44,15 +44,16 @@ public sealed class TelemetryExecutionStoreTests
         try
         {
             string? failedAttachment;
+            var attachments = new List<string?>();
             using (var store = new TelemetryExecutionStore(directory, "summary", TelemetryStreamLimits.Default))
             {
                 failedAttachment = store.FinishTest(store.StartTest("failed", "Failed"), TestResult.Failed, []);
                 Assert.NotNull(failedAttachment);
-                Assert.NotNull(store.FinishTest(store.StartTest("warning", "Warning"), TestResult.Passed, ["warning text"]));
+                attachments.Add(store.FinishTest(store.StartTest("warning", "Warning"), TestResult.Passed, ["warning text"]));
 
                 TelemetryTestSession error = store.StartTest("telemetry-error", "TelemetryError");
                 error.RecordTelemetryError(new InvalidOperationException("sample telemetry error"));
-                Assert.NotNull(store.FinishTest(error, TestResult.Passed, []));
+                attachments.Add(store.FinishTest(error, TestResult.Passed, []));
 
                 TelemetryTestSession swallowed = store.StartTest("swallowed", "Swallowed");
                 using (Activity activity = new("operation"))
@@ -62,18 +63,22 @@ public sealed class TelemetryExecutionStoreTests
                     activity.Stop();
                     swallowed.RecordActivity(activity);
                 }
-                Assert.NotNull(store.FinishTest(swallowed, TestResult.Passed, []));
+                attachments.Add(store.FinishTest(swallowed, TestResult.Passed, []));
 
                 TelemetryTestSession orphaned = store.StartTest("orphaned", "Orphaned");
                 orphaned.MarkOrphaned();
-                Assert.NotNull(store.FinishTest(orphaned, TestResult.Passed, []));
+                attachments.Add(store.FinishTest(orphaned, TestResult.Passed, []));
             }
 
             string telemetryDirectory = Path.Combine(directory, "telemetry");
             string[] lines = File.ReadAllLines(Path.Combine(telemetryDirectory, "tests.ndjson"));
-            Assert.Equal(5, lines.Length);
-            Assert.Contains(failedAttachment, lines);
-            Assert.Contains(lines, line => JsonDocument.Parse(line).RootElement.GetProperty("testId").GetString() == "failed");
+            // Each test has its own line, which is also what is attached to it.
+            Assert.Equal([failedAttachment, .. attachments], lines);
+            Assert.Equal(["failed", "warning", "telemetry-error", "swallowed", "orphaned"],
+                lines.Select(static line => JsonElement.Parse(line).GetProperty("testId").GetString()));
+            Assert.Contains("warning text", lines[1], StringComparison.Ordinal);
+            Assert.Equal(["failed"], lines.Where(static line => JsonElement.Parse(line).GetProperty("result").GetString() == "Failed")
+                .Select(static line => JsonElement.Parse(line).GetProperty("testId").GetString()));
             using JsonDocument summary = JsonDocument.Parse(File.ReadAllText(Path.Combine(telemetryDirectory, "summary.json")));
             Assert.Equal(5, summary.RootElement.GetProperty("retainedTestSummaries").GetInt64());
             Assert.Equal(1, summary.RootElement.GetProperty("testsFailed").GetInt64());
@@ -111,7 +116,16 @@ public sealed class TelemetryExecutionStoreTests
             Assert.Single(File.ReadAllLines(Path.Combine(telemetryDirectory, "activities.ndjson")));
             Assert.Single(File.ReadAllLines(Path.Combine(telemetryDirectory, "metrics.ndjson")));
             Assert.Single(File.ReadAllLines(Path.Combine(telemetryDirectory, "tests.ndjson")));
-            Assert.Contains("full-test", File.ReadAllText(Path.Combine(telemetryDirectory, "activities.ndjson")));
+            JsonElement recorded = Only("activities.ndjson"), measured = Only("metrics.ndjson"), finished = Only("tests.ndjson");
+            Assert.Equal(("full-test", "operation"), (recorded.GetProperty("testId").GetString(), recorded.GetProperty("operation").GetString()));
+            Assert.Equal(("full-test", "test.counter", "3"),
+                (measured.GetProperty("testId").GetString(), measured.GetProperty("instrument").GetString(), measured.GetProperty("value").GetString()));
+            Assert.Equal(("full-test", "FullTest", "Passed"),
+                (finished.GetProperty("testId").GetString(), finished.GetProperty("testName").GetString(), finished.GetProperty("result").GetString()));
+            JsonElement snapshot = JsonElement.Parse(Assert.Single(File.ReadAllLines(Path.Combine(directory, "runtime", "counters.ndjson"))));
+            Assert.Equal(42, snapshot.GetProperty("data").GetProperty("value").GetInt32());
+
+            JsonElement Only(string file) => JsonElement.Parse(Assert.Single(File.ReadAllLines(Path.Combine(telemetryDirectory, file))));
         }
         finally { DeleteDirectory(directory); }
     }
@@ -204,15 +218,16 @@ public sealed class TelemetryExecutionStoreTests
             {
                 string[] lines = File.ReadAllLines(Path.Combine(telemetryDirectory, file));
                 Assert.Equal(testCount, lines.Length);
-                foreach (string line in lines)
-                {
-                    using JsonDocument _ = JsonDocument.Parse(line);
-                }
+                Assert.Equal(Enumerable.Range(0, testCount).Select(static i => $"test-{i}").Order(StringComparer.Ordinal),
+                    lines.Select(static line => JsonElement.Parse(line).GetProperty("testId").GetString()!).Order(StringComparer.Ordinal));
             }
 
             using JsonDocument summary = JsonDocument.Parse(File.ReadAllText(Path.Combine(telemetryDirectory, "summary.json")));
             Assert.Equal(testCount, summary.RootElement.GetProperty("testsStarted").GetInt64());
             Assert.Equal(testCount, summary.RootElement.GetProperty("testsFinished").GetInt64());
+            Assert.Equal(testCount, summary.RootElement.GetProperty("testsPassed").GetInt64());
+            foreach (string none in new[] { "testsFailed", "testsSkipped", "swallowedExceptions", "orphanedActivities", "telemetryErrors" })
+                Assert.Equal(0, summary.RootElement.GetProperty(none).GetInt64());
             Assert.Equal(testCount, summary.RootElement.GetProperty("activities").GetInt64());
             Assert.Equal(testCount, summary.RootElement.GetProperty("metrics").GetInt64());
             Assert.Equal(testCount, summary.RootElement.GetProperty("retainedTestSummaries").GetInt64());

@@ -255,14 +255,16 @@ public sealed class VersionedCodecTests
         var versioned = Codec.Versioned<Animal, uint>(
             Codec.VarUInt32,
             Codec.VersionCase<Animal, Dog>(1u, "Dog", DogCodec),
-            Codec.VersionCase<Animal, Cat>(2u, "Cat", CatCodec));
+            Codec.VersionCase<Animal, Cat>(300u, "Cat", CatCodec));
 
-        var dog = new Dog { Name = "Lassie" };
-        byte[] encoded = Codec.EncodeToArray(versioned, dog);
-        Animal decoded = Codec.Decode(versioned, encoded);
+        byte[] dog = Codec.EncodeToArray(versioned, new Dog { Name = "Lassie" });
+        Assert.Equal(1, dog[0]);
+        Assert.Equal("Lassie", Assert.IsType<Dog>(Codec.Decode(versioned, dog)).Name);
 
-        var result = Assert.IsType<Dog>(decoded);
-        Assert.Equal("Lassie", result.Name);
+        // A version above 127 takes two bytes.
+        byte[] cat = Codec.EncodeToArray(versioned, new Cat { Lives = 9 });
+        Assert.Equal([0xAC, 0x02], cat[..2]);
+        Assert.Equal(9, Assert.IsType<Cat>(Codec.Decode(versioned, cat)).Lives);
     }
 }
 

@@ -51,6 +51,9 @@ public sealed class PostingsHighlighterTests
         string result = _highlighter.GetBestFragment("hello world", termVectors, queryTerms);
 
         Assert.Equal("hello world", result);
+        Assert.Equal(Snippet.Truncate("hello world", 7), _highlighter.GetBestFragment("hello world", termVectors, queryTerms, 7));
+        Assert.StartsWith("hello", _highlighter.GetBestFragment("hello world", termVectors, queryTerms, 7), StringComparison.Ordinal);
+        Assert.DoesNotContain("world", _highlighter.GetBestFragment("hello world", termVectors, queryTerms, 7), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -73,6 +76,9 @@ public sealed class PostingsHighlighterTests
         string result = _highlighter.GetBestFragment("hello world", termVectors, queryTerms);
 
         Assert.Equal("hello world", result);
+        Assert.Equal(Snippet.Truncate("hello world", 7), _highlighter.GetBestFragment("hello world", termVectors, queryTerms, 7));
+        Assert.StartsWith("hello", _highlighter.GetBestFragment("hello world", termVectors, queryTerms, 7), StringComparison.Ordinal);
+        Assert.DoesNotContain("world", _highlighter.GetBestFragment("hello world", termVectors, queryTerms, 7), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -87,6 +93,9 @@ public sealed class PostingsHighlighterTests
         string result = _highlighter.GetBestFragment("hello world", termVectors, queryTerms);
 
         Assert.Equal("hello world", result);
+        Assert.Equal(Snippet.Truncate("hello world", 7), _highlighter.GetBestFragment("hello world", termVectors, queryTerms, 7));
+        Assert.StartsWith("hello", _highlighter.GetBestFragment("hello world", termVectors, queryTerms, 7), StringComparison.Ordinal);
+        Assert.DoesNotContain("world", _highlighter.GetBestFragment("hello world", termVectors, queryTerms, 7), StringComparison.Ordinal);
     }
 
     [Fact]

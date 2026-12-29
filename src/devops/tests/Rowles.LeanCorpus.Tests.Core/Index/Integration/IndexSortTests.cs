@@ -52,6 +52,7 @@ public sealed class IndexSortTests : IClassFixture<TestDirectoryFixture>
 
         var prices = GetStoredDoubles(searcher, results, "price");
         Assert.Equal([10.0, 20.0, 30.0], prices);
+        Assert.Equal(["10", "20", "30"], OnDisk(searcher, "price"));
     }
 
     /// <summary>
@@ -85,6 +86,7 @@ public sealed class IndexSortTests : IClassFixture<TestDirectoryFixture>
 
         var categories = GetStoredStrings(searcher, results, "category");
         Assert.Equal(["fruit", "fruit", "nut", "nut"], categories);
+        Assert.Equal(["fruit", "fruit", "nut", "nut"], OnDisk(searcher, "category"));
     }
 
     /// <summary>
@@ -117,6 +119,7 @@ public sealed class IndexSortTests : IClassFixture<TestDirectoryFixture>
 
         var prices = GetStoredDoubles(searcher, results, "price");
         Assert.Equal([50.0, 25.0, 10.0], prices);
+        Assert.Equal(["50", "25", "10"], OnDisk(searcher, "price"));
     }
 
     /// <summary>
@@ -211,6 +214,10 @@ public sealed class IndexSortTests : IClassFixture<TestDirectoryFixture>
         Assert.True(results.IsPartial);
         var prices = GetStoredDoubles(searcher, results, "price");
         Assert.Equal([1.0, 2.0, 3.0, 4.0, 5.0], prices);
+        // It stopped after the first five documents. A search that reads all of them counts them.
+        Assert.Equal([0, 1, 2, 3, 4], results.ScoreDocs.Select(static hit => hit.DocId));
+        var all = searcher.Search(new TermQuery("title", "item"), 5, SortField.Numeric("price", descending: true));
+        Assert.Equal((100, false), (all.TotalHits, all.IsPartial));
     }
 
     /// <summary>
@@ -323,6 +330,10 @@ public sealed class IndexSortTests : IClassFixture<TestDirectoryFixture>
                 System.Globalization.CultureInfo.InvariantCulture))
             .ToArray();
         Assert.Equal([1L, 2L, 3L, 4L, 5L], ordinals);
+        // It stopped after the first five documents. A search that reads all of them counts them.
+        Assert.Equal([0, 1, 2, 3, 4], results.ScoreDocs.Select(static hit => hit.DocId));
+        var all = searcher.Search(new TermQuery("title", "item"), 5, SortField.Int64("ordinal", descending: true));
+        Assert.Equal((100, false), (all.TotalHits, all.IsPartial));
     }
 
     /// <summary>
@@ -391,6 +402,7 @@ public sealed class IndexSortTests : IClassFixture<TestDirectoryFixture>
             .ToArray();
 
         Assert.Equal(["b", "c", "a"], ids);
+        Assert.Equal(["b", "c", "a"], OnDisk(searcher, "id"));
     }
 
     /// <summary>
@@ -447,6 +459,10 @@ public sealed class IndexSortTests : IClassFixture<TestDirectoryFixture>
     {
         Assert.Throws<ArgumentException>(() => new IndexSort());
     }
+
+    /// <summary>The stored values of a field in the order of the documents in the index.</summary>
+    private static string[] OnDisk(IndexSearcher searcher, string field)
+        => [.. Enumerable.Range(0, searcher.Stats.TotalDocCount).Select(document => searcher.GetStoredFields(document)[field][0])];
 
     private static List<double> GetStoredDoubles(IndexSearcher searcher, TopDocs results, string field)
     {

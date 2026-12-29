@@ -16,6 +16,8 @@ internal static class ChangelogStreams
     public static IReadOnlyList<ChangelogStream> All { get; } =
     [
         new("engine/", "LeanCorpus"),
+        new("sourcegen/", "LeanCorpus.SourceGen"),
+        new("compression/", "LeanCorpus.Compression"),
         new("di/", "LeanCorpus.DI"),
         new("options/", "LeanCorpus.Options"),
         new("native/", "Rowles.NativeABI"),
@@ -24,6 +26,7 @@ internal static class ChangelogStreams
         new("text/langs/ja/", "LeanCorpus.Japanese", "text/"),
         new("text/langs/ko/", "LeanCorpus.Korean", "text/"),
         new("text/langs/sea/", "LeanCorpus.SouthEastAsian", "text/"),
+        new("orchard/", "LeanCorpus.OrchardCore.Search"),
         new("server/", "Community Server"),
         new("devops/", "LeanCorpus DevOps"),
     ];

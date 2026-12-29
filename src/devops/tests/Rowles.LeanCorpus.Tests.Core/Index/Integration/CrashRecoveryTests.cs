@@ -106,6 +106,9 @@ public class CrashRecoveryTests : IDisposable
         using var searcher = new IndexSearcher(new MMapDirectory(_dir));
         var results = searcher.Search(new TermQuery("body", "first"), 10, TestContext.Current.CancellationToken);
         Assert.Equal(1, results.TotalHits);
+        Assert.Equal(1, searcher.CommitGeneration);
+        Assert.Equal((1, 1), (searcher.Stats.TotalDocCount, searcher.GetSegmentReaders().Count));
+        Assert.Equal(0, searcher.Search(new TermQuery("body", "second"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     [Fact(DisplayName = "Corrupt Latest Deletion Commit: Fallback Restores Previous Deletion State")]
@@ -331,6 +334,9 @@ public class CrashRecoveryTests : IDisposable
         using var searcher = new IndexSearcher(new MMapDirectory(_dir));
         Assert.Equal(1, searcher.Search(new TermQuery("body", "first"), 10, TestContext.Current.CancellationToken).TotalHits);
         Assert.Equal(0, searcher.Search(new TermQuery("body", "second"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(1, searcher.CommitGeneration);
+        Assert.Equal((1, 1), (searcher.Stats.TotalDocCount, searcher.GetSegmentReaders().Count));
+        Assert.Equal(0, searcher.Search(new TermQuery("body", "second"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     /// <summary>
@@ -526,6 +532,9 @@ public class CrashRecoveryTests : IDisposable
         using var searcher = new IndexSearcher(new MMapDirectory(_dir));
         var results = searcher.Search(new TermQuery("body", "first"), 10, TestContext.Current.CancellationToken);
         Assert.Equal(1, results.TotalHits);
+        Assert.Equal(1, searcher.CommitGeneration);
+        Assert.Equal((1, 1), (searcher.Stats.TotalDocCount, searcher.GetSegmentReaders().Count));
+        Assert.Equal(0, searcher.Search(new TermQuery("body", "second"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     /// <summary>
@@ -563,6 +572,9 @@ public class CrashRecoveryTests : IDisposable
         using var searcher = new IndexSearcher(new MMapDirectory(_dir));
         var results = searcher.Search(new TermQuery("body", "first"), 10, TestContext.Current.CancellationToken);
         Assert.Equal(1, results.TotalHits);
+        Assert.Equal(1, searcher.CommitGeneration);
+        Assert.Equal((1, 1), (searcher.Stats.TotalDocCount, searcher.GetSegmentReaders().Count));
+        Assert.Equal(0, searcher.Search(new TermQuery("body", "second"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     /// <summary>

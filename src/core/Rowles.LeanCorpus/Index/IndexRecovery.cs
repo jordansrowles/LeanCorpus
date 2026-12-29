@@ -1,8 +1,5 @@
 using System.Text.Json;
 using Rowles.LeanCorpus.Codecs.CodecKit;
-using Rowles.LeanCorpus.Codecs.Bkd;
-using Rowles.LeanCorpus.Codecs.Postings;
-using Rowles.LeanCorpus.Codecs.StoredFields;
 using Rowles.LeanCorpus.Serialisation;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Index.Compatibility;
@@ -14,7 +11,7 @@ namespace Rowles.LeanCorpus.Index;
 /// On startup: validates the latest commit, falls back to prior generations on corruption,
 /// and cleans up orphaned segment files and temp files.
 /// </summary>
-public static class IndexRecovery
+public static partial class IndexRecovery
 {
     /// <summary>
     /// Attempts to load the latest valid commit from the index directory.
@@ -160,6 +157,11 @@ public static class IndexRecovery
         }
 
         var commitFiles = FindCommitFiles(directoryPath);
+        // Without the write lock, a writer can replace the newest commit while the folder is listed. The list can then hold
+        // neither, and only an older commit that the writer keeps. A second list shows the new one.
+        if (!cleanupOrphans && commitFiles.Count > 0 && FindCommitFiles(directoryPath) is { Count: > 0 } relisted
+            && relisted[0].Generation > commitFiles[0].Generation)
+            commitFiles = relisted;
         List<CommitRejection>? rejections = null;
         // Try each commit from newest to oldest
         for (int commitIndex = 0; commitIndex < commitFiles.Count; commitIndex++)
@@ -335,6 +337,8 @@ public static class IndexRecovery
                 return Reject(out rejection, generation, RecoveryRejectionReason.InvalidData, commitFileName,
                     $"commit records generation {commitData.Generation}");
 
+            using var directory = new MMapDirectory(directoryPath);
+            var listing = new Segment.DirectoryListing(directory);
             var validSegments = new List<string>(commitData.Segments.Count);
             var resolvedSegments = new List<Segment.SegmentInfo>(commitData.Segments.Count);
             for (int i = 0; i < commitData.Segments.Count; i++)
@@ -347,7 +351,7 @@ public static class IndexRecovery
                         $"segment metadata names '{segmentInfo.SegmentId}'");
                 commitData.GetSegmentState(i)?.ApplyTo(segmentInfo);
 
-                var segmentRejection = ValidateSegment(directoryPath, segmentInfo, catalog, structureOnly);
+                var segmentRejection = ValidateSegment(directory, listing, segmentInfo, catalog, structureOnly);
                 if (segmentRejection is { } failed)
                     return Reject(out rejection, generation, failed.Reason, failed.FileName, failed.Detail, failed.Exception);
                 validSegments.Add(segId);
@@ -384,84 +388,6 @@ public static class IndexRecovery
         return null;
     }
 
-    private static SegmentRejection? ValidateSegment(
-        string directoryPath,
-        Segment.SegmentInfo segInfo,
-        CodecCatalog catalog,
-        bool structureOnly)
-    {
-        string currentFile = segInfo.SegmentId + ".seg";
-        try
-        {
-            string segId = segInfo.SegmentId;
-            var basePath = Path.Combine(directoryPath, segId);
-
-            var deletions = Segment.DeletionStateValidator.Validate(basePath, segInfo);
-            if (!deletions.IsValid)
-                return new SegmentRejection(
-                    deletions.Exception is { } unread ? Classify(unread) : RecoveryRejectionReason.InvalidData,
-                    currentFile, "deletion state is invalid", deletions.Exception);
-
-            using var directory = new MMapDirectory(directoryPath);
-            using Segment.ISegmentFileSource source = segInfo.IsCompoundFile
-                ? new Segment.CompoundSegmentFileSource(directory, segId)
-                : new Segment.LooseSegmentFileSource(directory, segId);
-            Segment.SegmentStructureValidator.ValidateRequiredFiles(
-                new Segment.SegmentDescriptor(segInfo), source);
-
-            string? container = segInfo.IsCompoundFile ? segId + ".cfs" : null;
-            var containerStamp = container is null ? default : FileStamp.Of(Path.Combine(directoryPath, container));
-            bool containerChecked = container is not null;
-            foreach (var fileName in source.EnumerateFiles())
-            {
-                if (!catalog.TryMatchFile(fileName, out var descriptor) ||
-                    descriptor?.CurrentFormatVersion is null)
-                {
-                    continue;
-                }
-
-                // Only the deletion generation this commit selects belongs to it. Superseded generations
-                // are pruned after each commit, possibly while this validation runs, and are never read.
-                if (Segment.SegmentFileSet.IsUnselectedGenerationFile(segId, fileName, segInfo.DelGeneration, catalog))
-                    continue;
-
-                // BKD files and vector graphs are query accelerators backed by authoritative data.
-                // Their readers validate them and fall back to exact routes when corrupt.
-                if (IsRecoverableQueryAccelerator(descriptor))
-                {
-                    containerChecked = false;
-                    continue;
-                }
-
-                currentFile = fileName;
-                using var input = source.OpenInput(fileName);
-                if (Segment.SegmentFormatVersions.FindMismatch(segInfo, fileName, input) is { } mismatch)
-                    return new SegmentRejection(RecoveryRejectionReason.InvalidData, fileName, mismatch, null);
-                if (directory.FileExists(fileName))
-                {
-                    var stamp = FileStamp.Of(Path.Combine(directoryPath, fileName));
-                    if (ValidateCodecFile(input, descriptor, segInfo.DocCount, structureOnly))
-                        directory.CheckedFiles.RecordValid(fileName, stamp);
-                }
-                else
-                {
-                    containerChecked &= ValidateCodecFile(
-                        input, descriptor, segInfo.DocCount, structureOnly);
-                }
-            }
-
-            if (containerChecked)
-                directory.CheckedFiles.RecordValid(container!, containerStamp);
-
-            return null;
-        }
-        catch (Exception ex) when (ex is IOException or InvalidDataException
-            or UnauthorizedAccessException or JsonException)
-        {
-            return new SegmentRejection(Classify(ex), MappedFileName(ex) ?? currentFile, null, ex);
-        }
-    }
-
     private static RecoveryRejectionReason Classify(Exception exception) => exception switch
     {
         IndexInputMappingException => RecoveryRejectionReason.MappingFailed,
@@ -472,9 +398,6 @@ public static class IndexRecovery
         IOException { InnerException: UnauthorizedAccessException } => RecoveryRejectionReason.AccessDenied,
         _ => RecoveryRejectionReason.IoError
     };
-
-    private static string? MappedFileName(Exception exception)
-        => exception is IndexInputMappingException mapping ? Path.GetFileName(mapping.FilePath) : null;
 
     /// <summary>Why recovery did not select a commit. Values are a bounded telemetry vocabulary.</summary>
     internal enum RecoveryRejectionReason
@@ -524,272 +447,6 @@ public static class IndexRecovery
     {
         internal System.Diagnostics.Activity? Activity { get; } = activity;
         internal string? RefusalOutcome { get; set; }
-    }
-
-    // A Float32 vector graph (ADR052) is rebuildable: a corrupt one falls back to exact search.
-    private static bool IsRecoverableQueryAccelerator(CodecFileDescriptor descriptor)
-        => descriptor.FormatId is "leancorpus.numeric-structures.bkd"
-            or "leancorpus.numeric-structures.int64-bkd"
-            or "leancorpus.vectors.graph";
-
-    /// <summary>Checks a file's contents in steps that the pacer controls, and disposes its input.</summary>
-    internal static void CheckContents(IndexInput input, CodecFileDescriptor descriptor, int maxDoc, FileReadPacer pacer)
-    {
-        using var inputLifetime = input;
-        if (HasCanonicalFrameMagic(input))
-        {
-            using var canonical = CodecFileReader.Open(input, descriptor);
-            canonical.ValidateChecksum(pacer);
-            return;
-        }
-
-        // Readers fall back to exact routes when a legacy accelerator does not validate, as recovery does.
-        if (!IsRecoverableQueryAccelerator(descriptor))
-            ValidateUnframedFile(input, descriptor, maxDoc);
-    }
-
-    /// <summary>Validates a file and returns whether its contents were read, rather than its structure only.</summary>
-    private static bool ValidateCodecFile(IndexInput input, CodecFileDescriptor descriptor, int maxDoc, bool structureOnly)
-    {
-        using var inputLifetime = input;
-        if (descriptor.FormatId == "leancorpus.field-lengths.data")
-        {
-            Codecs.DocValues.FieldLengthReader.Validate(input, maxDoc);
-            return true;
-        }
-        if (HasCanonicalFrameMagic(input))
-        {
-            using var canonical = CodecFileReader.Open(input, descriptor);
-            if (structureOnly && input.Length > FullyReadBytes)
-                return false;
-            canonical.ValidateChecksum();
-            return true;
-        }
-
-        ValidateUnframedFile(input, descriptor, maxDoc);
-        return true;
-    }
-
-    private static void ValidateUnframedFile(IndexInput input, CodecFileDescriptor descriptor, int maxDoc)
-    {
-
-        if (descriptor.SupportedVersions.Any(static version =>
-                version.IsReadable && (version.LegacyFraming & CodecLegacyFraming.Headerless) != 0))
-        {
-            switch (descriptor.FormatId)
-            {
-                case "leancorpus.numeric-structures.numeric-index":
-                    _ = NumericIndexCodec.ReadDouble(input);
-                    return;
-                case "leancorpus.numeric-structures.int64-numeric-index":
-                    _ = NumericIndexCodec.ReadInt64(input);
-                    return;
-                case "leancorpus.deletes.live-docs":
-                    _ = Segment.LiveDocs.Deserialise(input, maxDoc);
-                    return;
-                case "leancorpus.deletes.parent-bitset":
-                    _ = Segment.ParentBitSet.ReadFrom(input);
-                    return;
-                default:
-                    if (descriptor.ValidationHandler is null)
-                    {
-                        throw new InvalidDataException(
-                            $"Headerless codec format '{descriptor.FormatId}' has no recovery validation handler.");
-                    }
-                    descriptor.ValidationHandler.Validate(input);
-                    return;
-            }
-        }
-
-        switch (descriptor.FormatId)
-        {
-            case "leancorpus.postings.data":
-                ValidateLegacyVersion(PostingsFileHeader.ReadVersion(input), descriptor);
-                return;
-            case "leancorpus.stored-fields.data":
-                using (var data = StoredFieldsCodecFiles.OpenData(input))
-                    ValidateLegacyVersion(data.Version, descriptor);
-                return;
-            case "leancorpus.stored-fields.index":
-                using (var index = StoredFieldsCodecFiles.OpenIndex(input))
-                    ValidateLegacyVersion(index.Version, descriptor);
-                return;
-            default:
-                using (var legacy = LegacyCodecFileReader.Open(input, descriptor))
-                    ValidateLegacyVersion(legacy.Metadata.FormatVersion, descriptor);
-                return;
-        }
-    }
-
-    private static bool HasCanonicalFrameMagic(IndexInput input)
-    {
-        if (input.Length - input.Position < sizeof(int))
-            return false;
-
-        long start = input.Position;
-        uint magic = unchecked((uint)input.ReadInt32());
-        input.Seek(start);
-        return magic == CodecFileWriter.Magic;
-    }
-
-    private static void ValidateLegacyVersion(int version, CodecFileDescriptor descriptor)
-    {
-        if (!descriptor.SupportedVersions.Any(candidate => candidate.Version == version && candidate.IsReadable))
-        {
-            throw new InvalidDataException(
-                $"Codec format '{descriptor.FormatId}' uses unreadable legacy version {version}.");
-        }
-    }
-
-    /// <summary>
-    /// Deletes every <c>segments_N.pending</c> marker. A marker left at open belongs to a commit that
-    /// was prepared but never committed: the writer closed, crashed or failed to roll it back. Such a
-    /// commit is abandoned, so it is never published; the orphaned segment cleanup that follows
-    /// removes its files.
-    /// </summary>
-    private static void DiscardPendingCommits(string directoryPath)
-    {
-        foreach (var pendingFile in FileOpenRetry.GetFiles(directoryPath, "segments_*.pending"))
-        {
-            try { FileOpenRetry.Delete(pendingFile); }
-            catch (Exception ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "abandoned pending commit delete"); }
-        }
-    }
-
-    /// <summary>
-    /// Removes temp files left by interrupted write-then-rename commits.
-    /// </summary>
-    private static void CleanupTempFiles(string directoryPath, CodecCatalog catalog)
-    {
-        if (!FileOpenRetry.DirectoryExists(directoryPath))
-            return;
-
-        foreach (var tmpFile in FileOpenRetry.EnumerateFiles(directoryPath, "*"))
-        {
-            if (!SegmentFileSet.IsRegisteredTemporaryFileName(Path.GetFileName(tmpFile), catalog))
-                continue;
-
-            try { FileOpenRetry.Delete(tmpFile); } catch (Exception ex) { Diagnostics.LeanCorpusActivitySource.TraceSwallowed(ex, "temp file cleanup"); }
-        }
-    }
-
-    /// <summary>
-    /// Removes unreferenced segment files and prunes obsolete deletion generations for
-    /// active segments. SegmentFileSet is the physical file ownership authority.
-    /// </summary>
-    private static void CleanupOrphanedSegments(
-        string directoryPath,
-        List<Segment.SegmentInfo> activeSegments,
-        CodecCatalog catalog)
-    {
-        var activeSegmentIds = activeSegments.Select(static segment => segment.SegmentId).ToList();
-        var retainedSegmentIds = GetRetainedSegmentIds(directoryPath);
-        retainedSegmentIds.UnionWith(activeSegmentIds);
-        string[] fileNames = FileOpenRetry.EnumerateFiles(directoryPath, "*")
-            .Select(Path.GetFileName)
-            .Where(static fileName => fileName is not null)
-            .Select(static fileName => fileName!)
-            .ToArray();
-        using var directory = new MMapDirectory(directoryPath);
-
-        foreach (string segmentId in SegmentFileSet.FindSegmentIds(fileNames, catalog))
-        {
-            if (retainedSegmentIds.Contains(segmentId))
-                continue;
-
-            SegmentFileSet.FromFileNames(segmentId, fileNames, catalog)
-                .DeleteAllOwnedFiles(directory, "orphan cleanup");
-        }
-
-        var segmentInfosById = activeSegments.ToDictionary(static segment => segment.SegmentId, StringComparer.Ordinal);
-        foreach (string segmentId in retainedSegmentIds)
-        {
-            if (!segmentInfosById.TryGetValue(segmentId, out var segmentInfo))
-            {
-                string segmentPath = Path.Combine(directoryPath, segmentId + ".seg");
-                if (!FileOpenRetry.FileExists(segmentPath))
-                    continue;
-                try
-                {
-                    segmentInfo = Segment.SegmentInfo.ReadFrom(segmentPath);
-                }
-                catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
-                {
-                    // Its commit was just rejected, or is an older one. All its files stay.
-                    Diagnostics.LeanCorpusActivitySource.TraceSwallowed(exception, "obsolete deletion generation cleanup");
-                    continue;
-                }
-            }
-
-            var protectedGenerations = new HashSet<int?> { segmentInfo.DelGeneration };
-            protectedGenerations.UnionWith(GetRetainedDeletionGenerations(directoryPath, segmentInfo));
-            SegmentFileSet.FromFileNames(segmentId, fileNames, catalog)
-                .PruneDeletionFiles(directory, protectedGenerations, "obsolete deletion generation cleanup");
-        }
-    }
-
-    internal static HashSet<string> GetRetainedSegmentIds(string directoryPath)
-    {
-        var segmentIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (generation, commitPath) in FindCommitFiles(directoryPath))
-        {
-            try
-            {
-                string? json = CommitFileFormat.TryReadJson(commitPath);
-                if (json is null)
-                    continue;
-                var commitData = JsonSerializer.Deserialize(json, LeanCorpusJsonContext.Default.CommitData);
-                if (commitData is null || commitData.Generation != generation)
-                    continue;
-                commitData.Validate();
-                segmentIds.UnionWith(commitData.Segments);
-            }
-            catch (Exception ex) when (ex is InvalidDataException or JsonException)
-            {
-                // A malformed historical commit cannot be selected by recovery.
-            }
-        }
-
-        return segmentIds;
-    }
-
-    internal static HashSet<int?> GetRetainedDeletionGenerations(
-        string directoryPath,
-        Segment.SegmentInfo segmentInfo)
-    {
-        var generations = new HashSet<int?>();
-        foreach (var (generation, commitPath) in FindCommitFiles(directoryPath, includePrepared: true))
-        {
-            try
-            {
-                string? json = CommitFileFormat.TryReadJson(commitPath);
-                if (json is null)
-                    continue;
-                var commitData = JsonSerializer.Deserialize(json, LeanCorpusJsonContext.Default.CommitData);
-                if (commitData is null || commitData.Generation != generation)
-                    continue;
-                commitData.Validate();
-
-                for (int i = 0; i < commitData.Segments.Count; i++)
-                {
-                    if (!string.Equals(commitData.Segments[i], segmentInfo.SegmentId, StringComparison.Ordinal))
-                        continue;
-
-                    SegmentCommitState state = commitData.GetSegmentState(i)
-                        ?? SegmentCommitState.FromSegmentInfo(segmentInfo);
-                    var resolved = segmentInfo.DeepCopy();
-                    state.ApplyTo(resolved);
-                    if (Segment.DeletionStateValidator.RequiresFile(resolved))
-                        generations.Add(resolved.DelGeneration);
-                }
-            }
-            catch (Exception ex) when (ex is InvalidDataException or JsonException)
-            {
-                // A malformed historical commit cannot be selected by recovery.
-            }
-        }
-
-        return generations;
     }
 
     /// <summary>Result of crash recovery.</summary>

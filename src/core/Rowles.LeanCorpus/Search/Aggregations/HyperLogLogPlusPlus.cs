@@ -75,9 +75,10 @@ public sealed class HyperLogLogPlusPlus
     /// <summary>Estimates the distinct cardinality.</summary>
     public double Estimate()
     {
+        // This can turn a sparse sketch into a dense one, so it comes before the choice between them.
+        FlushSparse();
         if (_dense is null)
         {
-            FlushSparse();
             if (_sparseCount == 0) return 0;
             const double sparseRegisters = 1 << SparsePrecision;
             return sparseRegisters * Math.Log(sparseRegisters / (sparseRegisters - _sparseCount));

@@ -20,6 +20,7 @@ public sealed class StandalonePackageTests
         Assert.False(annotation.IsVisible);
         Assert.DoesNotContain(assembly.GetReferencedAssemblies(), reference =>
             reference.Name == "Rowles.LeanCorpus.Analysers" || reference.Name!.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal));
+        Assert.All(assembly.GetReferencedAssemblies(), static reference => Assert.StartsWith("System", reference.Name, StringComparison.Ordinal));
         Assert.Null(assembly.GetType("Rowles.LeanCorpus.Analysis.Tokenisers.ChineseLexicon"));
         Assert.Null(assembly.GetType("Rowles.LeanCorpus.Analysis.Tokenisers.Uax29UrlEmailTokeniser"));
     }

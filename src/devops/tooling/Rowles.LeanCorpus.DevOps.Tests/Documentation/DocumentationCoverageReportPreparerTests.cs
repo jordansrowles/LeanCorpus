@@ -12,6 +12,8 @@ namespace Rowles.LeanCorpus.DevOps.Tests.Documentation;
 
 public sealed class DocumentationCoverageReportPreparerTests
 {
+    private const string Commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
     [Fact]
     public async Task CompleteAndTechniqueReportsKeepTheirOwnInputsAndPublicProvenance()
     {
@@ -39,6 +41,11 @@ public sealed class DocumentationCoverageReportPreparerTests
         var svg = System.Xml.Linq.XDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Output, "badges", "complete-lines.svg"), TestContext.Current.CancellationToken));
         Assert.Equal("complete lines: 82.4%", svg.Root!.Attribute("aria-label")!.Value);
         Assert.Contains("Technique reports", await File.ReadAllTextAsync(Path.Combine(fixture.Output, "index.html"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        string[] InputsOf(int request) => fixture.Process.Requests[request].Arguments
+            .Single(static arg => arg.StartsWith("-reports:", StringComparison.Ordinal))["-reports:".Length..].Split(';');
+        Assert.Equal(2, InputsOf(0).Length);
+        Assert.All(InputsOf(0), file => Assert.Contains(complete.RunId.ToString("D"), file, StringComparison.Ordinal));
+        Assert.Contains(child.RunId.ToString("D"), Assert.Single(InputsOf(1)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -95,6 +102,12 @@ public sealed class DocumentationCoverageReportPreparerTests
         Assert.Null((await fixture.Prepare()).SourceRunId);
         Assert.Empty(fixture.Process.Requests);
         Assert.Contains("unavailable", await File.ReadAllTextAsync(Path.Combine(fixture.Output, "summary.json"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        using var badge = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Output, "badges", "complete-lines.json"), TestContext.Current.CancellationToken));
+        Assert.Equal("unavailable", badge.RootElement.GetProperty("message").GetString());
+        Assert.True(badge.RootElement.GetProperty("isError").GetBoolean());
+        string page = await File.ReadAllTextAsync(Path.Combine(fixture.Output, "complete", "index.html"), TestContext.Current.CancellationToken);
+        Assert.Contains("Coverage unavailable", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("82.4", page, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -112,13 +125,15 @@ public sealed class DocumentationCoverageReportPreparerTests
         Assert.False(Directory.Exists(fixture.Output) && Directory.EnumerateFiles(fixture.Output, "*", SearchOption.AllDirectories).Any());
     }
 
-    [Fact]
-    public async Task DirtyOrSkippedBuildRemovesPreviousReports()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DirtyOrUnidentifiedBuildRemovesPreviousReports(bool dirty)
     {
         using var fixture = new Fixture();
         fixture.WriteRun();
         Assert.NotNull((await fixture.Prepare()).SourceRunId);
-        Assert.Null((await fixture.Prepare(dirty: true)).SourceRunId);
+        Assert.Null((await fixture.Prepare(dirty, commit: dirty ? Commit : null)).SourceRunId);
         Assert.False(File.Exists(Path.Combine(fixture.Output, "complete", "Summary.json")));
         foreach (var report in new[] { "complete", "techniques/PropertyBased", "techniques/StateMachine", "techniques/Metamorphic" })
             Assert.Contains("Coverage unavailable", await File.ReadAllTextAsync(Path.Combine(fixture.Output, report, "index.html"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
@@ -199,8 +214,8 @@ public sealed class DocumentationCoverageReportPreparerTests
             Directory.CreateDirectory(directory);
             File.WriteAllText(Path.Combine(directory, "run.json"), JsonSerializer.Serialize(run, Options));
         }
-        public Task<DocumentationCoverageResult> Prepare(bool dirty = false, Guid? preview = null, IReadOnlyList<string>? requiredSuites = null)
-            => new DocumentationCoverageReportPreparer(Process).PrepareAsync(Root, new string('a', 40), dirty,
+        public Task<DocumentationCoverageResult> Prepare(bool dirty = false, Guid? preview = null, IReadOnlyList<string>? requiredSuites = null, string? commit = Commit)
+            => new DocumentationCoverageReportPreparer(Process).PrepareAsync(Root, commit, dirty,
                 Output, Path.Combine(Root, "artifacts", "docs", "runs"), TestContext.Current.CancellationToken, requiredSuites, previewRunId: preview);
         public void Dispose() { if (Directory.Exists(Root)) Directory.Delete(Root, true); }
     }

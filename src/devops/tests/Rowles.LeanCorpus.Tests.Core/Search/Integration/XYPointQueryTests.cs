@@ -30,7 +30,16 @@ public sealed class XYPointQueryTests : IDisposable
             multiValued.Add(new XYPointField("position", 0, 0));
             writer.AddDocument(multiValued);
 
+            var twiceInside = new LeanDocument();
+            twiceInside.Add(new XYPointField("position", -1, -1));
+            twiceInside.Add(new XYPointField("position", 1, 1));
+            writer.AddDocument(twiceInside);
+
+            // Just past each side.
             AddPoint(writer, 2.0001f, 0);
+            AddPoint(writer, -2.0001f, 0);
+            AddPoint(writer, 0, 2.0001f);
+            AddPoint(writer, 0, -2.0001f);
             writer.Commit();
         }
 
@@ -41,7 +50,8 @@ public sealed class XYPointQueryTests : IDisposable
             10,
             TestContext.Current.CancellationToken);
 
-        Assert.Equal(3, results.TotalHits);
+        Assert.Equal(4, results.TotalHits);
+        Assert.Equal([0, 1, 2, 3], results.ScoreDocs.Select(static hit => hit.DocId).Order());
     }
 
     [Fact]
@@ -93,6 +103,9 @@ public sealed class XYPointQueryTests : IDisposable
         {
             AddPoint(writer, float.MaxValue, float.MaxValue);
             AddPoint(writer, 0, float.MaxValue);
+            // Too far: one and a half times the radius along one axis, and the diagonal.
+            AddPoint(writer, -float.MaxValue / 2, float.MaxValue);
+            AddPoint(writer, 0, 0);
             writer.Commit();
         }
 
@@ -103,7 +116,7 @@ public sealed class XYPointQueryTests : IDisposable
             10,
             TestContext.Current.CancellationToken);
 
-        Assert.Equal(2, result.TotalHits);
+        Assert.Equal([0, 1], result.ScoreDocs.Select(static hit => hit.DocId).Order());
     }
 
     private static void AddPoint(IndexWriter writer, float x, float y)

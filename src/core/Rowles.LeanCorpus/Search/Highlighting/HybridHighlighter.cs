@@ -13,9 +13,10 @@ namespace Rowles.LeanCorpus.Search.Highlighting;
 /// highlighting without re-analysis.
 /// </para>
 /// <para>
-/// Otherwise falls back to <see cref="Highlighter"/>, which re-analyses the
-/// stored text with a <see cref="StandardAnalyser"/>.
+/// Otherwise falls back to <see cref="Highlighter"/>, which looks for the query
+/// terms in the stored text without analysing it.
 /// </para>
+/// <inheritdoc cref="IHighlighter" path="/remarks"/>
 /// </remarks>
 public sealed class HybridHighlighter : IHighlighter
 {
@@ -24,13 +25,13 @@ public sealed class HybridHighlighter : IHighlighter
 
     /// <summary>
     /// Initialises a new <see cref="HybridHighlighter"/> with the given highlight
-    /// tags and optional fallback analyser.
+    /// tags.
     /// </summary>
     /// <param name="preTag">Opening highlight tag, e.g. "&lt;b&gt;" or "&lt;em&gt;".</param>
     /// <param name="postTag">Closing highlight tag, e.g. "&lt;/b&gt;" or "&lt;/em&gt;".</param>
     /// <param name="fallbackAnalyser">
-    /// Analyser used when falling back to <see cref="Highlighter"/>.
-    /// Defaults to <see cref="StandardAnalyser"/>.
+    /// Not used. It stays for compatibility: <see cref="Highlighter"/> compares the
+    /// text itself with the query terms.
     /// </param>
     public HybridHighlighter(string preTag = "<b>", string postTag = "</b>",
         IAnalyser? fallbackAnalyser = null)

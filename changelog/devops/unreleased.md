@@ -1,5 +1,10 @@
 # LeanCorpus DevOps: unreleased
 
+## Works with
+
+- **LeanCorpus Engine Support:** 4.x
+- **.NET Support:** needs the .NET 11 SDK
+
 ## Added
 
 - Run managed ABI tests with `./devops test abi` or `--managed`. The managed tests also run under `test all`. Use `--native` to publish and exercise the LineIndex example and engine wrapper, or `--all` for both suites. The `nativeabi` alias remains available. ([1055eb41f](https://github.com/jordansrowles/LeanCorpus/commit/1055eb41f))
@@ -84,6 +89,10 @@
 - `./devops pack --validate-packages` checks the LeanCorpus API against the published 4.0.1 package instead of 3.1.1, so a 4.0.x patch that removes or changes an API shipped in 4.0.0 now fails validation. The compression consumer check takes the Core version the codecs must reject from a new `incompatibleCoreVersion` field in the compression contract of `.config/devops/package-policy.json` (still 3.1.1), so the two settings no longer share one value. ([afd094024](https://github.com/jordansrowles/LeanCorpus/commit/afd094024bb0c439749939851c4319bd34a9686d))
 
 ## Fixed
+
+- A coverage run fails when one of its test targets has no report, even if another target left two. It only counted the reports before. ([7f848660c](https://github.com/jordansrowles/LeanCorpus/commit/7f848660cd560f807df9adc3af7df87200f5db9d))
+
+- A sustained workload ends at its deadline on a busy machine as well. Its timer needs a free pool thread, which may come late. ([4d083c75a](https://github.com/jordansrowles/LeanCorpus/commit/4d083c75a65ee68e27fc52d8b512cdf9933f4a40))
 
 - Publish coverage reports and badges again. Documentation builds no longer require the explicit-only `server-orchard-functional` suite, which the complete coverage run never collects.
 

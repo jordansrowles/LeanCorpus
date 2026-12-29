@@ -1,5 +1,6 @@
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Storage;
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using Rowles.LeanCorpus.Store;
-using System.Runtime.InteropServices;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Store;
@@ -33,35 +34,32 @@ public sealed class DirectoryFsyncTests : IDisposable
     // Sync
 
     /// <summary>Verifies Sync with null path returns without throwing.</summary>
-    [Fact(DisplayName = "DirectoryFsync: Sync Null Path Is No-Op")]
-    public void DirectoryFsync_Sync_NullPath_IsNoOp()
+    [Theory(DisplayName = "DirectoryFsync: Sync Without A Path Is Not Attempted")]
+    [InlineData(null)]
+    [InlineData("")]
+    public void DirectoryFsync_Sync_WithoutPath_IsNotAttempted(string? path)
     {
-        var ex = Record.Exception(() => DirectoryFsync.Sync(null!));
-        Assert.Null(ex);
-    }
-
-    /// <summary>Verifies Sync with empty string returns without throwing.</summary>
-    [Fact(DisplayName = "DirectoryFsync: Sync Empty Path Is No-Op")]
-    public void DirectoryFsync_Sync_EmptyPath_IsNoOp()
-    {
-        var ex = Record.Exception(() => DirectoryFsync.Sync(string.Empty));
-        Assert.Null(ex);
-    }
-
-    /// <summary>Verifies best-effort sync with a valid directory completes.</summary>
-    [Fact(DisplayName = "DirectoryFsync: Sync Valid Path Completes")]
-    public void DirectoryFsync_Sync_ValidPath_Completes()
-    {
-        var ex = Record.Exception(() => DirectoryFsync.Sync(_dir));
-        Assert.Null(ex);
+        Assert.Equal(DirectorySyncResult.NotAttempted, DirectoryFsync.Sync(path!));
+        Assert.Equal(DirectorySyncResult.NotAttempted, DirectoryFsync.Sync(path!, strict: true));
     }
 
     /// <summary>Verifies strict sync with a valid directory completes.</summary>
-    [Fact(DisplayName = "DirectoryFsync: Sync Strict Valid Path Completes")]
-    public void DirectoryFsync_Sync_Strict_ValidPath_Completes()
+    [Theory(DisplayName = "DirectoryFsync: Sync Syncs The Directory")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DirectoryFsync_Sync_ValidPath_SyncsTheDirectory(bool strict)
     {
-        var ex = Record.Exception(() => DirectoryFsync.Sync(_dir, strict: true));
-        Assert.Null(ex);
+        using var log = new FileOperationLog(_dir);
+
+        // Windows has no such operation for a directory.
+        var result = DirectoryFsync.Sync(_dir, strict);
+
+        Assert.Equal([Path.GetFileName(_dir)], log.Started(FileOperation.SyncDirectory));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(DirectorySyncResult.Succeeded, result);
+            Assert.Equal([Path.GetFileName(_dir)], log.Completed(FileOperation.SyncDirectory));
+        }
     }
 
     /// <summary>Verifies native path encoding handles non-ASCII directory names.</summary>
@@ -71,52 +69,54 @@ public sealed class DirectoryFsyncTests : IDisposable
         string unicodeDirectory = Path.Combine(_dir, "café");
         Directory.CreateDirectory(unicodeDirectory);
 
-        var ex = Record.Exception(() => DirectoryFsync.Sync(unicodeDirectory, strict: true));
+        var result = DirectoryFsync.Sync(unicodeDirectory, strict: true);
 
-        Assert.Null(ex);
+        Assert.Equal(DirectoryFsync.Sync(_dir, strict: true), result);
+        if (!OperatingSystem.IsWindows())
+            Assert.Equal(DirectorySyncResult.Succeeded, result);
     }
 
     // SyncFile
 
-    /// <summary>Verifies SyncFile with null path returns without throwing.</summary>
-    [Fact(DisplayName = "DirectoryFsync: SyncFile Null Path Is No-Op")]
-    public void DirectoryFsync_SyncFile_NullPath_IsNoOp()
-    {
-        var ex = Record.Exception(() => DirectoryFsync.SyncFile(null!));
-        Assert.Null(ex);
-    }
-
     /// <summary>Verifies SyncFile with empty string returns without throwing.</summary>
-    [Fact(DisplayName = "DirectoryFsync: SyncFile Empty Path Is No-Op")]
-    public void DirectoryFsync_SyncFile_EmptyPath_IsNoOp()
+    [Theory(DisplayName = "DirectoryFsync: SyncFile Without A Path Is Not Attempted")]
+    [InlineData(null)]
+    [InlineData("")]
+    public void DirectoryFsync_SyncFile_WithoutPath_IsNotAttempted(string? path)
     {
-        var ex = Record.Exception(() => DirectoryFsync.SyncFile(string.Empty));
-        Assert.Null(ex);
+        var platform = new CountingPlatform();
+        using var _ = PlatformFileSystem.OverrideForTesting(platform);
+
+        DirectoryFsync.SyncFile(path!);
+        DirectoryFsync.SyncFile(path!, strict: true);
+
+        Assert.Equal(0, platform.Successes);
     }
 
     /// <summary>Verifies SyncFile with a non-existent path swallows the exception.</summary>
     [Fact(DisplayName = "DirectoryFsync: SyncFile Nonexistent Path Swallows Exception")]
     public void DirectoryFsync_SyncFile_NonexistentPath_SwallowsException()
     {
-        var missing = Path.Combine(_dir, "does_not_exist.dat");
-        var ex = Record.Exception(() => DirectoryFsync.SyncFile(missing));
-        Assert.Null(ex);
-    }
+        using var log = new FileOperationLog(_dir);
 
-    /// <summary>Verifies SyncFile with a real file completes without throwing.</summary>
-    [Fact(DisplayName = "DirectoryFsync: SyncFile Real File Completes")]
-    public void DirectoryFsync_SyncFile_RealFile_Completes()
-    {
-        var ex = Record.Exception(() => DirectoryFsync.SyncFile(_file));
-        Assert.Null(ex);
+        DirectoryFsync.SyncFile(Path.Combine(_dir, "does_not_exist.dat"));
+
+        // It was tried, and did not work.
+        Assert.Equal(["does_not_exist.dat"], log.Started(FileOperation.SyncFile));
+        Assert.Empty(log.Completed(FileOperation.SyncFile));
     }
 
     /// <summary>Verifies SyncFile strict with a real file completes without throwing.</summary>
-    [Fact(DisplayName = "DirectoryFsync: SyncFile Strict Real File Completes")]
-    public void DirectoryFsync_SyncFile_Strict_RealFile_Completes()
+    [Theory(DisplayName = "DirectoryFsync: SyncFile Syncs The File")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DirectoryFsync_SyncFile_SyncsTheFile(bool strict)
     {
-        var ex = Record.Exception(() => DirectoryFsync.SyncFile(_file, strict: true));
-        Assert.Null(ex);
+        using var log = new FileOperationLog(_dir);
+
+        DirectoryFsync.SyncFile(_file, strict);
+
+        Assert.Equal(["test.dat"], log.Completed(FileOperation.SyncFile));
     }
 
     /// <summary>Verifies SyncFile strict with a non-existent path propagates the exception.</summary>
@@ -128,16 +128,14 @@ public sealed class DirectoryFsyncTests : IDisposable
     }
 
     /// <summary>Verifies a Windows sync handle can coexist with a facade reader.</summary>
-    [Fact(DisplayName = "DirectoryFsync: SyncFile Strict Completes With Shared Windows Reader")]
-    public void DirectoryFsync_SyncFile_Strict_CompletesWithSharedWindowsReader()
+    [Fact(DisplayName = "DirectoryFsync: SyncFile Strict Syncs A File That Is Being Read")]
+    public void DirectoryFsync_SyncFile_Strict_SyncsAFileThatIsBeingRead()
     {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            return;
+        using var reading = FileOpenRetry.OpenReadDelete(_file);
+        using var log = new FileOperationLog(_dir);
 
-        using var readHandle = FileOpenRetry.OpenReadDelete(_file);
+        DirectoryFsync.SyncFile(_file, strict: true);
 
-        var ex = Record.Exception(() => DirectoryFsync.SyncFile(_file, strict: true));
-
-        Assert.Null(ex);
+        Assert.Equal(["test.dat"], log.Completed(FileOperation.SyncFile));
     }
 }

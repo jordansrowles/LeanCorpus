@@ -82,6 +82,12 @@ public sealed class IndexWriterBulkUpdateTests : IClassFixture<TestDirectoryFixt
         Assert.Equal(ReplacementCount, batchMetrics.DeleteTermCount);
         Assert.Equal(1, batchMetrics.ChangedSegmentCount);
         Assert.Equal(1, batchSegmentGrowth);
+        foreach (string path in new[] { oldPath, batchPath })
+        {
+            using var directory = new MMapDirectory(path);
+            using var searcher = new IndexSearcher(directory);
+            Assert.Equal((0, ReplacementCount), (searcher.Count(new TermQuery("body", "original")), searcher.Count(new TermQuery("body", "replacement"))));
+        }
     }
 
     private string NewPath(string suffix)

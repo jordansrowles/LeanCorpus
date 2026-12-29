@@ -39,7 +39,11 @@ public sealed class TestTargetResolverTests
 
     [Theory]
     [InlineData("FreeBSD", Architecture.X64, "Unsupported operating system")]
+    [InlineData("", Architecture.Arm64, "Unsupported operating system")]
     [InlineData("Linux", Architecture.Arm, "Unsupported architecture")]
+    [InlineData("Windows", Architecture.X86, "Unsupported architecture")]
+    [InlineData("Linux", Architecture.RiscV64, "Unsupported architecture")]
+    [InlineData("macOS", Architecture.Wasm, "Unsupported architecture")]
     public void RejectsUnsupportedHostOperatingSystemsAndArchitectures(string operatingSystem, Architecture architecture, string expectedMessage)
     {
         var error = Assert.Throws<InvalidOperationException>(() => TestTargetResolver.GetRuntimeIdentifier(operatingSystem, architecture));

@@ -32,7 +32,7 @@ public sealed class UnitTests
         Assert.False(u.Equals((object?)null));
         Assert.False(u.Equals("()"));
         Assert.False(u.Equals(0));
-        Assert.False(u.Equals(false));
+        Assert.All<object>([false, 0L, 0u, 0d, (byte)0, new object(), default(ValueTuple), Array.Empty<CodecUnit>()], value => Assert.False(u.Equals(value)));
     }
 
     [Fact(DisplayName = "Unit: GetHashCode returns 0")]

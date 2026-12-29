@@ -33,20 +33,15 @@ public sealed class StoredFieldsStreamingTests : IClassFixture<TestDirectoryFixt
             StoredFieldValue.FromString("goodbye")
         ];
 
-        // Shared pools retain previous contents. Return on this thread immediately
-        // before writing so the writer reuses scratch with every field marked seen.
-        var scratch = ArrayPool<bool>.Shared.Rent(16);
-        Array.Fill(scratch, true);
-        ArrayPool<bool>.Shared.Return(scratch);
-        try
+        // A shared pool hands out what was given back to it, whatever it holds. The writer asks for arrays of these kinds.
+        for (int length = 16; length <= 1024; length *= 2)
         {
-            StoredFieldsWriter.Write(path + ".fdt", path + ".fdx", starts, ids, values, names, blockSize: 2);
+            Soil(length, true);
+            Soil(length, 0x5A5A5A5A);
+            Soil(length, (byte)0x5A);
         }
-        finally
-        {
-            var cleanup = ArrayPool<bool>.Shared.Rent(16);
-            ArrayPool<bool>.Shared.Return(cleanup, clearArray: true);
-        }
+
+        StoredFieldsWriter.Write(path + ".fdt", path + ".fdx", starts, ids, values, names, blockSize: 2);
 
         using var reader = StoredFieldsReader.Open(path + ".fdt", path + ".fdx");
         var first = reader.ReadDocument(0);
@@ -60,6 +55,13 @@ public sealed class StoredFieldsStreamingTests : IClassFixture<TestDirectoryFixt
         Assert.Equal(["goodbye"], last["body"]);
         AssertCanonicalFrame(path + ".fdt", StoredFieldsCodecFiles.Data);
         AssertCanonicalFrame(path + ".fdx", StoredFieldsCodecFiles.Index);
+
+        static void Soil<T>(int length, T value)
+        {
+            T[] array = ArrayPool<T>.Shared.Rent(length);
+            Array.Fill(array, value);
+            ArrayPool<T>.Shared.Return(array);
+        }
     }
 
     [Fact(DisplayName = "Stored Fields v5: flat records reference the segment field-name table")]
@@ -338,6 +340,14 @@ public sealed class StoredFieldsStreamingTests : IClassFixture<TestDirectoryFixt
             path + ".fdx",
             Array.Empty<Dictionary<string, List<string>>>(),
             blockSize: tooManyDocuments));
+        Assert.Throws<ArgumentOutOfRangeException>(() => StoredFieldsWriter.Write(
+            path + ".fdt",
+            path + ".fdx",
+            [],
+            [],
+            [],
+            [],
+            blockSize: tooManyDocuments));
         Assert.Throws<ArgumentOutOfRangeException>(() => new StoredFieldsStreamWriter(
             path + "-stream.fdt",
             path + "-stream.fdx",
@@ -351,31 +361,29 @@ public sealed class StoredFieldsStreamingTests : IClassFixture<TestDirectoryFixt
     [Fact(DisplayName = "Stored Fields: direct and stream writers round-trip the maximum block document count")]
     public void WritersAndReader_AcceptMaximumDocumentCount()
     {
-        int maximumDocumentCount = StoredFieldsBlockPolicy.MaximumDocumentCount;
+        // One block that is full, and one more document.
+        int maximum = StoredFieldsBlockPolicy.MaximumDocumentCount;
+        int count = maximum + 1;
         foreach (bool streaming in new[] { false, true })
         {
             var path = Path.Combine(_fixture.Path, $"sf-max-block-count-{streaming}-{Guid.NewGuid():N}");
             if (streaming)
             {
-                using var writer = new StoredFieldsStreamWriter(
-                    path + ".fdt", path + ".fdx", blockSize: maximumDocumentCount);
-                writer.AddDocument(new Dictionary<string, IReadOnlyList<StoredFieldValue>>(StringComparer.Ordinal)
-                {
-                    ["id"] = [StoredFieldValue.FromString("maximum-block-count")]
-                });
+                using var writer = new StoredFieldsStreamWriter(path + ".fdt", path + ".fdx", blockSize: maximum);
+                for (int i = 0; i < count; i++)
+                    writer.AddDocument(new Dictionary<string, IReadOnlyList<StoredFieldValue>>(StringComparer.Ordinal) { ["n"] = [StoredFieldValue.FromString($"{i}")] });
             }
             else
             {
-                var documents = new Dictionary<string, List<string>>[]
-                {
-                    new(StringComparer.Ordinal) { ["id"] = ["maximum-block-count"] }
-                };
-                StoredFieldsWriter.Write(
-                    path + ".fdt", path + ".fdx", documents, blockSize: maximumDocumentCount);
+                StoredFieldsWriter.Write(path + ".fdt", path + ".fdx", count,
+                    static i => new Dictionary<string, List<StoredFieldValue>> { ["n"] = [StoredFieldValue.FromString($"{i}")] }, maximum);
             }
 
             using var reader = StoredFieldsReader.Open(path + ".fdt", path + ".fdx");
-            Assert.Equal("maximum-block-count", reader.ReadDocument(0)["id"][0]);
+            Assert.Equal(count, reader.DocCount);
+            Assert.Equal(maximum, reader.BlockSize);
+            foreach (int doc in new[] { 0, 1, maximum - 1, maximum })
+                Assert.Equal([$"{doc}"], reader.ReadDocument(doc)["n"]);
         }
     }
 
@@ -549,6 +557,14 @@ public sealed class StoredFieldsStreamingTests : IClassFixture<TestDirectoryFixt
 
         var ex = Assert.Throws<InvalidDataException>(() => StoredFieldsReader.Open(path + ".fdt", path + ".fdx"));
         Assert.Contains("format version", ex.Message, StringComparison.OrdinalIgnoreCase);
+
+        // The same for a file with today's frame.
+        StoredFieldsWriter.Write(path + ".fdt", path + ".fdx", [new Dictionary<string, List<string>> { ["id"] = ["1"] }]);
+        byte[] data = File.ReadAllBytes(path + ".fdt");
+        BitConverter.TryWriteBytes(data.AsSpan(6), CodecConstants.StoredFieldsVersion + 1);
+        File.WriteAllBytes(path + ".fdt", data);
+        Assert.Equal(CodecFileErrorCode.UnsupportedFormatVersion,
+            Assert.Throws<CodecFileException>(() => StoredFieldsReader.Open(path + ".fdt", path + ".fdx")).ErrorCode);
     }
 
     [Fact(DisplayName = "Stored Fields: reader rejects decompression bomb with oversized rawLength")]
@@ -579,22 +595,18 @@ public sealed class StoredFieldsStreamingTests : IClassFixture<TestDirectoryFixt
     public void Reader_RejectsOversizedDocCount()
     {
         var path = Path.Combine(_fixture.Path, $"sf-doccnt-{Guid.NewGuid():N}");
-        var docs = new Dictionary<string, List<string>>[]
-        {
-            new() { ["title"] = new List<string> { "test" } }
-        };
-        StoredFieldsWriter.Write(path + ".fdt", path + ".fdx", docs);
-
-        // Overwrite docCount in the first block header to exceed blockSize (default 16).
+        // Forty documents, with at most sixteen in a block. The first block claims seventeen, which the total allows.
+        var docs = Enumerable.Range(0, 40).Select(static i => new Dictionary<string, List<string>> { ["title"] = [$"test {i}"] }).ToArray();
+        StoredFieldsWriter.Write(path + ".fdt", path + ".fdx", docs, blockSize: 16);
         long bodyStart = ReadCanonicalBodyStart(path + ".fdt", StoredFieldsCodecFiles.Data);
         using (var fs = new FileStream(path + ".fdt", FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             fs.Position = bodyStart + sizeof(int) + sizeof(byte);
-            fs.Write(BitConverter.GetBytes(9999));
+            fs.Write(BitConverter.GetBytes(17));
         }
 
         var ex = Assert.Throws<InvalidDataException>(() => StoredFieldsReader.Open(path + ".fdt", path + ".fdx"));
-        Assert.Contains("documents", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("17 documents but its allowed count is 16", ex.Message, StringComparison.Ordinal);
     }
 
 

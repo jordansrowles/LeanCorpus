@@ -32,6 +32,30 @@ public sealed class HnswRecallFuzzTests : IClassFixture<ChaosDirectoryFixture>
 
         Assert.True(graph.NodeCount == nodeCount,
             $"Expected {nodeCount} nodes, got {graph.NodeCount}");
+        // Each node links to others within the limit, none to itself or twice to one, and all can be reached.
+        Assert.Equal(nodeCount, graph.GetNodesAtLevel(0).Count());
+        for (int level = 0; level < graph.LevelCount; level++)
+        {
+            foreach (int node in graph.GetNodesAtLevel(level))
+            {
+                int[] neighbours = graph.GetNeighbours(node, level).ToArray();
+                Assert.InRange(neighbours.Length, level == 0 ? 1 : 0, level == 0 ? config.M0 : config.M);
+                Assert.Equal(neighbours.Length, neighbours.Distinct().Count());
+                Assert.DoesNotContain(node, neighbours);
+                Assert.All(neighbours, neighbour => Assert.InRange(neighbour, 0, nodeCount - 1));
+            }
+        }
+        var seen = new HashSet<int> { graph.EntryPoint };
+        var open = new Queue<int>(seen);
+        while (open.TryDequeue(out int node))
+        {
+            foreach (int neighbour in graph.GetNeighbours(node, 0))
+            {
+                if (seen.Add(neighbour))
+                    open.Enqueue(neighbour);
+            }
+        }
+        Assert.True(seen.Count >= nodeCount * 9 / 10, $"Only {seen.Count} of {nodeCount} nodes can be reached.");
     }
 
     /// <summary>

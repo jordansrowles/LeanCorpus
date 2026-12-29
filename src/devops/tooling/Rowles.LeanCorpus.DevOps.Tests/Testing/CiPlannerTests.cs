@@ -112,6 +112,7 @@ public sealed class CiPlannerTests
     {
         var plan = Plan("pr", "src/server/Rowles.LeanCorpus.OrchardCore.Search/Example.cs");
         Assert.Contains("orchard-browser-linux", Items(plan, "jobs"));
+        Assert.Contains("orchard-browser-windows", Items(plan, "jobs"));
         Assert.Equal("all", plan["suite"]!.GetValue<string>());
     }
 

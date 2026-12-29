@@ -10,10 +10,17 @@ public sealed class SnowballWorkspaceTests
     public void RuntimeChange_ChangesEveryCodeHash_AndNeedsADecision()
     {
         var copy = CopyWorkspace();
+        var before = copy.Plan(AnalysisVersionRequests.None).Versions.Languages.Where(static language => language.CodeSha256 is not null).ToArray();
+        Assert.True(before.Length >= 9, $"Only {before.Length} languages.");
         File.AppendAllText(Path.Combine(copy.SnowballSourceRoot, "SnowballRuntime.cs"), "// edited\n");
 
         var exception = Assert.Throws<InvalidOperationException>(() => copy.Plan(AnalysisVersionRequests.None));
         Assert.Contains("changed without a Snowball version change", exception.Message, StringComparison.Ordinal);
+        var decided = copy.Plan(AnalysisVersionRequests.None with
+        {
+            Equivalent = before.ToDictionary(static language => language.Code, static _ => "a comment only", StringComparer.Ordinal)
+        }).Versions.Languages.ToDictionary(static language => language.Code, StringComparer.Ordinal);
+        Assert.All(before, language => Assert.NotEqual(language.CodeSha256, decided[language.Code].CodeSha256));
     }
 
     [Fact]
@@ -68,12 +75,15 @@ public sealed class SnowballWorkspaceTests
         string versions = File.ReadAllText(copy.VersionsPath);
         string identities = Path.Combine(copy.GeneratedRoot, SnowballWorkspace.IdentitiesFile);
         File.WriteAllText(identities, "// placeholder\n");
+        string checkedIn = new SnowballWorkspace(SnowballTransformTests.FindRepositoryRoot()).GeneratedRoot;
 
         var written = copy.WriteCodeOnly();
 
         Assert.Equal(9, written.Count);
         Assert.DoesNotContain(SnowballWorkspace.IdentitiesFile, written);
-        Assert.All(written, name => Assert.True(File.Exists(Path.Combine(copy.GeneratedRoot, name))));
+        Assert.All(written, name => Assert.Equal(
+            File.ReadAllText(Path.Combine(checkedIn, name)).ReplaceLineEndings("\n"),
+            File.ReadAllText(Path.Combine(copy.GeneratedRoot, name)).ReplaceLineEndings("\n")));
         Assert.Equal(versions, File.ReadAllText(copy.VersionsPath));
         Assert.Equal("// placeholder\n", File.ReadAllText(identities));
     }

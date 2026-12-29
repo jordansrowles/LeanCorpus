@@ -96,7 +96,11 @@ public sealed class ComplexPhraseQueryParserGrammarTests : IClassFixture<TestDir
 
         Query query = parser.Parse(queryText);
 
-        Assert.False(query is SpanQuery);
+        Query standard = new QueryParser("body", new StandardAnalyser()).Parse(queryText);
+        Assert.IsType(standard.GetType(), query);
+        Assert.Equal(standard, query);
+        if (queryText.Contains("baz", StringComparison.Ordinal))
+            Assert.Equal("baz", Assert.IsType<PhraseQuery>(query).Terms[^1]);
     }
 
     [Theory]
@@ -112,7 +116,13 @@ public sealed class ComplexPhraseQueryParserGrammarTests : IClassFixture<TestDir
 
         Query query = parser.Parse(queryText);
 
-        Assert.False(query is SpanQuery);
+        // The analyser makes of it what it makes of the same text without the escapes.
+        var words = new MaterialisingTokenSink();
+        new StandardAnalyser().Analyse(queryText.Trim('"').Replace("\\", "", StringComparison.Ordinal), words);
+        PhraseQuery phrase = Assert.IsType<PhraseQuery>(query);
+        Assert.Equal(("body", 0), (phrase.Field, phrase.Slop));
+        Assert.Equal(words.Tokens.Select(static token => token.Text), phrase.Terms);
+        Assert.Equal(queryText.Contains("baz", StringComparison.Ordinal) ? ["foo", "bar", "baz"] : ["foo", "bar"], phrase.Terms);
     }
 
     [Theory]

@@ -17,6 +17,9 @@ public sealed class RepositoryProjectCatalogTests
             RepositoryProjectCatalog.GetProjectPath(checkout.RepositoryRoot, RepositoryProjectRole.ServerLocal));
         Assert.Equal(Path.Combine(checkout.RepositoryRoot, "src", "devops", "dataforge", "Rowles.DataForge.Tool", "Rowles.DataForge.Tool.csproj"),
             RepositoryProjectCatalog.GetProjectPath(checkout.RepositoryRoot, RepositoryProjectRole.DataForgeTool));
+        Assert.Equal(Path.Combine(checkout.RepositoryRoot, "src", "devops", "benchmarks", "Rowles.LeanCorpus.Benchmark.Workloads", "Rowles.LeanCorpus.Benchmark.Workloads.csproj"),
+            RepositoryProjectCatalog.GetProjectPath(checkout.RepositoryRoot, RepositoryProjectRole.BenchmarkWorkloads));
+        Assert.Equal(5, Enum.GetValues<RepositoryProjectRole>().Length);
         Assert.True(File.Exists(RepositoryPaths.GetSolutionPath(checkout.RepositoryRoot)));
         Assert.All(Enum.GetValues<RepositoryProjectRole>(), role =>
             Assert.True(File.Exists(RepositoryProjectCatalog.GetExistingProjectPath(checkout.RepositoryRoot, role))));

@@ -18,8 +18,8 @@ public class IndexWriterReuseTests
     /// <summary>
     /// Verifies the Multiple Flushes: Reuse Buffers Produce Correct Results scenario.
     /// </summary>
-    [Fact(DisplayName = "Multiple Flushes: Reuse Buffers Produce Correct Results")]
-    public void MultipleFlushes_ReuseBuffers_ProduceCorrectResults()
+    [Fact(DisplayName = "Multiple Flushes: Each Batch Keeps Its Own Documents")]
+    public void MultipleFlushes_EachBatchKeepsItsOwnDocuments()
     {
         var dir = RepositoryTemporaryStorage.NewPath("tests", "ll_reuse_");
         Directory.CreateDirectory(dir);
@@ -38,7 +38,7 @@ public class IndexWriterReuseTests
                 }
                 writer.Commit();
 
-                // Second batch — buffers should have been cleared and reused
+                // Second batch: nothing of the first may show in it
                 for (int i = 0; i < 5; i++)
                 {
                     var doc = new LeanDocument();
@@ -54,6 +54,8 @@ public class IndexWriterReuseTests
 
             Assert.Equal(5, results1.TotalHits);
             Assert.Equal(5, results2.TotalHits);
+            foreach (var (results, batch) in new[] { (results1, "one"), (results2, "two") })
+                Assert.Equal(Enumerable.Range(0, 5).Select(i => $"batch {batch} document {i}"), results.ScoreDocs.Select(hit => searcher.GetStoredFields(hit.DocId)["body"][0]).Order(StringComparer.Ordinal));
         }
         finally
         {
@@ -72,7 +74,7 @@ public class IndexWriterReuseTests
 
         try
         {
-            var config = new IndexWriterConfig { MaxBufferedDocs = 10 };
+            var config = new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance };
             using (var writer = new IndexWriter(new MMapDirectory(dir), config))
             {
                 var doc1 = new LeanDocument();
@@ -87,13 +89,21 @@ public class IndexWriterReuseTests
                 doc3.Add(new TextField("body", "slow brown fox"));
                 writer.AddDocument(doc3);
 
+                foreach (string wrong in new[] { "brown quick fox", "quick and then brown" })
+                {
+                    var document = new LeanDocument();
+                    document.Add(new TextField("body", wrong));
+                    writer.AddDocument(document);
+                }
+
                 writer.Commit();
             }
 
             using var searcher = new IndexSearcher(new MMapDirectory(dir));
             var results = searcher.Search(new PhraseQuery("body", ["quick", "brown"]), 10, TestContext.Current.CancellationToken);
 
-            Assert.Equal(2, results.TotalHits);
+            Assert.Equal(5, searcher.GetSegmentReaders().Count);
+            Assert.Equal(["quick brown rabbit", "the quick brown fox"], results.ScoreDocs.Select(hit => searcher.GetStoredFields(hit.DocId)["body"][0]).Order(StringComparer.Ordinal));
         }
         finally
         {

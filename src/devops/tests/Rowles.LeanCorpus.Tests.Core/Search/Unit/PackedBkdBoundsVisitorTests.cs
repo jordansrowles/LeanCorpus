@@ -20,6 +20,11 @@ public sealed class PackedBkdBoundsVisitorTests
         AppendGeo(buffer, 0, 175, 0);
         AppendGeo(buffer, 1, 179, 1);
         AppendGeo(buffer, 2, 0, 0);
+        // On both edges and just outside them.
+        AppendGeo(buffer, 3, 170, 0);
+        AppendGeo(buffer, 4, -170, 0);
+        AppendGeo(buffer, 5, 169.999, 0);
+        AppendGeo(buffer, 6, -169.999, 0);
         PackedBkdWriter.Write(path, new Dictionary<string, PackedBkdFieldBuffer> { ["location"] = buffer });
 
         try
@@ -32,7 +37,7 @@ public sealed class PackedBkdBoundsVisitorTests
             var eastRange = CreateGeoVisitor(-180, -170, matched, documents);
             Assert.True(reader.Intersect("location", ref eastRange));
 
-            Assert.Equal([0, 1], documents.Order());
+            Assert.Equal([0, 1, 3, 4], documents.Order());
         }
         finally
         {

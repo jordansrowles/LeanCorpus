@@ -11,9 +11,6 @@ namespace Rowles.LeanCorpus.Tests.Core.Document;
 [Area(TestArea.Document)]
 public sealed class JsonDocumentMapperTests
 {
-    /// <summary>
-    /// Verifies the Flat Object: Maps String And Numeric Fields scenario.
-    /// </summary>
     [Fact(DisplayName = "Flat Object: Maps String And Numeric Fields")]
     public void FlatObject_MapsStringAndNumericFields()
     {
@@ -23,39 +20,24 @@ public sealed class JsonDocumentMapperTests
         Assert.Equal(2, doc.Fields.Count);
         Assert.NotNull(doc.GetField("name"));
         Assert.NotNull(doc.GetField("age"));
-        Assert.IsType<StringField>(doc.GetField("name"));
-        Assert.IsType<Int64Field>(doc.GetField("age"));
+        Assert.Equal("Alice", Assert.IsType<StringField>(doc.GetField("name")).Value);
+        Assert.Equal(30, Assert.IsType<Int64Field>(doc.GetField("age")).Value);
     }
 
-    /// <summary>
-    /// Verifies the Nested Object: Produces Prefixed Field Names scenario.
-    /// </summary>
     [Fact(DisplayName = "Nested Object: Produces Prefixed Field Names")]
     public void NestedObject_ProducesPrefixedFieldNames()
     {
-        var json = """{"address": {"city": "London", "zip": "SW1A"}}""";
-        var doc = JsonDocumentMapper.FromJsonString(json);
-
-        Assert.NotNull(doc.GetField("address.city"));
-        Assert.NotNull(doc.GetField("address.zip"));
+        AssertFields("""{"address": {"city": "London", "area": {"zip": "SW1A", "ward": {"name": "St James's"}}}}""", null,
+            "address.city=London", "address.area.zip=SW1A", "address.area.ward.name=St James's");
     }
 
-    /// <summary>
-    /// Verifies the Array: Produces Multi Valued Fields scenario.
-    /// </summary>
     [Fact(DisplayName = "Array: Produces Multi Valued Fields")]
     public void Array_ProducesMultiValuedFields()
     {
-        var json = """{"tags": ["red", "blue", "green"]}""";
-        var doc = JsonDocumentMapper.FromJsonString(json);
-
-        var fields = doc.GetFields("tags");
-        Assert.Equal(3, fields.Count);
+        AssertFields("""{"tags": ["red", "blue", "green"], "people": [{"name": "Ada"}, {"name": "Alan"}]}""", null,
+            "tags=red", "tags=blue", "tags=green", "people.name=Ada", "people.name=Alan");
     }
 
-    /// <summary>
-    /// Verifies the Boolean Values: Mapped As String Fields scenario.
-    /// </summary>
     [Fact(DisplayName = "Boolean Values: Mapped As String Fields")]
     public void BooleanValues_MappedAsStringFields()
     {
@@ -70,17 +52,11 @@ public sealed class JsonDocumentMapperTests
         Assert.Equal("false", deleted!.Value);
     }
 
-    /// <summary>
-    /// Verifies the Null Values: Are Skipped scenario.
-    /// </summary>
     [Fact(DisplayName = "Null Values: Are Skipped")]
     public void NullValues_AreSkipped()
     {
-        var json = """{"name": "Alice", "bio": null}""";
-        var doc = JsonDocumentMapper.FromJsonString(json);
-
-        Assert.Null(doc.GetField("bio"));
-        Assert.NotNull(doc.GetField("name"));
+        AssertFields("""{"name": "Alice", "bio": null, "tags": [null, "red", null], "address": {"city": null}}""", null,
+            "name=Alice", "tags=red");
     }
 
     /// <summary>
@@ -89,29 +65,19 @@ public sealed class JsonDocumentMapperTests
     [Fact(DisplayName = "Long Strings: Default To String Fields")]
     public void LongStrings_DefaultToStringFields()
     {
-        var longText = new string('x', 100);
-        var json = $$"""{"body": "{{longText}}"}""";
-        var doc = JsonDocumentMapper.FromJsonString(json);
+        var longText = new string('x', 100_000);
+        var doc = JsonDocumentMapper.FromJsonString($$"""{"body": "{{longText}}"}""");
 
-        Assert.IsType<StringField>(doc.GetField("body"));
+        Assert.Equal(longText, Assert.IsType<StringField>(doc.GetField("body")).Value);
     }
 
-    /// <summary>
-    /// Verifies the Custom Separator: Used For Nested Names scenario.
-    /// </summary>
     [Fact(DisplayName = "Custom Separator: Used For Nested Names")]
     public void CustomSeparator_UsedForNestedNames()
     {
-        var json = """{"address": {"city": "London"}}""";
-        var opts = new JsonMappingOptions { FieldNameSeparator = "/" };
-        var doc = JsonDocumentMapper.FromJsonString(json, opts);
-
-        Assert.NotNull(doc.GetField("address/city"));
+        AssertFields("""{"address": {"city": "London", "area": {"zip": "SW1A"}}}""", new JsonMappingOptions { FieldNameSeparator = "/" },
+            "address/city=London", "address/area/zip=SW1A");
     }
 
-    /// <summary>
-    /// Verifies the Empty Object: Returns Empty Document scenario.
-    /// </summary>
     [Fact(DisplayName = "Empty Object: Returns Empty Document")]
     public void EmptyObject_ReturnsEmptyDocument()
     {
@@ -122,14 +88,16 @@ public sealed class JsonDocumentMapperTests
     /// <summary>
     /// Verifies that large JSON integers are preserved as Int64Field.
     /// </summary>
-    [Fact(DisplayName = "Large Integers: Preserved As Int64")]
-    public void LargeIntegers_PreservedAsInt64()
+    [Theory(DisplayName = "Large Integers: Preserved As Int64")]
+    [InlineData(long.MaxValue)]
+    [InlineData(long.MinValue)]
+    [InlineData(-9007199254740993L)]
+    [InlineData(0L)]
+    public void LargeIntegers_PreservedAsInt64(long value)
     {
-        var json = """{"id": 9223372036854775807}""";
-        var doc = JsonDocumentMapper.FromJsonString(json);
+        var doc = JsonDocumentMapper.FromJsonString($$"""{"id": {{value}}}""");
 
-        var field = Assert.IsType<Int64Field>(doc.GetField("id"));
-        Assert.Equal(long.MaxValue, field.Value);
+        Assert.Equal(value, Assert.IsType<Int64Field>(doc.GetField("id")).Value);
     }
 
     /// <summary>
@@ -151,9 +119,9 @@ public sealed class JsonDocumentMapperTests
     public void MaxDepthExceeded_Throws()
     {
         var json = """{"a": {"b": {"c": 1}}}""";
-        var opts = new JsonMappingOptions { MaxDepth = 1 };
 
-        Assert.Throws<InvalidOperationException>(() => JsonDocumentMapper.FromJsonString(json, opts));
+        Assert.NotNull(JsonDocumentMapper.FromJsonString(json, new JsonMappingOptions { MaxDepth = 3 }).GetField("a.b.c"));
+        Assert.Throws<InvalidOperationException>(() => JsonDocumentMapper.FromJsonString(json, new JsonMappingOptions { MaxDepth = 2 }));
     }
 
     /// <summary>
@@ -164,5 +132,10 @@ public sealed class JsonDocumentMapperTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new JsonMappingOptions { MaxDepth = -1 });
         Assert.Throws<ArgumentOutOfRangeException>(() => new JsonMappingOptions { StringFieldMaxLength = -1 });
+        Assert.Throws<ArgumentNullException>(() => new JsonMappingOptions { FieldNameSeparator = null! });
     }
+
+    private static void AssertFields(string json, JsonMappingOptions? options, params string[] expected)
+        => Assert.Equal(expected, JsonDocumentMapper.FromJsonString(json, options).Fields
+            .Select(static field => $"{field.Name}={Assert.IsType<StringField>(field).Value}"));
 }

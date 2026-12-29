@@ -111,6 +111,9 @@ public sealed class AdmissionFlushTests : IClassFixture<TestDirectoryFixture>
 
         await writer.CommitAsync(TestContext.Current.CancellationToken);
         Assert.Equal(Producers * 50, writer.CommittedSegments.Sum(static segment => segment.LiveDocCount));
+        using var searcher = new IndexSearcher(directory);
+        for (int id = 0; id < Producers * 50; id++)
+            Assert.Equal(1, searcher.Count(new TermQuery("id", id.ToString(CultureInfo.InvariantCulture))));
     }
 
     private static LeanDocument Doc(int id)

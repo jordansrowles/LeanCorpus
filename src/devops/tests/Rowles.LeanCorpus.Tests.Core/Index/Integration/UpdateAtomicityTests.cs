@@ -301,10 +301,10 @@ public sealed class UpdateAtomicityTests : IDisposable
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    [Theory(DisplayName = "Updates: A batch that is refused part-way is never committed")]
-    [InlineData(1)]
-    [InlineData(2)]
-    public void BatchRefusedPartWay_IsNotCommitted(int refusedDocument)
+    [Theory(DisplayName = "Updates: A batch that is refused part-way keeps the old version from there on")]
+    [InlineData(1, "a1 b1")]
+    [InlineData(3, "a2 b1")]
+    public void BatchRefusedPartWay_IsWholeForEachDocument(int failingReport, string expected)
     {
         string path = NewPath();
         var metrics = new FailingMetrics();
@@ -315,8 +315,28 @@ public sealed class UpdateAtomicityTests : IDisposable
             writer.AddDocument(Book("b", 1));
             writer.Commit();
 
-            // Both deletes are queued by the time a document is refused.
-            metrics.CallsUntilFailure = refusedDocument;
+            metrics.CallsUntilFailure = failingReport;
+            Assert.IsType<OperationCanceledException>(Record.Exception(() => writer.UpdateDocuments("id", [("a", Book("a", 2)), ("b", Book("b", 2))])));
+            writer.Commit();
+        }
+
+        Assert.Equal(expected, Visible(path));
+    }
+
+    [Fact(DisplayName = "Updates: A batch that stops the writer is never committed")]
+    public void BatchThatStopsTheWriter_IsNotCommitted()
+    {
+        string path = NewPath();
+        var metrics = new FailingMetrics();
+        using (var directory = new MMapDirectory(path))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Metrics = metrics, IndexingConcurrency = 1 }))
+        {
+            writer.AddDocument(Book("a", 1));
+            writer.AddDocument(Book("b", 1));
+            writer.Commit();
+
+            // The second report comes after the first document was added.
+            metrics.CallsUntilFailure = 2;
             Assert.IsType<OperationCanceledException>(Record.Exception(() => writer.UpdateDocuments("id", [("a", Book("a", 2)), ("b", Book("b", 2))])));
             Assert.NotNull(Record.Exception(writer.Commit));
         }
@@ -324,7 +344,7 @@ public sealed class UpdateAtomicityTests : IDisposable
         Assert.Equal("a1 b1", Visible(path));
     }
 
-    /// <summary>The writer reports its memory just before it adds a document.</summary>
+    /// <summary>The writer reports its memory just before it adds a document, and again just after.</summary>
     private sealed class FailingMetrics : IMetricsCollector
     {
         internal int CallsUntilFailure { get; set; } = int.MaxValue;

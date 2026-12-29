@@ -23,6 +23,9 @@ public sealed class BenchmarkResultValidationTests
         var failure = BenchmarkCommandService.ValidateResults("core", directory.Path);
 
         Assert.Contains("produced no non-empty result files", failure, StringComparison.Ordinal);
+        foreach (string name in new[] { "report.md", "report.csv", "report.json" })
+            File.WriteAllBytes(Path.Combine(directory.Path, "_runner", "results", name), []);
+        Assert.Contains("produced no non-empty result files", BenchmarkCommandService.ValidateResults("core", directory.Path), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -168,6 +168,7 @@ public sealed class CollectorTests : IDisposable
         Assert.Equal(50, collector.TotalHits);
         Assert.Equal(50, collector.DocIds.Count);
         Assert.All(collector.Scores, score => Assert.True(score > 0, $"Expected positive score, got {score}"));
+        Assert.Equal(Enumerable.Range(0, 50), collector.DocIds);
     }
 
     [Fact(DisplayName = "Search(ICollector): CountCollector matches Count()")]
@@ -203,7 +204,7 @@ public sealed class CollectorTests : IDisposable
             for (int i = 0; i < 20; i++)
             {
                 var doc = new LeanDocument();
-                doc.Add(new TextField("body", $"item {i}"));
+                doc.Add(new TextField("body", i % 3 == 0 ? $"other {i}" : $"item {i}"));
                 doc.Add(new NumericField("price", i));
                 w.AddDocument(doc);
             }
@@ -217,9 +218,10 @@ public sealed class CollectorTests : IDisposable
             .Add(new RangeQuery("price", 5.0, 15.0), Occur.Must)
             .Build();
 
-        ICollector cc = new CountCollector();
-        searcher.Search(bq, cc);
-        Assert.Equal(11, ((CountCollector)cc).TotalHits); // docs 5-15 inclusive
+        var collector = new TrackingCollector();
+        searcher.Search(bq, collector);
+        // 5 to 15, without the multiples of three.
+        Assert.Equal([5, 7, 8, 10, 11, 13, 14], collector.DocIds);
     }
 
     [Fact(DisplayName = "Search(ICollector): Custom collector receives more than 1024 hits")]
@@ -239,6 +241,7 @@ public sealed class CollectorTests : IDisposable
         searcher.Search(new TermQuery("body", "match"), collector);
 
         Assert.Equal(1_100, collector.TotalHits);
+        Assert.Equal(Enumerable.Range(0, 1_100), collector.DocIds);
     }
 
     [Fact(DisplayName = "Search(ILeafCollector): Receives segment and scorer callbacks")]
@@ -262,6 +265,8 @@ public sealed class CollectorTests : IDisposable
         Assert.Equal(2, collector.TotalHits);
         Assert.Equal(2, collector.Segments.Count);
         Assert.All(collector.ScoredDocs, item => Assert.True(item.Score > 0));
+        Assert.Equal([(0, 0, 1), (1, 1, 1)], collector.Segments);
+        Assert.Equal([0, 1], collector.ScoredDocs.Select(static item => item.DocId));
     }
 
     private static LeanDocument Doc(string body)

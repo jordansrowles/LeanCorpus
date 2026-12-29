@@ -38,6 +38,12 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
             Assert.True(file.Length > 0);
             Assert.NotEqual(0u, file.Crc32);
         });
+        // Nothing of the commit is left out, and nothing else is in it.
+        Assert.Equal(
+            Directory.GetFiles(indexPath).Select(static path => (Name: Path.GetFileName(path), new FileInfo(path).Length))
+                .Where(static file => file.Name != "write.lock").OrderBy(static file => file.Name, StringComparer.Ordinal),
+            manifest.Files.Select(static file => (Name: file.FileName, file.Length)));
+        Assert.Contains(manifest.Files, static file => file.FileName.EndsWith(".vec", StringComparison.Ordinal));
     }
 
     [Fact(DisplayName = "IndexBackup: Explicit Commit Generation Selects Old Commit")]
@@ -290,7 +296,12 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
 
         var backup = IndexBackup.Backup(indexPath, backupPath, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Contains(backup.Manifest.Files, file => file.FileName.EndsWith(".cfs", StringComparison.Ordinal) && file.IsRequired);
-        Assert.DoesNotContain(backup.Manifest.Files, file => file.FileName.EndsWith(".dic", StringComparison.Ordinal));
+        Assert.Equal([".cfs", ".json", ".seg", ".stats.json", "segments_1"], backup.Manifest.Files.Select(static file => file.FileName switch
+        {
+            "segments_1" => file.FileName,
+            var name when name.EndsWith(".stats.json", StringComparison.Ordinal) => ".stats.json",
+            var name => Path.GetExtension(name)
+        }).Order(StringComparer.Ordinal));
 
         var restored = IndexBackup.Restore(backupPath, restorePath, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(restored.ValidationResult?.IsHealthy);
@@ -325,8 +336,13 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
         Assert.NotNull(delta.Manifest.ParentManifestSha256);
         Assert.Equal(64, delta.Manifest.ParentManifestSha256!.Length);
         var reusedFiles = delta.Manifest.Files.Where(static file => !file.PresentInBackup).ToArray();
-        Assert.NotEmpty(reusedFiles);
         var fullFilesByName = full.Manifest.Files.ToDictionary(static file => file.FileName, StringComparer.Ordinal);
+        Assert.NotEmpty(reusedFiles);
+        Assert.Equal(
+            delta.Manifest.Files.Where(file => fullFilesByName.TryGetValue(file.FileName, out var same) && (same.Length, same.Crc32) == (file.Length, file.Crc32)).Select(static file => file.FileName),
+            reusedFiles.Select(static file => file.FileName));
+        Assert.All(full.Manifest.Files.Where(static file => file.FileName.EndsWith(".dic", StringComparison.Ordinal)),
+            file => Assert.Contains(reusedFiles, reused => reused.FileName == file.FileName));
         foreach (var reused in reusedFiles)
         {
             Assert.True(fullFilesByName.TryGetValue(reused.FileName, out var previous));
@@ -355,9 +371,18 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
         var backup = IndexBackup.Backup(indexPath, backupPath, cancellationToken: TestContext.Current.CancellationToken);
         var fileToCorrupt = backup.Manifest.Files.First(file => !file.IsCommitFile);
 
-        File.AppendAllText(Path.Combine(backupPath, fileToCorrupt.FileName), "corruption");
+        // The size stays as it was, so only the checksum can tell.
+        string path = Path.Combine(backupPath, fileToCorrupt.FileName);
+        byte[] bytes = File.ReadAllBytes(path);
+        bytes[^1] ^= 1;
+        File.WriteAllBytes(path, bytes);
 
-        Assert.Throws<InvalidDataException>(() => IndexBackup.ValidateBackup(backupPath));
+        var error = Assert.Throws<InvalidDataException>(() => IndexBackup.ValidateBackup(backupPath));
+        Assert.Contains(fileToCorrupt.FileName, error.Message, StringComparison.Ordinal);
+        Assert.Contains("has CRC-32", error.Message, StringComparison.Ordinal);
+        bytes[^1] ^= 1;
+        File.WriteAllBytes(path, bytes);
+        Assert.Equal(1, IndexBackup.ValidateBackup(backupPath).CommitGeneration);
     }
 
     [Fact(DisplayName = "IndexBackup: Restore Verifies Streaming Checksum Before Commit Publication")]
@@ -647,6 +672,45 @@ public sealed class IndexBackupTests : IClassFixture<TestDirectoryFixture>
             writer.ReleaseSnapshot(snapshot);
             writer.Dispose();
         }
+    }
+
+    [Theory(DisplayName = "Restore refuses to replace an index that a writer has open")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Restore_WhileAWriterIsOpen_IsRefused(bool chain)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var backup = Path.Combine(_fixture.Path, "open-writer-backup-" + chain);
+        IndexBackup.Backup(CreateIndex("open-writer-source-" + chain), backup, token);
+        var target = CreateIndexWithTwoCommits("open-writer-target-" + chain);
+        var options = new IndexRestoreOptions { OverwriteTargetDirectory = true };
+        IndexRestoreResult Restore() => chain
+            ? IndexBackup.Restore([backup], target, options, token)
+            : IndexBackup.Restore(backup, target, options, token);
+
+        using (var directory = new MMapDirectory(target))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        {
+            var refusal = Assert.ThrowsAny<IOException>(Restore);
+            Assert.Contains(target, refusal.Message, StringComparison.Ordinal);
+
+            // The writer still owns the index: a second one is refused, and its next commit is what a searcher sees.
+            using var second = new MMapDirectory(target);
+            Assert.ThrowsAny<IOException>(() => new IndexWriter(second, new IndexWriterConfig()));
+            writer.AddDocument(CreateDocument("third generation", 3));
+            writer.Commit();
+            using var searcher = new IndexSearcher(directory);
+            Assert.Equal(3, searcher.Count(new MatchAllDocsQuery()));
+        }
+
+        Assert.Empty(Directory.GetDirectories(_fixture.Path, Path.GetFileName(target) + ".re*.tmp"));
+        Restore();
+        Assert.False(File.Exists(Path.Combine(target, "write.lock")));
+        using var restored = new MMapDirectory(target);
+        using (var writer = new IndexWriter(restored, new IndexWriterConfig()))
+            writer.Commit();
+        using var restoredSearcher = new IndexSearcher(restored);
+        Assert.Equal(2, restoredSearcher.Count(new MatchAllDocsQuery()));
     }
 
     private string CreateIndex(string name)

@@ -28,7 +28,7 @@ string snippet = hl.GetBestFragment(
     maxSnippetLength: 200);
 ```
 
-It compares text, ignoring case, and does not analyse it. A stemmed term such as `run` is not found in `running`: use term vectors for such fields.
+It compares text, ignoring case, and does not analyse it. For a prefix, wildcard or fuzzy query it marks every whole word that the query finds. A stemmed term such as `run` is not found in `running`: use term vectors for such fields.
 
 ## HybridHighlighter (automatic)
 
@@ -48,6 +48,8 @@ var hl = new TermVectorHighlighter(preTag: "<b>", postTag: "</b>");
 string snippet = hl.GetBestFragment(storedBody, query, termVectors, maxSnippetLength: 200);
 ```
 
+A document can have several values of one field, and their term vectors are stored together. Highlight one value at a time: the highlighter finds the words that belong to the text you pass.
+
 Enable term vectors on the writer, and offsets on the field:
 
 ```csharp
@@ -65,7 +67,19 @@ contains on its own is marked everywhere.
 
 ## What "best fragment" means
 
-The snippet is the highest-scoring window in the source text by query-term density, truncated to `maxSnippetLength` characters. Returns the truncated original when no terms match.
+The snippet is the highest-scoring window in the source text by query-term density, with at most `maxSnippetLength` characters of the text. The tags, and `...` where the text goes on, are added to that. Returns the start of the text when no terms match.
+
+## Showing a snippet in a web page
+
+A snippet holds the text as it was stored, and nothing in it is encoded. If others wrote the text, do not put the snippet in a page as it is. Use tags that cannot be part of the text, encode the whole snippet, and put in the markup after that:
+
+```csharp
+var hl = new Highlighter(preTag: "\uE000", postTag: "\uE001");
+string snippet = hl.GetBestFragment(storedBody, query);
+string html = WebUtility.HtmlEncode(snippet)
+    .Replace("\uE000", "<mark>")
+    .Replace("\uE001", "</mark>");
+```
 
 ## See also
 

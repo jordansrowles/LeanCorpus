@@ -51,6 +51,11 @@ public class StemmedAnalyserTests
         Assert.Equal(2, tokens.Count);
         Assert.Equal("cat", tokens[0].Text);
         Assert.Equal("run", tokens[1].Text);
+
+        // "being" is not a stop word, but its stem is one.
+        matSink.Tokens.Clear();
+        _analyser.Analyse("being".AsSpan(), matSink);
+        Assert.Equal("be", Assert.Single(matSink.Tokens).Text);
     }
 
     /// <summary>

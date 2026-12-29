@@ -193,7 +193,7 @@ public sealed class AdvancedTokeniserTests
         tokeniser.Tokenise("กขคง", matSink);
         var tokens = matSink.Tokens;
 
-        Assert.NotEmpty(tokens);
+        Assert.Equal(["ก", "ข", "ค", "ง"], tokens.Select(static token => token.Text));
         Assert.All(tokens, static token => Assert.Equal(ThaiTokeniser.ThaiType, token.Type));
     }
 

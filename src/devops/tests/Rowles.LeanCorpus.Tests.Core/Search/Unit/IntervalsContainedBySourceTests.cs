@@ -23,6 +23,8 @@ public sealed class IntervalsContainedBySourceTests
     {
         var source = new IntervalsContainedBySource(Inner, Outer);
         Assert.Equal(Inner.Field, source.Field);
+        // Both parts have to be of one field, so there is no other one that it could give.
+        Assert.Throws<ArgumentException>(() => new IntervalsContainedBySource(new IntervalsTermSource("title", "inner"), Outer));
     }
 
     [Fact(DisplayName = "IntervalsContainedBySource: Constructor throws on null inner")]

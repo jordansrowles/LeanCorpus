@@ -56,7 +56,6 @@ internal sealed record FieldModel(
     bool IsRequired,
     bool IsNullable,
     bool CanAssignFromGeneratedCode,
-    Location? Location,
     int Usage = 0);
 
 internal sealed record DocumentModel(
@@ -66,9 +65,14 @@ internal sealed record DocumentModel(
     string DocumentName,
     bool StrictSchema,
     bool IsValueType,
-    bool IsPartial,
     string Accessibility,
-    System.Collections.Generic.IReadOnlyList<FieldModel> Fields,
-    System.Collections.Generic.IReadOnlyList<Diagnostic> Diagnostics,
+    EquatableList<FieldModel> Fields,
     bool CanGenerateFromStored,
-    string? FromStoredBlockerProperty);
+    string? FromStoredBlockerProperty,
+    bool HasNumericEncodingProperty);
+
+/// <summary>
+/// What was read from one type. The diagnostics stay apart from the model because their locations change with
+/// every edit of the file.
+/// </summary>
+internal sealed record ReadResult(DocumentModel? Model, System.Collections.Generic.IReadOnlyList<Diagnostic> Diagnostics);

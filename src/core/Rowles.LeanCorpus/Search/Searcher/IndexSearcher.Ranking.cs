@@ -127,21 +127,21 @@ public sealed partial class IndexSearcher
             foreach (var pair in action.Positions)
                 if (pair.Key >= 0 && pair.Value > 0 && !pins.ContainsKey(pair.Key)) pins.Add(pair.Key, pair.Value);
         var byId = candidates.ToDictionary(static d => d.DocId);
-        // No more slots than there are candidates, or than the furthest pinned position needs.
-        int slots = Math.Min(topN, Math.Max(candidates.Length, pins.Where(pin => pin.Value <= topN && byId.ContainsKey(pin.Key)).Select(static pin => pin.Value).DefaultIfEmpty().Max()));
-        var output = new ScoreDoc?[slots];
+        var pinned = new SortedDictionary<int, ScoreDoc>();
         foreach (var (docId, position) in pins)
-            if (position <= topN && byId.TryGetValue(docId, out var doc) && output[position - 1] is null) output[position - 1] = doc;
-        var consumed = new HashSet<int>(output.Where(static d => d.HasValue).Select(static d => d!.Value.DocId));
-        int next = 0;
-        foreach (var doc in candidates)
+            if (position <= topN && byId.TryGetValue(docId, out var doc)) pinned.TryAdd(position, doc);
+
+        var consumed = pinned.Values.Select(static d => d.DocId).ToHashSet();
+        using var others = candidates.Where(candidate => !consumed.Contains(candidate.DocId)).GetEnumerator();
+        var output = new List<ScoreDoc>(Math.Min(topN, candidates.Length));
+        foreach (var (position, doc) in pinned)
         {
-            if (consumed.Contains(doc.DocId)) continue;
-            while (next < output.Length && output[next] is not null) next++;
-            if (next == output.Length) break;
-            output[next++] = doc;
+            // The other documents fill the places before this one. When they run out, the pinned ones move up.
+            while (output.Count < position - 1 && others.MoveNext()) output.Add(others.Current);
+            output.Add(doc);
         }
-        return output.Where(static d => d.HasValue).Select(static d => d!.Value).ToArray();
+        while (output.Count < topN && others.MoveNext()) output.Add(others.Current);
+        return [.. output];
     }
 
     private static int CompareScoreDocs(ScoreDoc left, ScoreDoc right)

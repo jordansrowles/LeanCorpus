@@ -33,64 +33,40 @@ public sealed class HeaderRoundTripIntegrationTests : IClassFixture<TestDirector
     public void EveryCodecFile_HasValidHeader()
     {
         var dir = new MMapDirectory(SubDir("header_every_file"));
-        var config = new IndexWriterConfig
-        {
-            DefaultAnalyser = new Analyser(new Tokeniser())
-        };
-
-        using (var writer = new IndexWriter(dir, config))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { StoreTermVectors = true, UseCompoundFile = false, Schema = FieldUsageSchemas.SortAndFacet }))
         {
             for (int i = 0; i < 5; i++)
             {
                 var doc = new LeanDocument();
                 doc.Add(new TextField("body", $"document number {i} for codec header testing"));
+                doc.Add(new StringField("id", $"{i}"));
+                doc.Add(new NumericField("price", i));
+                doc.Add(new Int64Field("count", i));
+                doc.Add(new VectorField("vector", new float[] { i, 1 }));
                 writer.AddDocument(doc);
             }
+
             writer.Commit();
         }
 
-        // Verify canonical codec frames.
-        var posFiles = Directory.GetFiles(dir.DirectoryPath, "*.pos");
-        Assert.NotEmpty(posFiles);
-        foreach (var posFile in posFiles)
+        var seen = new HashSet<string>();
+        foreach (string file in Directory.GetFiles(dir.DirectoryPath))
         {
-            using var input = new IndexInput(posFile);
-            using var frame = CodecFileReader.Open(input, CodecCatalog.Default.GetFile("leancorpus.postings.data"));
-            Assert.Equal(CodecConstants.PostingsVersion, frame.Metadata.FormatVersion);
+            Assert.True(CodecCatalog.Default.TryMatchFile(Path.GetFileName(file), out var descriptor), file);
+            if (descriptor!.CurrentFormatVersion is not { } version)
+                continue;
+            using var input = new IndexInput(file);
+            using var frame = CodecFileReader.Open(input, descriptor);
+            frame.ValidateChecksum();
+            Assert.Equal(version, frame.Metadata.FormatVersion);
+            seen.Add(Path.GetExtension(file));
         }
 
-        // Verify .fdt file
-        var fdtFiles = Directory.GetFiles(dir.DirectoryPath, "*.fdt");
-        Assert.NotEmpty(fdtFiles);
-        foreach (var fdtFile in fdtFiles)
-        {
-            using var input = new IndexInput(fdtFile);
-            using var frame = CodecFileReader.Open(input, CodecCatalog.Default.GetFile("leancorpus.stored-fields.data"));
-            Assert.Equal(CodecConstants.StoredFieldsVersion, frame.Metadata.FormatVersion);
-        }
-
-        // Verify .dic file
-        var dictionaryFiles = Directory.GetFiles(dir.DirectoryPath, "*.dic");
-        Assert.NotEmpty(dictionaryFiles);
-        foreach (var dictionaryFile in dictionaryFiles)
-        {
-            using var input = new IndexInput(dictionaryFile);
-            using var frame = CodecFileReader.Open(input, CodecCatalog.Default.GetFile("leancorpus.term-dictionary.data"));
-            Assert.Equal(CodecConstants.TermDictionaryVersion, frame.Metadata.FormatVersion);
-        }
-
-        // Verify .tvx files
-        var tvxFiles = Directory.GetFiles(dir.DirectoryPath, "*.tvx");
-        foreach (var tvxFile in tvxFiles)
-        {
-            using var input = new IndexInput(tvxFile);
-            using var frame = CodecFileReader.Open(input, CodecCatalog.Default.GetFile("leancorpus.term-vectors.index"));
-            Assert.Equal(CodecConstants.TermVectorsVersion, frame.Metadata.FormatVersion);
-        }
+        Assert.Superset(new HashSet<string> { ".pos", ".dic", ".fdt", ".fdx", ".tvd", ".tvx", ".nrm", ".fln", ".dvn", ".dvnl", ".vec" }, seen);
     }
 
-    [Fact(DisplayName = "Corrupt version byte in .pos to future value fails on first postings access")]
-    public void CorruptPosVersion_FirstPostingsAccess_Throws()
+    [Fact(DisplayName = "Corrupt version byte in .pos to future value is refused when opening")]
+    public void CorruptPosVersion_IsRefused()
     {
         var dir = new MMapDirectory(SubDir("corrupt_pos_version"));
         var config = new IndexWriterConfig
@@ -114,6 +90,10 @@ public sealed class HeaderRoundTripIntegrationTests : IClassFixture<TestDirector
         File.WriteAllBytes(posFiles[0], bytes);
 
         Assert.Throws<InvalidDataException>(() => new IndexSearcher(dir));
+
+        // The postings reader refuses it by itself too.
+        using var input = new IndexInput(posFiles[0]);
+        Assert.Throws<CodecFileException>(() => PostingsEnum.ValidateFileHeader(input));
     }
 
     [Theory(DisplayName = "A cut-off .pos file is refused by name when opening")]

@@ -97,8 +97,7 @@ public sealed class SearchRouteAgreementTests : IClassFixture<SearchRouteAgreeme
             searcher.Search(Queries[name](), counter);
             Assert.True(counter.TotalHits == full.TotalHits, $"{kind} count collector has {counter.TotalHits} instead of {full.TotalHits}");
 
-            // How a combined ranking scores depends on how many results each part gives, so only its full result can be compared.
-            foreach (int count in name == Fused ? [_index.Total, int.MaxValue] : new[] { 0, 1, 3, 20, _index.Total, int.MaxValue })
+            foreach (int count in new[] { 0, 1, 3, 20, _index.Total, int.MaxValue })
             {
                 Top($"{kind} top {count}", searcher.Search(Queries[name](), count), count);
                 Top($"{kind} top {count} again", searcher.Search(Queries[name](), count), count);
@@ -123,7 +122,7 @@ public sealed class SearchRouteAgreementTests : IClassFixture<SearchRouteAgreeme
             foreach (SortField[] sorts in new SortField[][] { [], [SortField.Score, SortField.DocId] })
             {
                 var pages = new List<ScoreDoc>();
-                var page = searcher.Search(Queries[name](), name == Fused ? _index.Total : 7).ScoreDocs.Take(7).ToArray();
+                var page = searcher.Search(Queries[name](), 7).ScoreDocs.ToArray();
                 while (page.Length > 0)
                 {
                     pages.AddRange(page);

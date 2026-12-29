@@ -27,31 +27,33 @@ var product = ProductIndex.FromStoredDocument(snapshot);
 
 Required mapped members must be present in stored fields. Missing required values throw `InvalidOperationException`.
 
-Repeated string fields preserve the distinction between a missing optional collection and an empty stored collection:
+An empty collection leaves nothing in the index, and a `null` item is left out:
 
 ```csharp
 [LeanText("tag")]
 public IReadOnlyList<string>? Tags { get; init; }
 ```
 
-If `tag` is absent, `Tags` is `null`. If present with values, the generated code preserves stored order.
+If `tag` is absent, a nullable `Tags` is `null`, also when the original was empty. A property that is not nullable gets an empty collection. Values keep their order. With `Required = true` on the attribute, a document needs at least one value.
 
 ## Numeric encodings
 
 | CLR type | Encoding |
 |---|---|
-| `DateTimeOffset` | `UnixMilliseconds`, `UnixSeconds`, or `UtcTicks` |
+| `DateTimeOffset` | `UnixMilliseconds`, `UnixSeconds`, or `UtcTicks`, which is stored to within 6.4 microseconds |
 | `DateOnly` | `DateOnlyDayNumber` |
 | `TimeOnly` | `TimeOnlyTicks` |
 | `decimal` | `DecimalAsString` |
 
 Stored values are parsed with `CultureInfo.InvariantCulture`. Malformed payloads raise the underlying parse exception.
 
+Whole numbers are stored as `long`. A `ulong` above `long.MaxValue` throws `OverflowException` when the document is mapped.
+
 ## Limitations
 
 `FromStoredDocument` is generated only when every mapped member can be materialised from stored fields. Vector fields live in the vector store, so any mapped vector member causes the generated materialiser to throw `NotSupportedException` (emits LCGEN004 at build time).
 
-Geo points round-trip from the stored `latitude,longitude` payload exposed by `GeoPointField`.
+Geo points round-trip from the stored `latitude,longitude` payload exposed by `GeoPointField`. A point named `place` is indexed as the numbers `place_lat` and `place_lon`, so no other number can use those names (LCGEN002).
 
 ## See also
 

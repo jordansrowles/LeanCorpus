@@ -34,6 +34,7 @@ public sealed class RegexpQuery : Query
     /// <param name="options">Regular expression flags, excluding compiled execution for Native AOT.</param>
     public RegexpQuery(string field, string pattern, RegexOptions options, int? maximumExpansions)
     {
+        ArgumentNullException.ThrowIfNull(pattern);
         if (maximumExpansions is <= 0) throw new ArgumentOutOfRangeException(nameof(maximumExpansions));
         MaximumExpansions = maximumExpansions;
         Field = field;
@@ -41,8 +42,10 @@ public sealed class RegexpQuery : Query
         var regexOptions = options & ~RegexOptions.Compiled;
         EffectiveOptions = regexOptions;
         // IgnoreCase without CultureInvariant uses the culture current at construction, so two otherwise
-        // identical queries built under different cultures can match different terms.
-        CultureName = (regexOptions & RegexOptions.IgnoreCase) != 0 && (regexOptions & RegexOptions.CultureInvariant) == 0
+        // identical queries built under different cultures can match different terms. "(?" may switch it on
+        // inside the pattern. Most groups that start so do not, and then a result is only shared less often.
+        bool mayIgnoreCase = (regexOptions & RegexOptions.IgnoreCase) != 0 || pattern.Contains("(?", StringComparison.Ordinal);
+        CultureName = mayIgnoreCase && (regexOptions & RegexOptions.CultureInvariant) == 0
             ? System.Globalization.CultureInfo.CurrentCulture.Name
             : null;
         // Compile the caller's pattern on its own first, so an unbalanced group such as "a)|(b"
@@ -57,7 +60,7 @@ public sealed class RegexpQuery : Query
     /// <summary>Options the compiled expression uses: the caller's flags without <see cref="RegexOptions.Compiled"/>.</summary>
     internal RegexOptions EffectiveOptions { get; }
 
-    /// <summary>Constructor-time culture name when it affects case-insensitive matching; otherwise null.</summary>
+    /// <summary>Constructor-time culture name when it can affect case-insensitive matching; otherwise null.</summary>
     internal string? CultureName { get; }
 
     /// <inheritdoc/>

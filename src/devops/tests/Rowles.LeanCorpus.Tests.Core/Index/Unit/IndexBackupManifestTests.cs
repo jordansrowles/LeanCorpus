@@ -172,6 +172,8 @@ public sealed class IndexBackupManifestTests : IClassFixture<TestDirectoryFixtur
 
         var result = IndexBackup.ReadManifest(dir);
 
+        // Every property of the manifest and of its files.
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(manifest), System.Text.Json.JsonSerializer.Serialize(result));
         Assert.Equal(IndexBackupKind.Incremental, result.Kind);
         Assert.Equal(3, result.ChainDepth);
         Assert.Equal(parent, result.ParentManifestSha256);

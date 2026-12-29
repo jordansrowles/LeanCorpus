@@ -61,8 +61,11 @@ public sealed class SegmentReaderPostingsTests: IDisposable
     {
         var (dir, searcher) = BuildAndOpen(w =>
         {
+            var other = new LeanDocument();
+            other.Add(new TextField("body", "world"));
+            w.AddDocument(other);
             var doc = new LeanDocument();
-            doc.Add(new TextField("body", "hello world"));
+            doc.Add(new TextField("body", "hello world hello"));
             w.AddDocument(doc);
         });
         using (dir) using (searcher)
@@ -70,7 +73,9 @@ public sealed class SegmentReaderPostingsTests: IDisposable
             var reader = searcher.GetSegmentReaders()[0];
             using var pe = reader.GetPostingsEnumWithPositions("body\x00hello");
             Assert.True(pe.MoveNext());
-            Assert.Equal(0, pe.DocId);
+            Assert.Equal((1, 2), (pe.DocId, pe.Freq));
+            Assert.Equal([0, 2], pe.GetCurrentPositions().ToArray());
+            Assert.False(pe.MoveNext());
         }
     }
 
@@ -90,7 +95,7 @@ public sealed class SegmentReaderPostingsTests: IDisposable
             var reader = searcher.GetSegmentReaders()[0];
             var positions = reader.GetPositions("body", "hello", 0);
             Assert.NotNull(positions);
-            Assert.NotEmpty(positions);
+            Assert.Equal([0, 2], positions);
         }
     }
 
@@ -125,7 +130,7 @@ public sealed class SegmentReaderPostingsTests: IDisposable
         {
             var reader = searcher.GetSegmentReaders()[0];
             var positions = reader.GetPositions("body\x00hello", 0);
-            Assert.False(positions.IsEmpty);
+            Assert.Equal([0, 2], positions.ToArray());
         }
     }
 
@@ -159,7 +164,7 @@ public sealed class SegmentReaderPostingsTests: IDisposable
         using (dir) using (searcher)
         {
             var reader = searcher.GetSegmentReaders()[0];
-            Assert.True(reader.GetTermFrequency("body", "hello", 0) >= 1);
+            Assert.Equal(2, reader.GetTermFrequency("body", "hello", 0));
         }
     }
 
@@ -193,7 +198,7 @@ public sealed class SegmentReaderPostingsTests: IDisposable
         using (dir) using (searcher)
         {
             var reader = searcher.GetSegmentReaders()[0];
-            Assert.True(reader.GetTermFrequency("body\x00hello", 0) >= 1);
+            Assert.Equal(2, reader.GetTermFrequency("body\x00hello", 0));
         }
     }
 

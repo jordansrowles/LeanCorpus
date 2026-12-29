@@ -30,8 +30,8 @@ public sealed class PackedBkdSmokeTests
                 for (int i = 0; i < 16; i++)
                 {
                     var document = new LeanDocument();
-                    document.Add(new GeoPointField("location", 0, i));
-                    document.Add(new XYPointField("position", i, 0));
+                    document.Add(new GeoPointField("location", 0, 15 - i));
+                    document.Add(new XYPointField("position", 15 - i, 0));
                     writer.AddDocument(document);
                 }
                 writer.Commit();
@@ -48,8 +48,8 @@ public sealed class PackedBkdSmokeTests
             TopDocs geoBounds = searcher.Search(new GeoBoundingBoxQuery("location", -1, 1, 0, 3), 20, cancellationToken);
             TopDocs xyBounds = searcher.Search(new XYBoundingBoxQuery("position", new XYRectangle(0, -1, 3, 1)), 20, cancellationToken);
 
-            Assert.Equal([0, 1, 2, 3], geoNearest.ScoreDocs.Select(static hit => hit.DocId));
-            Assert.Equal([0, 1, 2, 3], xyNearest.ScoreDocs.Select(static hit => hit.DocId));
+            Assert.Equal([15, 14, 13, 12], geoNearest.ScoreDocs.Select(static hit => hit.DocId));
+            Assert.Equal([15, 14, 13, 12], xyNearest.ScoreDocs.Select(static hit => hit.DocId));
             Assert.Equal(16, geoRadius.TotalHits);
             Assert.Equal(3, xyRadius.TotalHits);
             Assert.Equal(4, geoBounds.TotalHits);
@@ -71,14 +71,14 @@ public sealed class PackedBkdSmokeTests
         {
             string path = Path.Combine(directory, "points.pbkd");
             using var buffer = new PackedBkdFieldBuffer(PackedBkdConfig.Point2D(maxPointsPerLeaf: 2));
-            Append(buffer, 0, 0, 0);
-            Append(buffer, 1, 1, 1);
+            Append(buffer, 0, 5, 0);
+            Append(buffer, 1, -2.5f, 1);
             PackedBkdWriter.Write(path, new Dictionary<string, PackedBkdFieldBuffer> { ["location"] = buffer });
 
             using var reader = PackedBkdReader.Open(path);
             var visitor = new VisitAllVisitor();
             Assert.True(reader.Intersect("location", ref visitor));
-            Assert.Equal([0, 1], visitor.Documents.Order());
+            Assert.Equal([(0, 0f, 5f), (1, 1f, -2.5f)], visitor.Points.Order());
         }
         finally
         {
@@ -145,6 +145,9 @@ public sealed class PackedBkdSmokeTests
             Assert.Equal(1, geoPoint.TotalHits);
             Assert.Equal(1, geoCircle.TotalHits);
             Assert.Equal(1, xyCollectionContains.TotalHits);
+            var part = new XYRectangle(1, 1, 2, 2);
+            Assert.Equal(1, searcher.Search(new XYShapeQuery("xy", SpatialRelation.Contains, part), 10, cancellationToken).TotalHits);
+            Assert.Equal(0, searcher.Search(new XYShapeQuery("xy", SpatialRelation.Within, part), 10, cancellationToken).TotalHits);
         }
         finally
         {
@@ -230,8 +233,16 @@ public sealed class PackedBkdSmokeTests
                 bounds => Assert.Equal("bounds", bounds.Name));
             Assert.Equal(1, Assert.IsType<AggregationResult>(aggregations[0]).Count);
             Assert.Equal(1, Assert.IsType<GeoDistanceAggregationResult>(aggregations[1]).Buckets[0].DocumentCount);
-            Assert.Equal(1, Assert.IsType<GeoCentroidAggregationResult>(aggregations[2]).ContributingDocumentCount);
-            Assert.Equal(1, Assert.IsType<GeoBoundsAggregationResult>(aggregations[3]).ContributingDocumentCount);
+            var centre = Assert.IsType<GeoCentroidAggregationResult>(aggregations[2]);
+            Assert.Equal(1, centre.ContributingDocumentCount);
+            Assert.InRange(centre.Centroid!.Value.Latitude, -0.001, 0.001);
+            // The polygon lies over the date line, so its middle is at 180 degrees, east or west.
+            Assert.InRange(Math.Abs(centre.Centroid.Value.Longitude), 179.999, 180);
+            var box = Assert.IsType<GeoBoundsAggregationResult>(aggregations[3]);
+            Assert.Equal(1, box.ContributingDocumentCount);
+            Assert.True(box.Bounds!.Value.CrossesDateline);
+            Assert.InRange(box.Bounds.Value.West, 169.999, 170.001);
+            Assert.InRange(box.Bounds.Value.East, -170.001, -169.999);
         }
         finally
         {
@@ -250,19 +261,19 @@ public sealed class PackedBkdSmokeTests
 
     private struct VisitAllVisitor : IPackedBkdIntersectVisitor
     {
-        internal List<int> Documents { get; }
+        internal List<(int Document, float X, float Y)> Points { get; }
 
         public VisitAllVisitor()
         {
-            Documents = [];
+            Points = [];
         }
 
         public PackedBkdCellRelation Compare(ReadOnlySpan<byte> minimum, ReadOnlySpan<byte> maximum)
-            => PackedBkdCellRelation.Inside;
+            => PackedBkdCellRelation.Crosses;
 
-        public void Visit(int docId) => Documents.Add(docId);
+        public void Visit(int docId) => Assert.Fail("Every point has to come with its value.");
 
         public void Visit(int docId, ReadOnlySpan<byte> packedValue)
-            => Documents.Add(docId);
+            => Points.Add((docId, XYEncodingUtils.Decode(packedValue), XYEncodingUtils.Decode(packedValue[4..])));
     }
 }

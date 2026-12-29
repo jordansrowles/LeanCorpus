@@ -14,7 +14,6 @@
 - `IndexOutput.WriteVarInt64` and `IndexInput.ReadVarInt64` write and read non-negative 64-bit LEB128 integers of up to 10 bytes, rejecting negative values and overlong or overflowing input. ([3dbe9d312](https://github.com/jordansrowles/LeanCorpus/commit/3dbe9d312000a1357512a700e6bdbbbc9b8edd77))
 - `FieldMapping.Usage` and `IndexSchema.DefaultUsage` declare which fields are sortable (`FieldUsage.Sort`) and facetable (`FieldUsage.Facet`). Segments and commits record the usages, so a writer reopened without a schema keeps them, and a merge keeps only the usages all its inputs had. `AddIndexes` adopts the usages the imported index declares, except for fields the writer's schema maps, so documents added afterwards build the same structures. Segment metadata that omits an indexed field's usage, or records an unknown one, is rejected when read. ([23a498971](https://github.com/jordansrowles/LeanCorpus/commit/23a498971cabde85e87eccd55b04cc0a0c475a2f), [d9b4c6ed9](https://github.com/jordansrowles/LeanCorpus/commit/d9b4c6ed9befae5bb59743a4dcfe912f6c9e7751))
 - `FieldUsageException` reports a sort, collapse, facet or aggregation on a field that a segment wrote without the needed usage, naming the field and the usage to declare, including aggregations through `NumericAggregator.Aggregate`. A field no segment holds is not refused. ([23a498971](https://github.com/jordansrowles/LeanCorpus/commit/23a498971cabde85e87eccd55b04cc0a0c475a2f), [d9b4c6ed9](https://github.com/jordansrowles/LeanCorpus/commit/d9b4c6ed9befae5bb59743a4dcfe912f6c9e7751))
-- `[LeanString]` and `[LeanNumeric]` take a `Usage` that the source generator emits into `CreateSchema`; LCGEN014 reports a usage on a stored-only decimal. ([23a498971](https://github.com/jordansrowles/LeanCorpus/commit/23a498971cabde85e87eccd55b04cc0a0c475a2f))
 
 ## Changed
 
@@ -24,7 +23,7 @@
 - Writing sorted-set DocValues at flush, merge and migration no longer allocates per document; a 65,536-document block takes a tenth of the time and 1% of the allocation. File bytes are unchanged. (#101)
 - MultiPhrase queries with one or more than two positions intersect postings document by document; a three-position query over 5,000 documents runs about eight times faster and allocates 7.7 KB instead of 1.3 MB. Results are unchanged. (#101)
 
-- The vnext package line is LeanCorpus 5.0.0 and Rowles.Text 3.0.0. Optional LZ4, Snappy and Zstandard compression packages are 3.0.0 and require Core `[5.0.0,6.0.0)`; use compression 2.0.0 with Core 4.x.
+- The vnext package line is LeanCorpus 5.0.0 and Rowles.Text 3.0.0. Use the 3.0.0 compression packages with it.
 - **Breaking:** Chinese factory analysis and default identity lookup now require a registered lexicon. Use `AnalyserFactory.UseLexicon`, or `CreateWithLexicon` without registration. Existing lexicon pipelines keep their identities; moving from the retired implicit Chinese pipeline requires reindexing or explicit acceptance of the new identity.
 - **Breaking:** `MediaWikiTokeniser` accepts `UrlEmailTokeniser` directly for its optional body-text tokeniser.
 

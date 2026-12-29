@@ -104,7 +104,7 @@ public sealed class PhraseSlopSemanticsTests : IClassFixture<TestDirectoryFixtur
     [Fact(DisplayName = "PhraseQuery: phrase frequency ranks the tighter sloppy match first")]
     public void PhraseQuery_SloppyPhraseFrequency_RanksTighterMatchFirst()
     {
-        using var directory = CreateIndex("phrase_frequency_ranking", ["aa bb cc", "aa cc bb"], ["tight", "loose"]);
+        using var directory = CreateIndex("phrase_frequency_ranking", ["aa cc bb", "aa bb cc"], ["loose", "tight"]);
         using var searcher = new IndexSearcher(directory);
 
         var results = searcher.Search(new PhraseQuery("body", 2, "aa", "bb"), 10, TestContext.Current.CancellationToken);

@@ -299,7 +299,11 @@ public sealed class FacetsCollector
 
         public void RegisterBucket(string value)
         {
-            Counts.TryAdd(value, 0);
+            if (Counts.ContainsKey(value))
+                return;
+            if (Counts.Count >= MaxExactBuckets)
+                throw new InvalidOperationException($"Facet field '{FieldName}' asks for more than {MaxExactBuckets} exact buckets.");
+            Counts.Add(value, 0);
         }
 
         public void CollectDocumentValue(int documentId, string value)

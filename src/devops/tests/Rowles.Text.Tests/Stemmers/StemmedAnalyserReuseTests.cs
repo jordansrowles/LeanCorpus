@@ -29,12 +29,19 @@ public sealed class StemmedAnalyserReuseTests
             analyser.Analyse(Documents[i % Documents.Length], sink);
 
         const int documents = 1_000;
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < documents; i++)
-            analyser.Analyse(Documents[i % Documents.Length], sink);
-        long perDocument = (GC.GetAllocatedBytesForCurrentThread() - before) / documents;
+        // One-off runtime work can land in a pass, so one pass that allocates nothing is the proof.
+        var passes = new List<long>();
+        for (int pass = 0; pass < 5; pass++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < documents; i++)
+                analyser.Analyse(Documents[i % Documents.Length], sink);
+            passes.Add(GC.GetAllocatedBytesForCurrentThread() - before);
+            if (passes[^1] == 0)
+                return;
+        }
 
-        Assert.True(perDocument < 32, $"StemmedAnalyser allocated {perDocument} B per document; the analysis context should be reused.");
+        Assert.Fail($"Every pass over {documents} documents allocated ({string.Join(", ", passes)} bytes).");
     }
 
     [Fact(DisplayName = "Stemmed analyser: thread-local instances match the single-threaded output")]

@@ -62,18 +62,22 @@ public sealed class GeoQueryTests : IDisposable
         Assert.True(reader.Intersect("location", ref visitor));
         Assert.Equal(5, visitor.Values.Count);
 
-        byte[] expectedLondon = new byte[8];
-        GeoEncodingUtils.WriteLonSortable(-0.1278, expectedLondon);
-        GeoEncodingUtils.WriteLatSortable(51.5074, expectedLondon.AsSpan(4));
-        Assert.Contains(visitor.Values, value => value.AsSpan().SequenceEqual(expectedLondon));
+        static string Packed(double latitude, double longitude)
+        {
+            byte[] value = new byte[8];
+            GeoEncodingUtils.WriteLonSortable(longitude, value);
+            GeoEncodingUtils.WriteLatSortable(latitude, value.AsSpan(4));
+            return Convert.ToHexString(value);
+        }
+
+        Assert.Equal(
+            new[] { Packed(51.5074, -0.1278), Packed(48.8566, 2.3522), Packed(40.7128, -74.0060), Packed(35.6762, 139.6503), Packed(-33.8688, 151.2093) }.Order(StringComparer.Ordinal),
+            visitor.Values.Select(static value => Convert.ToHexString(value)).Order(StringComparer.Ordinal));
 
         // The additive packed field does not replace the legacy numeric-backed query path.
         using var directory = new MMapDirectory(_dir);
         using var searcher = new IndexSearcher(directory);
-        Assert.Equal(2, searcher.Search(
-            new GeoBoundingBoxQuery("location", 47.0, 53.0, -2.0, 4.0),
-            10,
-            TestContext.Current.CancellationToken).TotalHits);
+        searcher.AssertFinds(new GeoBoundingBoxQuery("location", 47.0, 53.0, -2.0, 4.0), 0, 1);
     }
 
     [Fact(DisplayName = "Geo packed point leaves use the configured BKD leaf size")]
@@ -111,9 +115,6 @@ public sealed class GeoQueryTests : IDisposable
         writer.AddDocument(document);
     }
 
-    /// <summary>
-    /// Verifies the Bounding Box: Returns Points Inside Box scenario.
-    /// </summary>
     [Fact(DisplayName = "Bounding Box: Returns Points Inside Box")]
     public void BoundingBox_ReturnsPointsInsideBox()
     {
@@ -125,12 +126,9 @@ public sealed class GeoQueryTests : IDisposable
         var query = new GeoBoundingBoxQuery("location", 47.0, 53.0, -2.0, 4.0);
         var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
 
-        Assert.Equal(2, results.TotalHits);
+        results.AssertDocuments(0, 1);
     }
 
-    /// <summary>
-    /// Verifies the Bounding Box: Empty Region Returns No Hits scenario.
-    /// </summary>
     [Fact(DisplayName = "Bounding Box: Empty Region Returns No Hits")]
     public void BoundingBox_EmptyRegion_ReturnsNoHits()
     {
@@ -169,7 +167,7 @@ public sealed class GeoQueryTests : IDisposable
             10,
             TestContext.Current.CancellationToken);
 
-        Assert.Equal(3, results.TotalHits);
+        results.AssertDocuments(0, 1, 2);
     }
 
     [Fact(DisplayName = "Geo queries dispatch across legacy and packed data merged into one segment")]
@@ -212,9 +210,9 @@ public sealed class GeoQueryTests : IDisposable
             10,
             TestContext.Current.CancellationToken);
 
-        Assert.Equal(2, world.TotalHits);
-        Assert.Equal(1, legacyDistance.TotalHits);
-        Assert.Equal(1, packedDistance.TotalHits);
+        world.AssertDocuments(0, 1);
+        legacyDistance.AssertDocuments(0);
+        packedDistance.AssertDocuments(1);
     }
 
     [Fact(DisplayName = "Geo distance uses exact radius checks across the dateline and near a pole")]
@@ -241,13 +239,10 @@ public sealed class GeoQueryTests : IDisposable
             10,
             TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, exact.TotalHits);
-        Assert.Equal(3, polar.TotalHits);
+        exact.AssertDocuments(0);
+        polar.AssertDocuments(0, 1, 2);
     }
 
-    /// <summary>
-    /// Verifies the Geo Distance: Finds Cities Within Radius scenario.
-    /// </summary>
     [Fact(DisplayName = "Geo Distance: Finds Cities Within Radius")]
     public void GeoDistance_FindsCitiesWithinRadius()
     {
@@ -255,17 +250,14 @@ public sealed class GeoQueryTests : IDisposable
         var dir = new MMapDirectory(_dir);
         using var searcher = new IndexSearcher(dir);
 
-        // 400km radius from London should include London, possibly Paris (~340km).
+        // Paris is about 340 km from London.
         var query = new GeoDistanceQuery("location", 51.5074, -0.1278, 400_000.0);
         var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
 
-        Assert.True(results.TotalHits >= 1, "Should find at least London");
-        Assert.True(results.TotalHits <= 2, "Should find at most London and Paris");
+        results.AssertDocuments(0, 1);
+        searcher.AssertFinds(new GeoDistanceQuery("location", 51.5074, -0.1278, 300_000.0), 0);
     }
 
-    /// <summary>
-    /// Verifies the Geo Distance: Small Radius Finds Only Exact City scenario.
-    /// </summary>
     [Fact(DisplayName = "Geo Distance: Small Radius Finds Only Exact City")]
     public void GeoDistance_SmallRadius_FindsOnlyExactCity()
     {
@@ -277,12 +269,9 @@ public sealed class GeoQueryTests : IDisposable
         var query = new GeoDistanceQuery("location", 35.6762, 139.6503, 10_000.0);
         var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, results.TotalHits);
+        results.AssertDocuments(3);
     }
 
-    /// <summary>
-    /// Verifies the Geo Distance: Large Radius Finds Multiple Cities scenario.
-    /// </summary>
     [Fact(DisplayName = "Geo Distance: Large Radius Finds Multiple Cities")]
     public void GeoDistance_LargeRadius_FindsMultipleCities()
     {
@@ -294,12 +283,9 @@ public sealed class GeoQueryTests : IDisposable
         var query = new GeoDistanceQuery("location", 45.0, -30.0, 10_000_000.0);
         var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
 
-        Assert.True(results.TotalHits >= 3, $"Expected ≥3 hits, got {results.TotalHits}");
+        results.AssertDocuments(0, 1, 2);
     }
 
-    /// <summary>
-    /// Verifies the Geo Point Field: Stored Field Round-trip scenario.
-    /// </summary>
     [Fact(DisplayName = "Geo Point Field: Stored Field Round-trip")]
     public void GeoPointField_StoredFieldRoundTrip()
     {
@@ -310,15 +296,13 @@ public sealed class GeoQueryTests : IDisposable
         // Find Tokyo via tight bounding box
         var query = new GeoBoundingBoxQuery("location", 35.0, 36.0, 139.0, 140.0);
         var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-        Assert.Equal(1, results.TotalHits);
+        results.AssertDocuments(3);
 
         var stored = searcher.GetStoredFields(results.ScoreDocs[0].DocId);
-        Assert.True(stored.ContainsKey("location"), "Stored field should contain the geo point");
+        Assert.Equal(["35.6762,139.6503"], stored["location"]);
+        Assert.Equal(["Tokyo"], stored["city"]);
     }
 
-    /// <summary>
-    /// Verifies the Geo Encoding Utils: Haversine Distance Known Pair scenario.
-    /// </summary>
     [Fact(DisplayName = "Geo Encoding Utils: Haversine Distance Known Pair")]
     public void GeoEncodingUtils_HaversineDistance_KnownPair()
     {
@@ -327,9 +311,6 @@ public sealed class GeoQueryTests : IDisposable
         Assert.InRange(dist, 340_000, 350_000);
     }
 
-    /// <summary>
-    /// Verifies the Geo Encoding Utils: Encode Decode Lat Round Trips scenario.
-    /// </summary>
     [Fact(DisplayName = "Geo Encoding Utils: Encode Decode Lat Round Trips")]
     public void GeoEncodingUtils_EncodeDecodeLat_RoundTrips()
     {
@@ -343,9 +324,6 @@ public sealed class GeoQueryTests : IDisposable
         Assert.InRange(decoded, lat - 0.001, lat + 0.001);
     }
 
-    /// <summary>
-    /// Verifies the Geo Encoding Utils: Encode Decode Lon Round Trips scenario.
-    /// </summary>
     [Fact(DisplayName = "Geo Encoding Utils: Encode Decode Lon Round Trips")]
     public void GeoEncodingUtils_EncodeDecodeLon_RoundTrips()
     {

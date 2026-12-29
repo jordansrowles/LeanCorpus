@@ -48,6 +48,8 @@ public sealed class NormsCanonicalFrameTests : IDisposable
         NormsWriter.Write(path, norms, boosts);
         var restored = NormsReader.Read(path);
 
+        Assert.Equal(["title"], restored.Norms.Keys);
+        Assert.Equal(["title"], restored.Boosts.Keys);
         Assert.Equal(new byte[] { 0, 128, 255 }, restored.Norms["title"]);
         Assert.Equal(new float[] { 1f, 2f, 1f }, restored.Boosts["title"]);
     }

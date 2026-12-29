@@ -19,6 +19,10 @@ public sealed class MaterialisationTests
             Assert.True(File.Exists(Path.Combine(directory, "records.ndjson")));
             Assert.Equal(326, new FileInfo(Path.Combine(directory, "records.ndjson")).Length);
             Assert.Equal(result.Manifest.ContentSha256, result.Manifest.ArtefactSha256);
+            Assert.Equal(result.Manifest.ContentSha256, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+                File.ReadAllBytes(Path.Combine(directory, "records.ndjson")))));
+            using var manifest = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "manifest.json")));
+            Assert.Equal(result.Manifest.ContentSha256, manifest.RootElement.GetProperty("contentSha256").GetString());
         }
         finally
         {

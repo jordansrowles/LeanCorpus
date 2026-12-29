@@ -35,6 +35,8 @@ public class SynonymGraphFilterTests
 
         Assert.Equal(["quick", "fast", "rapid", "fox"], tokens.Select(static token => token.Text));
         Assert.Equal([1, 0, 0, 1], tokens.Select(static token => token.PositionIncrement));
+        Assert.Equal([1, 1, 1, 1], tokens.Select(static token => token.PositionLength));
+        Assert.Equal([(0, 5), (0, 5), (0, 5), (6, 9)], tokens.Select(static token => (token.StartOffset, token.EndOffset)));
     }
 
     /// <summary>
@@ -80,7 +82,7 @@ public class SynonymGraphFilterTests
         var tokens = new List<Token>
         {
             new("slow", 0, 4),
-            new("fox", 5, 8)
+            new("fox", 5, 8, "animal", 2)
         };
 
         var matSink = new MaterialisingTokenSink();
@@ -89,9 +91,8 @@ public class SynonymGraphFilterTests
         tokens.Clear();
         tokens.AddRange(matSink.Tokens);
 
-        Assert.Equal(2, tokens.Count);
-        Assert.Equal("slow", tokens[0].Text);
-        Assert.Equal("fox", tokens[1].Text);
+        Assert.Equal([("slow", 0, 4, "term", 1, 1), ("fox", 5, 8, "animal", 2, 1)], tokens.Select(static token =>
+            (token.Text, token.StartOffset, token.EndOffset, token.Type, token.PositionIncrement, token.PositionLength)));
     }
 
     /// <summary>

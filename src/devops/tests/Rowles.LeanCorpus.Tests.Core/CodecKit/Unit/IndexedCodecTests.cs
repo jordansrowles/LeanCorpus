@@ -3,6 +3,7 @@ using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Codecs.CodecKit.Codecs;
 using Rowles.LeanCorpus.Codecs.CodecKit.Combinators;
+using Rowles.LeanCorpus.Codecs.CodecKit.Exceptions;
 using Rowles.LeanCorpus.Store;
 
 namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit.Combinators;
@@ -30,31 +31,28 @@ public sealed class IndexedCodecTests : IDisposable
         return new IndexInput(path);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Constructor
-    // ═══════════════════════════════════════════════════
+    #region Constructor
 
-    [Fact(DisplayName = "IndexedCodec: Constructor sets fields correctly (testable via EncodeHeader/Decode)")]
+    [Fact(DisplayName = "IndexedCodec: Uses the header codec and the cursor factory that it is given")]
     public void Constructor_SetsFields()
     {
         var codec = new IndexedCodec<int, string>(
             Codec.Int32LE,
-            (header, input) => $"header={header},len={input.Length}");
-
-        // EncodeHeader should write the header — this indirectly proves
-        // the header codec was stored.
-        var buffer = new ArrayBufferWriter<byte>();
+            (header, input) => $"header={header},next={input.ReadByte()}");
         var ctx = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
+        var buffer = new ArrayBufferWriter<byte>();
         codec.EncodeHeader(42, buffer, ctx);
+        Assert.Equal([42, 0, 0, 0], buffer.WrittenSpan.ToArray());
 
-        byte[] headerBytes = buffer.WrittenSpan.ToArray();
-        Assert.Equal(4, headerBytes.Length);
-        Assert.Equal(42, BitConverter.ToInt32(headerBytes));
+        string path = Path.Combine(_dir, "fields.bin");
+        File.WriteAllBytes(path, [.. buffer.WrittenSpan, 7]);
+        using var input = new IndexInput(path);
+        Assert.Equal((42, "header=42,next=7"), codec.Decode(input, ctx));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  EncodeHeader
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region EncodeHeader
 
     [Fact(DisplayName = "IndexedCodec: EncodeHeader writes Int32LE header bytes correctly")]
     public void EncodeHeader_WritesCorrectBytes()
@@ -84,29 +82,13 @@ public sealed class IndexedCodecTests : IDisposable
 
         // VarUInt32 encoding of 300 is 2 bytes: 0xAC 0x02
         byte[] encoded = buffer.WrittenSpan.ToArray();
-        Assert.True(encoded.Length is 1 or 2);
+        Assert.Equal([0xAC, 0x02], encoded);
         Assert.Equal(300u, Codec.Decode(Codec.VarUInt32, encoded));
     }
 
-    [Fact(DisplayName = "IndexedCodec: EncodeHeader pushes path segment with label")]
-    public void EncodeHeader_PushesPathSegment()
-    {
-        var codec = new IndexedCodec<int, string>(
-            Codec.Int32LE,
-            (header, _) => header.ToString(),
-            label: "MyHeader");
+    #endregion
 
-        var buffer = new ArrayBufferWriter<byte>();
-        var ctx = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
-        codec.EncodeHeader(1, buffer, ctx);
-
-        // Encode should succeed — path details may vary
-        Assert.True(buffer.WrittenSpan.Length > 0);
-    }
-
-    // ═══════════════════════════════════════════════════
-    //  Decode
-    // ═══════════════════════════════════════════════════
+    #region Decode
 
     [Fact(DisplayName = "IndexedCodec: Decode returns correct header and cursor")]
     public void Decode_ReturnsCorrectHeaderAndCursor()
@@ -186,9 +168,9 @@ public sealed class IndexedCodecTests : IDisposable
         Assert.Equal("cursor:77", cursor);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Round-trip
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Round-trip
 
     [Fact(DisplayName = "IndexedCodec: Encode + Decode round-trip preserves header value")]
     public void EncodeDecode_RoundTripPreservesHeader()
@@ -218,9 +200,9 @@ public sealed class IndexedCodecTests : IDisposable
         Assert.Equal(bodyBytes, body);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Complex header types
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Complex header types
 
     [Fact(DisplayName = "IndexedCodec: Works with float header")]
     public void FloatHeader_Works()
@@ -244,60 +226,28 @@ public sealed class IndexedCodecTests : IDisposable
         Assert.Equal("float:3.14", cursor);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Custom label appears in context path
-    // ═══════════════════════════════════════════════════
-
-    [Fact(DisplayName = "IndexedCodec: Custom label appears in codec context path during encoding")]
-    public void CustomLabel_AppearsInPath_Encode()
+    [Theory(DisplayName = "IndexedCodec: An error in the header names the codec's label")]
+    [InlineData("MyIndex", "<MyIndex>")]
+    [InlineData(null, "<Indexed>")]
+    public void HeaderError_NamesTheLabel(string? label, string expected)
     {
-        var codec = new IndexedCodec<int, string>(
-            Codec.Int32LE,
-            (h, _) => h.ToString(),
-            "MyIndex");
+        var header = Codec.Int32LE.Validate(static value => value > 0, "positive");
+        Func<int, IndexInput, string> cursor = static (value, _) => value.ToString();
+        var codec = label is null ? new IndexedCodec<int, string>(header, cursor) : new IndexedCodec<int, string>(header, cursor, label);
+        var context = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
 
-        var buffer = new ArrayBufferWriter<byte>();
-        var ctx = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
-        codec.EncodeHeader(1, buffer, ctx);
+        var writing = Assert.Throws<CodecValidationException>(() => codec.EncodeHeader(-1, new ArrayBufferWriter<byte>(), context));
+        Assert.StartsWith(expected, writing.Path);
 
-        // Encode should succeed — path content details may vary by implementation
-        Assert.True(buffer.WrittenSpan.Length > 0);
+        using var input = WriteAndOpen("negative.bin", [0xFF, 0xFF, 0xFF, 0xFF]);
+        var reading = Assert.Throws<CodecValidationException>(() => codec.Decode(input, context));
+        Assert.StartsWith(expected, reading.Path);
+        Assert.Equal(string.Empty, context.CurrentPath);
     }
 
-    [Fact(DisplayName = "IndexedCodec: Custom label 'CustomHeader' appears in path")]
-    public void CustomLabel_CustomHeader_AppearsInPath()
-    {
-        var codec = new IndexedCodec<int, string>(
-            Codec.Int32LE,
-            (h, _) => h.ToString(),
-            "CustomHeader");
+    #endregion
 
-        var buffer = new ArrayBufferWriter<byte>();
-        var ctx = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
-        codec.EncodeHeader(42, buffer, ctx);
-
-        // Encode should succeed — path content details may vary by implementation
-        Assert.True(buffer.WrittenSpan.Length == 4);
-    }
-
-    [Fact(DisplayName = "IndexedCodec: Default label is 'Indexed'")]
-    public void DefaultLabel_IsIndexed()
-    {
-        var codec = new IndexedCodec<int, string>(
-            Codec.Int32LE,
-            (h, _) => h.ToString());
-
-        var buffer = new ArrayBufferWriter<byte>();
-        var ctx = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
-        codec.EncodeHeader(1, buffer, ctx);
-
-        // Encode should succeed — path content details may vary by implementation
-        Assert.True(buffer.WrittenSpan.Length > 0);
-    }
-
-    // ═══════════════════════════════════════════════════
-    //  String header
-    // ═══════════════════════════════════════════════════
+    #region String header
 
     [Fact(DisplayName = "IndexedCodec: Works with Utf8String header codec")]
     public void StringHeader_Works()
@@ -317,4 +267,6 @@ public sealed class IndexedCodecTests : IDisposable
         Assert.Equal("hello", header);
         Assert.Equal("cursor_for_hello", cursor);
     }
+
+    #endregion
 }

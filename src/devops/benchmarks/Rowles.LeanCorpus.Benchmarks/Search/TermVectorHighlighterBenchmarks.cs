@@ -97,9 +97,7 @@ public class TermVectorHighlighterBenchmarks
             IODirectory.Delete(_luceneIndexPath, recursive: true);
     }
 
-    // -----------------------------------------------------------------------
-    // Term-vector path (offset-based)
-    // -----------------------------------------------------------------------
+    #region Term-vector path (offset-based)
 
     [Benchmark]
     [BenchmarkCategory("highlighter")]
@@ -130,9 +128,9 @@ public class TermVectorHighlighterBenchmarks
         return total;
     }
 
-    // -----------------------------------------------------------------------
-    // Re-analysis path
-    // -----------------------------------------------------------------------
+    #endregion
+
+    #region Re-analysis path
 
     [Benchmark]
     [BenchmarkCategory("highlighter")]
@@ -165,9 +163,9 @@ public class TermVectorHighlighterBenchmarks
         return total;
     }
 
-    // -----------------------------------------------------------------------
-    // Hybrid fallback path (no offsets — LeanCorpus only)
-    // -----------------------------------------------------------------------
+    #endregion
+
+    #region Hybrid fallback path (no offsets, LeanCorpus only)
 
     [Benchmark]
     [BenchmarkCategory("highlighter")]
@@ -182,9 +180,9 @@ public class TermVectorHighlighterBenchmarks
         return total;
     }
 
-    // -----------------------------------------------------------------------
-    // Index builders
-    // -----------------------------------------------------------------------
+    #endregion
+
+    #region Index builders
 
     private void BuildLeanIndex(string[] documents)
     {
@@ -267,9 +265,9 @@ public class TermVectorHighlighterBenchmarks
         _luceneSearcher = new LuceneIndexSearcher(_luceneReader);
     }
 
-    // -----------------------------------------------------------------------
-    // Sample extraction
-    // -----------------------------------------------------------------------
+    #endregion
+
+    #region Sample extraction
 
     private void ExtractSamples()
     {
@@ -404,4 +402,6 @@ public class TermVectorHighlighterBenchmarks
         BenchmarkFixtureEvidence.RequireWork("tv-highlighter", "Highlighter", BenchmarkFixtureEvidence.LuceneNetEngine, LuceneNet_Highlighter());
         BenchmarkFixtureEvidence.RequireWork("tv-highlighter", "HybridHighlighter", BenchmarkFixtureEvidence.LeanCorpusEngine, LeanCorpus_HybridHighlighter_NoOffsets());
     }
+
+    #endregion
 }

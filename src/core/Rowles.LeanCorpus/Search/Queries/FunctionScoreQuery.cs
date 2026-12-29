@@ -1,6 +1,4 @@
-﻿using Rowles.LeanCorpus.Search.Scoring;
-
-namespace Rowles.LeanCorpus.Search.Queries;
+﻿namespace Rowles.LeanCorpus.Search.Queries;
 
 /// <summary>
 /// Boosts an inner query's relevance score by a numeric field value.

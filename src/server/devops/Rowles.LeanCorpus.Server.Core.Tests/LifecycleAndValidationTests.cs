@@ -18,12 +18,18 @@ public sealed class LifecycleAndValidationTests
         {
             using LocalServerCore server = await LocalServerCore.OpenAsync(new ServerCoreOptions { DataRoot = root });
             Assert.True((await server.CreateAsync(CreateRequest("books"))).IsSuccess);
+            string[] before = Contents();
             Assert.Equal("index_exists", (await server.CreateAsync(CreateRequest("books"))).Failure?.Code);
             Assert.Equal("invalid_index_name", (await server.CreateAsync(CreateRequest("../escape"))).Failure?.Code);
 
             CreateIndexRequest invalid = CreateRequest("invalid") with { Topology = new IndexTopologySettings(2, 0) };
             Assert.Equal("invalid_topology", (await server.CreateAsync(invalid)).Failure?.Code);
             Assert.Single(Directory.EnumerateDirectories(Path.Combine(root, "indices")));
+            Assert.Equal(before, Contents());
+            Assert.Equal("books", Assert.Single((await server.ListAsync()).Value!).IndexName);
+
+            // The registry too, which holds what the server knows after a restart.
+            string[] Contents() => [.. Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal), File.ReadAllText(Path.Combine(root, "registry.json"))];
         }
         finally
         {
@@ -118,6 +124,9 @@ public sealed class LifecycleAndValidationTests
             Assert.True((await server.DeleteAsync(new DeleteIndexRequest("books", ConfirmationTokens.Create("delete-index", "books")))).IsSuccess);
             Assert.False(Directory.Exists(path));
             Assert.Empty((await server.ListAsync()).Value!);
+            server.Dispose();
+            using LocalServerCore restarted = await LocalServerCore.OpenAsync(new ServerCoreOptions { DataRoot = root });
+            Assert.Empty((await restarted.ListAsync()).Value!);
         }
         finally
         {

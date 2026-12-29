@@ -28,15 +28,14 @@ public sealed class LabPlanTests : IDisposable
     [Fact]
     public void ExpandsWholeBlocksAndReplacesNestedParametersWithoutWrites()
     {
-        var files = Directory.GetFiles(root).Order().ToArray();
+        var files = Entries();
         var plan = Resolve();
         Assert.Equal(["A", "B", "B", "A", "A", "B", "B", "A"], plan.Runs.Select(r => r.Profile));
         Assert.Equal(Enumerable.Range(1, 8), plan.Runs.Select(r => r.Ordinal));
         Assert.Equal(16, plan.MaximumChildSeconds);
         Assert.Equal(42, plan.Runs[0].Parameters["seed"].GetInt32());
         Assert.Equal("{\"b\":2}", plan.Runs[0].Parameters["nested"].GetRawText());
-        Assert.Equal(files, Directory.GetFiles(root).Order().ToArray());
-        Assert.False(Directory.Exists(Path.Combine(root, "artifacts")));
+        Assert.Equal(files, Entries());
     }
 
     [Theory]
@@ -71,11 +70,22 @@ public sealed class LabPlanTests : IDisposable
         Assert.Throws<InvalidDataException>(() => Resolve());
     }
 
-    [Fact]
-    public void RejectsDuplicateJsonKeys()
+    [Theory]
+    [InlineData("""{"schemaVersion":1,"schemaVersion":1,"name":"x","labs":[]}""", "schemaVersion")]
+    [InlineData("""{"schemaVersion":1,"name":"test","labs":[{"definition":"test.lab.json","definition":"test.lab.json"}]}""", "definition")]
+    public void RejectsDuplicateJsonKeys(string text, string key)
     {
-        File.WriteAllText(playlist, """{"schemaVersion":1,"schemaVersion":1,"name":"x","labs":[]}""");
-        Assert.Throws<InvalidDataException>(() => Resolve());
+        File.WriteAllText(playlist, text);
+        Assert.Contains("Duplicate JSON property: " + key, Assert.Throws<InvalidDataException>(() => Resolve()).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RejectsDuplicateJsonKeysDeepInADefinition()
+    {
+        string text = File.ReadAllText(definition);
+        Assert.Contains("""{"a":1}""", text, StringComparison.Ordinal);
+        File.WriteAllText(definition, text.Replace("""{"a":1}""", """{"a":1,"a":2}""", StringComparison.Ordinal));
+        Assert.Contains("Duplicate JSON property: a", Assert.Throws<InvalidDataException>(() => Resolve()).Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -99,6 +109,9 @@ public sealed class LabPlanTests : IDisposable
         Assert.False(actual.RootElement.GetProperty("runtimeOptions").GetProperty("configProperties").GetProperty("System.GC.Server").GetBoolean());
         Assert.Equal(original, File.ReadAllText(path));
     }
+
+    private string[] Entries() => Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+        .Select(static path => path + (File.Exists(path) ? File.ReadAllText(path) : "/")).ToArray();
 
     private LabPlan Resolve() => LabPlanner.Resolve(root, playlist, new string('a', 40), false, new string('b', 64));
     public void Dispose() => Directory.Delete(root, true);

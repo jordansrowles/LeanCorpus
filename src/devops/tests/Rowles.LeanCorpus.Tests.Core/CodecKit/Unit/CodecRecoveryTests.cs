@@ -10,9 +10,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit.Recovery;
 [Area(TestArea.CodecKit)]
 public sealed class CodecRecoveryTests
 {
-    // ═══════════════════════════════════════════════════
-    //  ScanForMagic — empty magic bytes
-    // ═══════════════════════════════════════════════════
+    #region ScanForMagic: empty magic bytes
 
     [Fact(DisplayName = "CodecRecovery.ScanForMagic: Empty magic bytes returns empty results")]
     public void ScanForMagic_EmptyMagic_ReturnsEmpty()
@@ -23,9 +21,9 @@ public sealed class CodecRecoveryTests
         Assert.Empty(results);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanForMagic — pattern longer than source
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanForMagic: pattern longer than source
 
     [Fact(DisplayName = "CodecRecovery.ScanForMagic: Pattern longer than source returns empty")]
     public void ScanForMagic_PatternLongerThanSource_ReturnsEmpty()
@@ -38,9 +36,9 @@ public sealed class CodecRecoveryTests
         Assert.Empty(results);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanForMagic — no match
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanForMagic: no match
 
     [Fact(DisplayName = "CodecRecovery.ScanForMagic: No match returns empty")]
     public void ScanForMagic_NoMatch_ReturnsEmpty()
@@ -53,9 +51,9 @@ public sealed class CodecRecoveryTests
         Assert.Empty(results);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanForMagic — single match
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanForMagic: single match
 
     [Fact(DisplayName = "CodecRecovery.ScanForMagic: Single match returns one offset")]
     public void ScanForMagic_SingleMatch_ReturnsOneOffset()
@@ -69,9 +67,9 @@ public sealed class CodecRecoveryTests
         Assert.Equal(1, results[0]);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanForMagic — multiple matches
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanForMagic: multiple matches
 
     [Fact(DisplayName = "CodecRecovery.ScanForMagic: Multiple matches at known positions")]
     public void ScanForMagic_MultipleMatches_ReturnsAllOffsets()
@@ -96,9 +94,9 @@ public sealed class CodecRecoveryTests
         Assert.Equal(10, results[2]);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanForMagic — match at position 0
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanForMagic: match at position 0
 
     [Fact(DisplayName = "CodecRecovery.ScanForMagic: Match at position 0")]
     public void ScanForMagic_MatchAtStart()
@@ -112,9 +110,9 @@ public sealed class CodecRecoveryTests
         Assert.Equal(0, results[0]);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanForMagic — match at end of source
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanForMagic: match at end of source
 
     [Fact(DisplayName = "CodecRecovery.ScanForMagic: Match at end of source")]
     public void ScanForMagic_MatchAtEnd()
@@ -128,9 +126,9 @@ public sealed class CodecRecoveryTests
         Assert.Equal(3, results[0]);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanForMagic — overlapping matches
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanForMagic: overlapping matches
 
     [Fact(DisplayName = "CodecRecovery.ScanForMagic: Overlapping matches are detected")]
     public void ScanForMagic_OverlappingMatches()
@@ -162,9 +160,9 @@ public sealed class CodecRecoveryTests
         Assert.Equal(2, results[2]);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanForMagic — single byte pattern
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanForMagic: single byte pattern
 
     [Fact(DisplayName = "CodecRecovery.ScanForMagic: Single-byte pattern finds all occurrences")]
     public void ScanForMagic_SingleBytePattern()
@@ -180,9 +178,9 @@ public sealed class CodecRecoveryTests
         Assert.Equal(4, results[2]);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanForMagic — exact match to source size
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanForMagic: exact match to source size
 
     [Fact(DisplayName = "CodecRecovery.ScanForMagic: Exact match to source length")]
     public void ScanForMagic_ExactSourceLength()
@@ -196,9 +194,9 @@ public sealed class CodecRecoveryTests
         Assert.Equal(0, results[0]);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanFrames — all frames decode
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanFrames: all frames decode
 
     [Fact(DisplayName = "CodecRecovery.ScanFrames: All frames decode successfully")]
     public void ScanFrames_AllValid_AllSuccess()
@@ -219,9 +217,9 @@ public sealed class CodecRecoveryTests
         Assert.Equal(40, results[3].Value);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanFrames — corrupt byte
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanFrames: corrupt byte
 
     [Fact(DisplayName = "CodecRecovery.ScanFrames: Corrupt byte produces failure, then next offset tried")]
     public void ScanFrames_CorruptByte_ThenNextOffset()
@@ -240,9 +238,9 @@ public sealed class CodecRecoveryTests
         Assert.Equal(2, results[2].Value);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanFrames — empty source
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanFrames: empty source
 
     [Fact(DisplayName = "CodecRecovery.ScanFrames: Empty source returns empty results")]
     public void ScanFrames_EmptySource_ReturnsEmpty()
@@ -253,9 +251,9 @@ public sealed class CodecRecoveryTests
         Assert.Empty(results);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanFrames — single frame
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanFrames: single frame
 
     [Fact(DisplayName = "CodecRecovery.ScanFrames: Single frame source decodes one frame")]
     public void ScanFrames_SingleFrame()
@@ -268,9 +266,9 @@ public sealed class CodecRecoveryTests
         Assert.Equal(1000, results[0].Value);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanFrames — multiple successful frames
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanFrames: multiple successful frames
 
     [Fact(DisplayName = "CodecRecovery.ScanFrames: Multiple successful frames")]
     public void ScanFrames_MultipleSuccess()
@@ -293,9 +291,9 @@ public sealed class CodecRecoveryTests
         Assert.Equal(int.MaxValue, results[2].Value);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanFrames advances past successful frames
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanFrames advances past successful frames
 
     [Fact(DisplayName = "CodecRecovery.ScanFrames: Offsets increase by frame size on success")]
     public void ScanFrames_OffsetsIncreaseByFrameSize()
@@ -315,74 +313,24 @@ public sealed class CodecRecoveryTests
         Assert.Equal(8, results[2].Offset);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanFrames with explicit CodecOptions
-    // ═══════════════════════════════════════════════════
-
-    [Fact(DisplayName = "CodecRecovery.ScanFrames: With explicit CodecOptions")]
-    public void ScanFrames_WithCodecOptions()
+    [Fact(DisplayName = "CodecRecovery.ScanFrames: The given options and registry decide which frames are valid")]
+    public void ScanFrames_UsesItsOptionsAndRegistry()
     {
-        var options = new CodecOptions { RejectNonCanonicalVarInts = true };
-        var source = new ReadOnlySequence<byte>([0x2A, 0x00, 0x00, 0x00]); // Int32LE = 42
-        IReadOnlyList<FrameScanResult<int>> results = CodecRecovery.ScanFrames(source, Codec.Int32LE, options);
+        var text = Codec.LengthPrefixed(Codec.VarUInt32, Codec.Utf8StringRemaining());
+        var invalid = new ReadOnlySequence<byte>([0x01, 0xFF]);
+        var replacing = new CodecOptions { Utf8Validation = Utf8ValidationMode.Replace };
+        Assert.False(CodecRecovery.ScanFrames(invalid, text)[0].Success);
+        Assert.Equal("\uFFFD", Assert.Single(CodecRecovery.ScanFrames(invalid, text, replacing)).Value);
 
-        Assert.Single(results);
-        Assert.True(results[0].Success);
-        Assert.Equal(42, results[0].Value);
+        var summed = Codec.WithChecksum(Codec.Int32LE, ChecksumAlgorithms.Crc32, ChecksumPlacement.Trailer);
+        var frame = new ReadOnlySequence<byte>(Codec.EncodeToArray(summed, 42));
+        Assert.Equal(42, Assert.Single(CodecRecovery.ScanFrames(frame, summed)).Value);
+        Assert.All(CodecRecovery.ScanFrames(frame, summed, registry: CodecRegistry.Empty), static result => Assert.False(result.Success));
     }
 
-    [Fact(DisplayName = "CodecRecovery.ScanFrames: Custom CodecOptions with strict string validation")]
-    public void ScanFrames_WithCustomOptions()
-    {
-        var options = new CodecOptions { Utf8Validation = Utf8ValidationMode.Strict };
-        var source = new ReadOnlySequence<byte>(
-        [
-            0x03, 0x00, 0x00, 0x00, // length prefix for Utf8String(3)
-            0x41, 0x42, 0x43        // "ABC"
-        ]);
-        IReadOnlyList<FrameScanResult<string>> results = CodecRecovery.ScanFrames(
-            source,
-            Codec.LengthPrefixed(Codec.UInt32LE, Codec.Utf8StringRemaining(), TrailingDataPolicy.Allow),
-            options);
+    #endregion
 
-        Assert.Single(results);
-        Assert.True(results[0].Success);
-        Assert.Equal("ABC", results[0].Value);
-    }
-
-    // ═══════════════════════════════════════════════════
-    //  ScanFrames with explicit CodecRegistry
-    // ═══════════════════════════════════════════════════
-
-    [Fact(DisplayName = "CodecRecovery.ScanFrames: With explicit CodecRegistry")]
-    public void ScanFrames_WithCodecRegistry()
-    {
-        var registry = CodecRegistry.Default;
-        var source = new ReadOnlySequence<byte>([0x2A, 0x00, 0x00, 0x00]); // Int32LE = 42
-        IReadOnlyList<FrameScanResult<int>> results = CodecRecovery.ScanFrames(source, Codec.Int32LE, null, registry);
-
-        Assert.Single(results);
-        Assert.True(results[0].Success);
-        Assert.Equal(42, results[0].Value);
-    }
-
-    [Fact(DisplayName = "CodecRecovery.ScanFrames: With both options and registry")]
-    public void ScanFrames_WithOptionsAndRegistry()
-    {
-        var options = new CodecOptions { MaxFrameBytes = 1024 };
-        var registry = CodecRegistry.Default;
-        var source = new ReadOnlySequence<byte>([0x2A, 0x00, 0x00, 0x00]);
-
-        IReadOnlyList<FrameScanResult<int>> results = CodecRecovery.ScanFrames(source, Codec.Int32LE, options, registry);
-
-        Assert.Single(results);
-        Assert.True(results[0].Success);
-        Assert.Equal(42, results[0].Value);
-    }
-
-    // ═══════════════════════════════════════════════════
-    //  ScanFrames — failure advances by one byte
-    // ═══════════════════════════════════════════════════
+    #region ScanFrames: failure advances by one byte
 
     [Fact(DisplayName = "CodecRecovery.ScanFrames: Failure advances position by one byte")]
     public void ScanFrames_FailureAdvancesByOne()
@@ -396,9 +344,9 @@ public sealed class CodecRecoveryTests
         Assert.Equal(42, results[3].Value);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanFrames — large number of frames
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanFrames: large number of frames
 
     [Fact(DisplayName = "CodecRecovery.ScanFrames: Large number of Int32LE frames all decode")]
     public void ScanFrames_LargeBatch()
@@ -420,9 +368,9 @@ public sealed class CodecRecoveryTests
         }
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanForMagic — empty source
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanForMagic: empty source
 
     [Fact(DisplayName = "CodecRecovery.ScanForMagic: Empty source returns empty")]
     public void ScanForMagic_EmptySource_ReturnsEmpty()
@@ -435,9 +383,9 @@ public sealed class CodecRecoveryTests
         Assert.Empty(results);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanForMagic — pattern equals source
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanForMagic: pattern equals source
 
     [Fact(DisplayName = "CodecRecovery.ScanForMagic: Pattern exactly equals source")]
     public void ScanForMagic_PatternEqualsSource()
@@ -451,9 +399,9 @@ public sealed class CodecRecoveryTests
         Assert.Equal(0, results[0]);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanFrames — single byte frames with UInt8
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanFrames: single byte frames with UInt8
 
     [Fact(DisplayName = "CodecRecovery.ScanFrames: Single-byte frames (UInt8) all succeed")]
     public void ScanFrames_UInt8Frames()
@@ -469,9 +417,9 @@ public sealed class CodecRecoveryTests
         Assert.Equal(0x28, results[3].Value);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ScanFrames — VarUInt32 frames
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ScanFrames: VarUInt32 frames
 
     [Fact(DisplayName = "CodecRecovery.ScanFrames: VarUInt32 frames decode correctly")]
     public void ScanFrames_VarUInt32Frames()
@@ -497,4 +445,6 @@ public sealed class CodecRecoveryTests
         Assert.Equal((uint)16383, results[3].Value);
         Assert.All(results, r => Assert.True(r.Success));
     }
+
+    #endregion
 }

@@ -39,6 +39,7 @@ public sealed class DotNetPublishServiceTests
             "-p:PublishSingleFile=true", "-p:PublishAot=false", "-p:PublishTrimmed=false", "--disable-build-servers", "-m:1", "-p:UseSharedCompilation=false", "--tl:off"
         ], process.Request!.Arguments);
         Assert.Equal("false", result.Manifest!.Inputs["publish-aot"]);
+        Assert.Equal(output, result.Manifest.Inputs["output"]);
         Assert.Equal(RunState.Succeeded, result.Manifest.State);
     }
 
@@ -59,6 +60,7 @@ public sealed class DotNetPublishServiceTests
 
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
         Assert.Contains("-p:RestoreLockedMode=true", process.Request!.Arguments);
+        Assert.DoesNotContain("--no-restore", process.Request.Arguments);
         Assert.Contains("-p:IncludeNativeLibrariesForSelfExtract=true", process.Request.Arguments);
         Assert.Contains("-p:DevOpsDistributionProfile=ReleaseArchive", process.Request.Arguments);
         Assert.Contains("-p:DebugType=None", process.Request.Arguments);
@@ -71,7 +73,7 @@ public sealed class DotNetPublishServiceTests
     }
 
     [Fact]
-    public async Task RejectsProjectOrOutputEscapeBeforeCreatingRun()
+    public async Task RejectsAProjectOrOutputPathOutsideTheCheckoutBeforeCreatingRun()
     {
         using var checkout = TemporaryCheckout.Create();
         var process = new RecordingProcessRunner();

@@ -104,6 +104,7 @@ public sealed class HeaderFuzzTests : IClassFixture<ChaosDirectoryFixture>
         for (long i = 0; i < remaining; i++)
             remainingBytes[i] = input.ReadByte();
 
+        Assert.Equal(File.ReadAllBytes(path)[0], version);
         Assert.Equal(body, remainingBytes);
     }
 }

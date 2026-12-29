@@ -641,7 +641,7 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
             case long value64 when value64 is >= int.MinValue and <= int.MaxValue:
                 result = (int)value64;
                 return true;
-            case System.Text.Json.JsonElement json when json.TryGetInt32(out result):
+            case System.Text.Json.JsonElement json when json.ValueKind == System.Text.Json.JsonValueKind.Number && json.TryGetInt32(out result):
                 return true;
             default:
                 result = 0;
@@ -659,7 +659,7 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
             case int value32:
                 result = value32;
                 return true;
-            case System.Text.Json.JsonElement json when json.TryGetInt64(out result):
+            case System.Text.Json.JsonElement json when json.ValueKind == System.Text.Json.JsonValueKind.Number && json.TryGetInt64(out result):
                 return true;
             default:
                 result = 0;
@@ -680,7 +680,7 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
             case decimal decimalValue:
                 result = (double)decimalValue;
                 return double.IsFinite(result);
-            case System.Text.Json.JsonElement json when json.TryGetDouble(out result):
+            case System.Text.Json.JsonElement json when json.ValueKind == System.Text.Json.JsonValueKind.Number && json.TryGetDouble(out result):
                 return double.IsFinite(result);
             default:
                 result = 0;

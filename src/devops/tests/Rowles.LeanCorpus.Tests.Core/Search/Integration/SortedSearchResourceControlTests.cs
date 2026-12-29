@@ -1,5 +1,5 @@
 using Rowles.LeanCorpus.Tests.Shared.Concurrency;
-﻿using Rowles.LeanCorpus.Document;
+using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index;
 using Rowles.LeanCorpus.Index.Indexer;
@@ -266,6 +266,12 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
         }
 
         using var searcher = new IndexSearcher(directory);
+        Assert.Equal(["geo", "xy"], GetIds(searcher, searcher.Search(new TermQuery("body", "match"), 2, SortField.GeoDistance("location", new GeoPoint(0, 0)), SearchOptions.Default)));
+        Assert.Equal(["xy", "geo"], GetIds(searcher, searcher.Search(new TermQuery("body", "match"), 2, SortField.XYDistance("location", new XYPoint(0, 0)), SearchOptions.Default)));
+
+        // Nothing starts: the first look at the limit is already the last.
+        var checkpoints = new List<IndexSearcher.SearchExecutionCheckpoint>();
+        searcher.SearchExecutionCheckpointForTesting = checkpoints.Add;
         SearchOptions options;
         if (useZeroTimeout)
         {
@@ -288,6 +294,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
             1,
             SortField.XYDistance("location", new XYPoint(0, 0)),
             options));
+        Assert.Equal([IndexSearcher.SearchExecutionCheckpoint.BeforeQueryRewrite, IndexSearcher.SearchExecutionCheckpoint.BeforeQueryRewrite], checkpoints);
     }
 
     [Fact]
@@ -430,8 +437,9 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
         });
         searcher.EnableSortedSearchDiagnosticsForTesting = true;
 
+        var query = new MeetingQuery(3);
         TopDocs result = searcher.Search(
-            new TermQuery("body", "match"),
+            query,
             2,
             [SortField.Numeric("rank"), SortField.String("tag")],
             SearchOptions.Default);
@@ -441,6 +449,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
         Assert.Equal(2, result.ScoreDocs.Length);
         Assert.Equal(["doc-0", "doc-1"], GetIds(searcher, result));
         Assert.Equal(2, searcher.LastSortedSearchPeakCandidateCountForTesting);
+        Assert.Equal(3, query.Together);
     }
 
     [Fact]
@@ -564,10 +573,13 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
         searcher.EnableSortedSearchDiagnosticsForTesting = true;
         var options = SearchOptions.WithBudget(topN * ScoreDoc.EstimatedBytes);
         var termQuery = new TermQuery("body", "match");
+        // The rank falls and the distance grows with the document number.
+        int[] first = [.. Enumerable.Range(0, topN)];
+        int[] last = [.. Enumerable.Range(1, topN).Select(static place => documentCount - place)];
 
         TopDocs numeric = searcher.Search(termQuery, topN, SortField.Numeric("rank"), options);
         Assert.Equal(documentCount, numeric.TotalHits);
-        Assert.Equal(topN, numeric.ScoreDocs.Length);
+        Assert.Equal(last, numeric.ScoreDocs.Select(static hit => hit.DocId));
         Assert.InRange(searcher.LastSortedSearchPeakCandidateCountForTesting, 1, topN);
 
         TopDocs geoFallback = searcher.Search(
@@ -576,7 +588,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
             SortField.GeoDistance("location", new GeoPoint(0, 0)),
             options);
         Assert.Equal(documentCount, geoFallback.TotalHits);
-        Assert.Equal(topN, geoFallback.ScoreDocs.Length);
+        Assert.Equal(first, geoFallback.ScoreDocs.Select(static hit => hit.DocId));
         Assert.InRange(searcher.LastSortedSearchPeakCandidateCountForTesting, 1, topN);
 
         TopDocs multi = searcher.Search(
@@ -585,7 +597,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
             [SortField.Numeric("rank"), SortField.String("tag")],
             options);
         Assert.Equal(documentCount, multi.TotalHits);
-        Assert.Equal(topN, multi.ScoreDocs.Length);
+        Assert.Equal(last, multi.ScoreDocs.Select(static hit => hit.DocId));
         Assert.InRange(searcher.LastSortedSearchPeakCandidateCountForTesting, 1, topN);
 
         TopDocs bestFirst = searcher.Search(
@@ -594,8 +606,51 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
             SortField.GeoDistance("location", new GeoPoint(0, 0)),
             options);
         Assert.Equal(documentCount, bestFirst.TotalHits);
-        Assert.Equal(topN, bestFirst.ScoreDocs.Length);
+        Assert.Equal(first, bestFirst.ScoreDocs.Select(static hit => hit.DocId));
         Assert.InRange(searcher.LastSortedSearchPeakCandidateCountForTesting, 1, topN);
+
+        // Nothing is made for each match: one byte for each would be more than this.
+        AssertAllocatesLittle(() => searcher.Search(termQuery, topN, SortField.Numeric("rank"), options));
+        AssertAllocatesLittle(() => searcher.Search(termQuery, topN, SortField.GeoDistance("location", new GeoPoint(0, 0)), options));
+        AssertAllocatesLittle(() => searcher.Search(termQuery, topN, [SortField.Numeric("rank"), SortField.String("tag")], options));
+        AssertAllocatesLittle(() => searcher.Search(new MatchAllDocsQuery(), topN, SortField.GeoDistance("location", new GeoPoint(0, 0)), options));
+
+        static void AssertAllocatesLittle(Action search)
+        {
+            search();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            search();
+            Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, documentCount);
+        }
+    }
+
+    /// <summary>Finds "match", and scores no document before one in every segment is being scored.</summary>
+    private sealed class MeetingQuery(int segments) : Query
+    {
+        private readonly CountdownEvent _started = new(segments);
+        private int _together;
+
+        public int Together => _together;
+        public override string Field => "body";
+        public override Weight CreateWeight(IndexSearcher searcher) => new MeetingWeight(this);
+        public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+        public override int GetHashCode() => typeof(MeetingQuery).GetHashCode();
+
+        private sealed class MeetingWeight(MeetingQuery query) : Weight(new TermQuery("body", "match"))
+        {
+            public override Scorer CreateScorer(IndexSearcher searcher) => new MeetingScorer(query);
+        }
+
+        private sealed class MeetingScorer(MeetingQuery query) : Scorer
+        {
+            public override float Score(int docId, float approximationScore)
+            {
+                query._started.Signal();
+                if (query._started.Wait(TimeSpan.FromSeconds(30)))
+                    Interlocked.Increment(ref query._together);
+                return approximationScore;
+            }
+        }
     }
 
     private static void AssertEmptyPartial(TopDocs result)

@@ -44,8 +44,8 @@ public class AccentFoldingFilterTests
     /// Tests that tokens already containing only ASCII characters are left unchanged,
     /// and the original string reference is preserved (no unnecessary new allocations).
     /// </summary>
-    [Fact(DisplayName = "Apply: ASCII-only tokens remain unchanged and keep original reference")]
-    public void Apply_AsciiTokens_UnchangedReferences()
+    [Fact(DisplayName = "Apply: ASCII-only tokens remain unchanged")]
+    public void Apply_AsciiTokens_AreUnchanged()
     {
         // Arrange
         var original = "hello";
@@ -57,24 +57,13 @@ public class AccentFoldingFilterTests
         tokens.Clear();
         tokens.AddRange(matSink.Tokens);
 
-        // Assert — original reference returned when no change needed
+        // Assert
         Assert.Equal(original, tokens[0].Text);
     }
 
     /// <summary>
     /// Tests that passing an empty token list does not cause any errors or modifications.
     /// </summary>
-    [Fact(DisplayName = "Apply: Empty token list causes no error and stays empty")]
-    public void Apply_EmptyList_NoError()
-    {
-        var tokens = new List<Token>();
-        var matSink = new MaterialisingTokenSink();
-        foreach (var t in tokens) _filter.Apply(t.Text.AsSpan(), t.StartOffset, t.EndOffset, t.Type, t.PositionIncrement, t.Payload, matSink);
-        tokens.Clear();
-        tokens.AddRange(matSink.Tokens);
-        Assert.Empty(tokens);
-    }
-
     /// <summary>
     /// Verifies the static <see cref="AccentFoldingFilter.Fold"/> method
     /// correctly transforms various diacritic‑heavy strings into their plain ASCII forms.

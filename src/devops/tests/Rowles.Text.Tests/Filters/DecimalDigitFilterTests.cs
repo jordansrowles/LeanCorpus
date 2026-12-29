@@ -90,6 +90,7 @@ public class DecimalDigitFilterTests
 
         Assert.Single(sink.Tokens);
         Assert.Equal(string.Empty, sink.Tokens[0].Text);
+        Assert.Equal((0, 0, Token.DefaultType, 1), (sink.Tokens[0].StartOffset, sink.Tokens[0].EndOffset, sink.Tokens[0].Type, sink.Tokens[0].PositionIncrement));
     }
 
     /// <summary>

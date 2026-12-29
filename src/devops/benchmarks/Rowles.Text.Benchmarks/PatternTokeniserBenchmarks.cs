@@ -91,7 +91,7 @@ public class PatternTokeniserBenchmarks
         return LuceneTermReader.ReadAll(tokeniser);
     }
 
-    // --- LeanCorpus benchmark ---
+    #region LeanCorpus benchmark
 
     [Benchmark(Baseline = true)]
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -102,7 +102,9 @@ public class PatternTokeniserBenchmarks
         return _sink.Count;
     }
 
-    // --- Lucene.NET benchmark ---
+    #endregion
+
+    #region Lucene.NET benchmark
 
     [Benchmark]
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -147,4 +149,6 @@ public class PatternTokeniserBenchmarks
 
         return result.ToString();
     }
+
+    #endregion
 }

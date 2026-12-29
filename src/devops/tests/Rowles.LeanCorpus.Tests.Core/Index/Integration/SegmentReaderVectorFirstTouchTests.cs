@@ -20,56 +20,45 @@ public sealed class SegmentReaderVectorFirstTouchTests : IDisposable
     private readonly string _path = RepositoryTemporaryStorage.NewPath("tests", "ll-vector-first-touch-");
 
     [Fact]
-    public async Task FirstTouchForOneField_DoesNotWaitForAnotherFieldInitialisation()
+    public void FirstTouchForOneField_DoesNotWaitForAnotherFieldInitialisation()
     {
-        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         SegmentInfo info = BuildIndex();
         using var directory = new MMapDirectory(_path);
         using var reader = new SegmentReader(directory, info);
         using var lease = reader.AcquireReadLease();
         SegmentReaderState state = lease.State;
 
-        FieldInfo? coarseLockField = typeof(SegmentReaderState).GetField(
-            "_hnswLoadLock", BindingFlags.Instance | BindingFlags.NonPublic);
-        object? coarseLoadLock = coarseLockField?.GetValue(state);
-        if (coarseLoadLock is not null)
-            Monitor.Enter(coarseLoadLock);
-
-        using var started = new ManualResetEventSlim();
-        Task<HnswGraph?>? loadTask = null;
-        bool startedInTime = false;
-        bool completedWhileOtherFieldWasInitialising = false;
+        using var otherStarted = new ManualResetEventSlim();
+        Task<HnswGraph?> other;
+        Task<HnswGraph?> load;
+        bool loaded;
+        bool otherWaited;
+        object otherLock = VectorFieldInternals.LoadLock(state, FieldName(0));
+        Monitor.Enter(otherLock);
         try
         {
-            loadTask = Task.Factory.StartNew(
-                () =>
-                {
-                    started.Set();
-                    return state.GetHnswGraph(FieldName(1));
-                },
-                CancellationToken.None,
-                TaskCreationOptions.LongRunning,
-                TaskScheduler.Default);
-            startedInTime = started.Wait(TimeSpan.FromSeconds(5));
-            if (startedInTime)
-            {
-                completedWhileOtherFieldWasInitialising = WaitForCompletion(loadTask, TimeSpan.FromSeconds(1));
-            }
+            // The first field stays in the middle of its first use, with every lock it takes before its own.
+            other = Start(0, otherStarted);
+            otherWaited = otherStarted.Wait(TimeSpan.FromSeconds(5)) && !WaitForCompletion(other, TimeSpan.FromMilliseconds(200));
+            load = Start(1, null);
+            loaded = WaitForCompletion(load, TimeSpan.FromSeconds(5));
         }
         finally
         {
-            if (coarseLoadLock is not null)
-                Monitor.Exit(coarseLoadLock);
+            Monitor.Exit(otherLock);
         }
 
-        HnswGraph? graph = loadTask is null
-            ? null
-            : await loadTask.WaitAsync(TimeSpan.FromSeconds(5));
-        cancellationToken.ThrowIfCancellationRequested();
-        Assert.True(startedInTime, "The independent field load did not start.");
-        Assert.True(completedWhileOtherFieldWasInitialising,
-            "First-touch for one vector field waited on the segment-wide lock used by other fields.");
-        Assert.Equal(DocumentCount, graph!.NodeCount);
+        Assert.True(WaitForCompletion(other, TimeSpan.FromSeconds(5)));
+        Assert.True(WaitForCompletion(load, TimeSpan.FromSeconds(5)));
+        Assert.True(otherWaited, "The first field did not wait for its own lock.");
+        Assert.True(loaded, "The first use of one vector field waited for another field.");
+        Assert.Equal(OpenAlone(info, 1), Describe(load.GetAwaiter().GetResult()));
+
+        Task<HnswGraph?> Start(int field, ManualResetEventSlim? started) => Task.Factory.StartNew(() =>
+        {
+            started?.Set();
+            return state.GetHnswGraph(FieldName(field));
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     [Fact]
@@ -80,6 +69,9 @@ public sealed class SegmentReaderVectorFirstTouchTests : IDisposable
         const int rounds = 8;
         const int documentId = 5;
 
+        string[] expected = [.. Enumerable.Range(0, VectorFieldCount).Select(field => OpenAlone(info, field))];
+        Assert.Equal(VectorFieldCount, expected.Distinct().Count());
+
         for (int round = 0; round < rounds; round++)
         {
             using var directory = new MMapDirectory(_path);
@@ -89,14 +81,14 @@ public sealed class SegmentReaderVectorFirstTouchTests : IDisposable
                 {
                     HnswGraph? graph = reader.GetHnswGraph(FieldName(field));
                     float[]? vector = reader.GetVector(FieldName(field), documentId);
-                    return (Graph: graph, Vector: vector);
+                    return (Graph: Describe(graph), Vector: vector);
                 }, cancellationToken))
                 .ToArray();
 
             var results = await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
             for (int field = 0; field < VectorFieldCount; field++)
             {
-                Assert.Equal(DocumentCount, results[field].Graph!.NodeCount);
+                Assert.Equal(expected[field], results[field].Graph);
                 Assert.Equal(ExpectedVector(field, documentId), results[field].Vector);
             }
         }
@@ -131,8 +123,23 @@ public sealed class SegmentReaderVectorFirstTouchTests : IDisposable
             _path, new HnswBuildConfig { M = 4, M0 = 8, EfConstruction = 16 }, seed: 1L));
     }
 
+    private string OpenAlone(SegmentInfo info, int field)
+    {
+        using var directory = new MMapDirectory(_path);
+        using var reader = new SegmentReader(directory, info);
+        return Describe(reader.GetHnswGraph(FieldName(field)));
+    }
+
+    /// <summary>Every node of a graph with its neighbours on each level.</summary>
+    private static string Describe(HnswGraph? graph)
+    {
+        Assert.NotNull(graph);
+        return string.Join('\n', Enumerable.Range(0, graph.LevelCount).SelectMany(level => graph.GetNodesAtLevel(level).Order()
+            .Select(node => $"{level} {node}: {string.Join(' ', graph.GetNeighbours(node, level).ToArray())}")));
+    }
+
     private static float[] ExpectedVector(int field, int docId)
-        => [field + 1f, docId + 1f, (field + 1f) * (docId + 1f), field + docId + 2f];
+        => [field + 1f, 1f, MathF.Sin((field + 1f) * docId), MathF.Cos((field + 2f) * docId)];
 
     private static string FieldName(int field) => $"embedding-{field}";
 

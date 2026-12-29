@@ -74,6 +74,9 @@ public sealed class BenchmarkRunReportIdentityTests
             .OrderBy(static mean => mean));
         Assert.Single(preserved, static report => report.ResultState == "Intermediate");
         Assert.Single(preserved, static report => report.ResultState == "Intermediate" && report.Statistics is null);
+        Assert.Equal(
+            input.GetProperty("records").EnumerateArray().Select(record => BuildIdentity(input, record).IdentitySha256).Order(StringComparer.Ordinal),
+            preserved.Select(static report => report.CaseIdentitySha256).Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -112,6 +115,22 @@ public sealed class BenchmarkRunReportIdentityTests
         Assert.Equal("true", shortRun.Settings["gc.server"]);
         Assert.Equal(".NET", shortRun.RuntimeName);
         Assert.Equal("11.0.0", shortRun.RuntimeVersion);
+        // Every part of the source belongs to the identity: each one changed on its own gives another hash.
+        var variants = new List<BenchmarkCaseIdentitySource>
+        {
+            source with { TypeName = "Other" }, source with { MethodName = "Other" }, source with { JobId = "Other" },
+            source with { RuntimeName = "Other" }, source with { RuntimeVersion = "Other" }, source with { ToolchainType = "Other" },
+            source with { ToolchainRuntimeVersion = "Other" }, source with { ToolchainIsInProcess = !source.ToolchainIsInProcess },
+        };
+        variants.AddRange(source.Parameters.Keys.Select(key => source with { Parameters = Changed(source.Parameters, key) }));
+        variants.AddRange(source.Settings.Keys.Select(key => source with { Settings = Changed(source.Settings, key) }));
+        variants.AddRange(source.EnvironmentVariables.Keys.Select(key => source with { EnvironmentVariables = Changed(source.EnvironmentVariables, key) }));
+        Assert.True(variants.Count >= 8 + 10 + 1, $"Only {variants.Count} variants.");
+        Assert.Equal(variants.Count + 1, variants.Append(source)
+            .Select(static variant => BenchmarkRunReportBuilder.CreateCaseIdentity(variant).IdentitySha256).Distinct(StringComparer.Ordinal).Count());
+
+        static Dictionary<string, string> Changed(IReadOnlyDictionary<string, string> values, string key)
+            => new(values, StringComparer.Ordinal) { [key] = values[key] + "-changed" };
     }
 
     [Fact]
@@ -166,6 +185,27 @@ public sealed class BenchmarkRunReportIdentityTests
         Assert.Equal("InvalidStatistics", BenchmarkRunReportBuilder.ClassifyResultState(true, null, [actual]));
         Assert.Equal("Failed", BenchmarkRunReportBuilder.ClassifyResultState(false, validStatistics, [actual]));
         Assert.False(BenchmarkRunReportBuilder.HasValidStatistics(invalidStatistics));
+        Assert.True(BenchmarkRunReportBuilder.HasValidStatistics(Statistics()));
+        Assert.False(BenchmarkRunReportBuilder.HasValidStatistics(null));
+        Assert.All(new[]
+        {
+            Statistics(samples: 0), Statistics(mean: 0), Statistics(mean: 13), Statistics(median: double.NaN), Statistics(median: 7),
+            Statistics(min: double.NegativeInfinity), Statistics(min: 10.5), Statistics(max: double.PositiveInfinity), Statistics(max: 9.5),
+            Statistics(deviation: -1), Statistics(deviation: double.NaN), Statistics(variation: -1), Statistics(operations: 0),
+        }, static statistics => Assert.False(BenchmarkRunReportBuilder.HasValidStatistics(statistics)));
+
+        static BenchmarkStatisticsReport Statistics(int samples = 3, double mean = 10, double median = 10, double min = 8, double max = 12,
+            double deviation = 1, double variation = 10, double operations = 100_000_000) => new()
+        {
+            SampleCount = samples,
+            MeanNanoseconds = mean,
+            MedianNanoseconds = median,
+            MinNanoseconds = min,
+            MaxNanoseconds = max,
+            StandardDeviationNanoseconds = deviation,
+            CoefficientOfVariationPercent = variation,
+            OperationsPerSecond = operations
+        };
     }
 
     [Fact]

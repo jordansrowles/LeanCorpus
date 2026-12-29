@@ -9,7 +9,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Search;
 [Area(TestArea.Search)]
 public sealed class LevenshteinBoundedTests
 {
-    // ── ComputeBounded ───────────────────────────────────────────────────────
+    #region ComputeBounded
 
     /// <summary>
     /// Verifies the Compute Bounded: Returns Distance When Within Max Edits scenario.
@@ -24,11 +24,16 @@ public sealed class LevenshteinBoundedTests
     /// <summary>
     /// Verifies the Compute Bounded: Returns Max Edits Plus One When Exceeds Threshold scenario.
     /// </summary>
-    [Fact(DisplayName = "ComputeBounded: Returns MaxEdits Plus One When Exceeds Threshold")]
-    public void ComputeBounded_ReturnsMaxEditsPlusOne_WhenExceedsThreshold()
+    [Theory(DisplayName = "ComputeBounded: Returns MaxEdits Plus One When Exceeds Threshold")]
+    [InlineData("kitten", "sitting", 2)]
+    [InlineData("kitten", "sitting", 1)]
+    [InlineData("kitten", "sitting", 0)]
+    [InlineData("harbour", "timezone", 3)]
+    [InlineData("moor", "a much longer text", 2)]
+    public void ComputeBounded_ReturnsMaxEditsPlusOne_WhenExceedsThreshold(string a, string b, int maxEdits)
     {
-        int dist = LevenshteinDistance.ComputeBounded("kitten", "sitting", 2);
-        Assert.Equal(3, dist); // capped at maxEdits + 1 = 3
+        Assert.True(LevenshteinDistance.Compute(a, b) > maxEdits);
+        Assert.Equal(maxEdits + 1, LevenshteinDistance.ComputeBounded(a, b, maxEdits));
     }
 
     /// <summary>
@@ -88,13 +93,17 @@ public sealed class LevenshteinBoundedTests
     public void ComputeBounded_EarlyTermination_OnRowMin()
     {
         // Strings completely different and long -- exercises early termination path
-        var a = new string('x', 50);
-        var b = new string('y', 50);
-        int dist = LevenshteinDistance.ComputeBounded(a, b, 5);
-        Assert.Equal(6, dist); // all chars different, capped at 6
+        // The whole table has ten thousand million cells, the rows until the answer is known half a million.
+        var a = new string('x', 100_000);
+        var b = new string('y', 100_000);
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(6, LevenshteinDistance.ComputeBounded(a, b, 5));
+        Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(3), $"It took {elapsed.Elapsed}.");
     }
 
-    // ── ComputeAscii ─────────────────────────────────────────────────────────
+    #endregion
+
+    #region ComputeAscii
 
     /// <summary>
     /// Verifies the Compute Ascii: Returns Correct Distance For Ascii scenario.
@@ -161,10 +170,12 @@ public sealed class LevenshteinBoundedTests
     public void ComputeAscii_IdenticalBytes_ReturnsZero()
     {
         var bytes = System.Text.Encoding.ASCII.GetBytes("hello");
-        Assert.Equal(0, LevenshteinDistance.ComputeAscii(bytes, bytes));
+        Assert.Equal(0, LevenshteinDistance.ComputeAscii(bytes, bytes.ToArray()));
     }
 
-    // ── ComputeAsciiBounded ──────────────────────────────────────────────────
+    #endregion
+
+    #region ComputeAsciiBounded
 
     /// <summary>
     /// Verifies the Compute Ascii Bounded: Returns Distance When Within Max scenario.
@@ -181,14 +192,14 @@ public sealed class LevenshteinBoundedTests
     /// <summary>
     /// Verifies the Compute Ascii Bounded: Returns Max Plus One When Exceeds Threshold scenario.
     /// </summary>
-    [Fact(DisplayName = "ComputeAsciiBounded: Returns MaxPlusOne When Exceeds Threshold")]
-    public void ComputeAsciiBounded_ReturnsMaxPlusOne_WhenExceedsThreshold()
-    {
-        var a = System.Text.Encoding.ASCII.GetBytes("kitten");
-        var b = System.Text.Encoding.ASCII.GetBytes("sitting");
-        int dist = LevenshteinDistance.ComputeAsciiBounded(a, b, 2);
-        Assert.Equal(3, dist);
-    }
+    [Theory(DisplayName = "ComputeAsciiBounded: Returns MaxPlusOne When Exceeds Threshold")]
+    [InlineData("kitten", "sitting", 2)]
+    [InlineData("kitten", "sitting", 1)]
+    [InlineData("kitten", "sitting", 0)]
+    [InlineData("harbour", "timezone", 3)]
+    [InlineData("moor", "a much longer text", 2)]
+    public void ComputeAsciiBounded_ReturnsMaxPlusOne_WhenExceedsThreshold(string a, string b, int maxEdits)
+        => Assert.Equal(maxEdits + 1, LevenshteinDistance.ComputeAsciiBounded(System.Text.Encoding.ASCII.GetBytes(a), System.Text.Encoding.ASCII.GetBytes(b), maxEdits));
 
     /// <summary>
     /// Verifies the Compute Ascii Bounded: Empty A Returns B Length Within Max scenario.
@@ -245,6 +256,7 @@ public sealed class LevenshteinBoundedTests
         ReadOnlySpan<byte> b = [0x68, 0x65, 0x6C];
         int dist = LevenshteinDistance.ComputeAsciiBounded(a, b, 5);
         Assert.Equal(-1, dist);
+        Assert.Equal(-1, LevenshteinDistance.ComputeAsciiBounded(b, a, 5));
     }
 
     /// <summary>
@@ -269,5 +281,12 @@ public sealed class LevenshteinBoundedTests
         var b = System.Text.Encoding.ASCII.GetBytes("bbbbbbbbbb");
         int dist = LevenshteinDistance.ComputeAsciiBounded(a, b, 3);
         Assert.Equal(4, dist);
+
+        // It stops before it reaches the last byte, which would make the answer -1.
+        b[^1] = 0xC3;
+        Assert.Equal(4, LevenshteinDistance.ComputeAsciiBounded(a, b, 3));
+        Assert.Equal(-1, LevenshteinDistance.ComputeAsciiBounded(a, b, 10));
     }
+
+    #endregion
 }

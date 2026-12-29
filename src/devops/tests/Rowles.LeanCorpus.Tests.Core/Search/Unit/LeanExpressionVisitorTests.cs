@@ -52,7 +52,7 @@ public sealed class LeanExpressionVisitorTests
         return Visitor.Translate(predicate);
     }
 
-    // === Equality ===
+    #region Equality
 
     [Fact(DisplayName = "Equal: text field maps to TermQuery")]
     public void Equal_TextMapsToTermQuery()
@@ -94,6 +94,7 @@ public sealed class LeanExpressionVisitorTests
         var rq = Assert.IsType<RangeQuery>(query);
         Assert.Equal("year", rq.Field);
         Assert.Equal(2024.0, rq.Min);
+        Assert.Equal(Translate(d => d.Year == 2024), query);
     }
 
     [Fact(DisplayName = "Equal: captured local variable is supported")]
@@ -106,108 +107,131 @@ public sealed class LeanExpressionVisitorTests
         Assert.Equal("corpus", tq.Term);
     }
 
-    // === NotEqual ===
+    #endregion
 
-    [Fact(DisplayName = "NotEqual: text field wraps TermQuery in MustNot")]
-    public void NotEqual_TextWrapsInMustNot()
+    #region NotEqual
+
+    [Fact(DisplayName = "NotEqual: excludes the term from every document")]
+    public void NotEqual_Text_ExcludesFromEveryDocument()
     {
         var query = Translate(d => d.Title != "corpus");
 
         var bq = Assert.IsType<BooleanQuery>(query);
-        Assert.Single(bq.Clauses);
-        Assert.Equal(Occur.MustNot, bq.Clauses[0].Occur);
-        var inner = Assert.IsType<TermQuery>(bq.Clauses[0].Query);
-        Assert.Equal("corpus", inner.Term);
+        Assert.Equal(2, bq.Clauses.Count);
+        Assert.Equal(Occur.Must, bq.Clauses[0].Occur);
+        Assert.IsType<MatchAllDocsQuery>(bq.Clauses[0].Query);
+        Assert.Equal(Occur.MustNot, bq.Clauses[1].Occur);
+        Assert.Equal("corpus", Assert.IsType<TermQuery>(bq.Clauses[1].Query).Term);
     }
 
-    [Fact(DisplayName = "NotEqual: numeric field wraps RangeQuery in MustNot")]
-    public void NotEqual_NumericWrapsInMustNot()
+    [Fact(DisplayName = "NotEqual: excludes the number from every document")]
+    public void NotEqual_Number_ExcludesFromEveryDocument()
     {
         var query = Translate(d => d.Year != 2024);
 
         var bq = Assert.IsType<BooleanQuery>(query);
-        Assert.Single(bq.Clauses);
-        Assert.Equal(Occur.MustNot, bq.Clauses[0].Occur);
-        var inner = Assert.IsType<RangeQuery>(bq.Clauses[0].Query);
+        Assert.Equal(2, bq.Clauses.Count);
+        Assert.Equal(Occur.Must, bq.Clauses[0].Occur);
+        Assert.IsType<MatchAllDocsQuery>(bq.Clauses[0].Query);
+        Assert.Equal(Occur.MustNot, bq.Clauses[1].Occur);
+        var inner = Assert.IsType<RangeQuery>(bq.Clauses[1].Query);
         Assert.Equal(2024.0, inner.Min);
         Assert.Equal(2024.0, inner.Max);
     }
 
-    // === GreaterThan / GreaterThanOrEqual ===
+    [Fact(DisplayName = "NotEqual: beside another condition needs no match-all")]
+    public void NotEqual_BesideAnotherCondition_IsAFlatExclusion()
+    {
+        var query = Translate(d => d.Status == "active" && d.Year != 2024);
 
-    [Fact(DisplayName = "GreaterThan: integral numeric uses +1 for exclusive lower bound")]
-    public void GreaterThan_Integral_AdjustsLowerBound()
+        var bq = Assert.IsType<BooleanQuery>(query);
+        Assert.Equal([Occur.Must, Occur.MustNot], bq.Clauses.Select(c => c.Occur));
+        Assert.IsType<TermQuery>(bq.Clauses[0].Query);
+    }
+
+    #endregion
+
+    #region GreaterThan / GreaterThanOrEqual
+
+    [Fact(DisplayName = "GreaterThan: excludes a whole number")]
+    public void GreaterThan_WholeNumber_IsExclusive()
     {
         var query = Translate(d => d.Year > 2020);
 
         var rq = Assert.IsType<RangeQuery>(query);
         Assert.Equal("year", rq.Field);
-        Assert.Equal(2021.0, rq.Min);
-        Assert.Equal(double.MaxValue, rq.Max);
+        Assert.Equal(2020.0, rq.Min);
+        Assert.Equal(double.PositiveInfinity, rq.Max);
+        Assert.Equal((false, true), (rq.IncludeMin, rq.IncludeMax));
     }
 
-    [Fact(DisplayName = "GreaterThanOrEqual: uses value as inclusive lower bound")]
-    public void GreaterThanOrEqual_UsesValueAsLowerBound()
+    [Fact(DisplayName = "GreaterThanOrEqual: includes the value")]
+    public void GreaterThanOrEqual_IsInclusive()
     {
         var query = Translate(d => d.Year >= 2020);
 
         var rq = Assert.IsType<RangeQuery>(query);
+        Assert.Equal("year", rq.Field);
         Assert.Equal(2020.0, rq.Min);
-        Assert.Equal(double.MaxValue, rq.Max);
+        Assert.Equal(double.PositiveInfinity, rq.Max);
+        Assert.Equal((true, true), (rq.IncludeMin, rq.IncludeMax));
     }
 
-    [Fact(DisplayName = "GreaterThan: floating-point uses MustNot of complement range")]
-    public void GreaterThan_FloatingPoint_WrapsInMustNot()
+    [Fact(DisplayName = "GreaterThan: excludes a fraction")]
+    public void GreaterThan_Fraction_IsExclusive()
     {
         var query = Translate(d => d.Price > 19.99);
 
-        var bq = Assert.IsType<BooleanQuery>(query);
-        Assert.Single(bq.Clauses);
-        Assert.Equal(Occur.MustNot, bq.Clauses[0].Occur);
-        var inner = Assert.IsType<RangeQuery>(bq.Clauses[0].Query);
-        Assert.Equal("price", inner.Field);
-        Assert.Equal(double.MinValue, inner.Min);
-        Assert.Equal(19.99, inner.Max);
+        var rq = Assert.IsType<RangeQuery>(query);
+        Assert.Equal("price", rq.Field);
+        Assert.Equal(19.99, rq.Min);
+        Assert.Equal(double.PositiveInfinity, rq.Max);
+        Assert.Equal((false, true), (rq.IncludeMin, rq.IncludeMax));
     }
 
-    // === LessThan / LessThanOrEqual ===
+    #endregion
 
-    [Fact(DisplayName = "LessThan: integral numeric uses -1 for exclusive upper bound")]
-    public void LessThan_Integral_AdjustsUpperBound()
+    #region LessThan / LessThanOrEqual
+
+    [Fact(DisplayName = "LessThan: excludes a whole number")]
+    public void LessThan_WholeNumber_IsExclusive()
     {
         var query = Translate(d => d.Year < 2025);
 
         var rq = Assert.IsType<RangeQuery>(query);
         Assert.Equal("year", rq.Field);
-        Assert.Equal(double.MinValue, rq.Min);
-        Assert.Equal(2024.0, rq.Max);
+        Assert.Equal(double.NegativeInfinity, rq.Min);
+        Assert.Equal(2025.0, rq.Max);
+        Assert.Equal((true, false), (rq.IncludeMin, rq.IncludeMax));
     }
 
-    [Fact(DisplayName = "LessThanOrEqual: uses value as inclusive upper bound")]
-    public void LessThanOrEqual_UsesValueAsUpperBound()
+    [Fact(DisplayName = "LessThanOrEqual: includes the value")]
+    public void LessThanOrEqual_IsInclusive()
     {
         var query = Translate(d => d.Year <= 2025);
 
         var rq = Assert.IsType<RangeQuery>(query);
-        Assert.Equal(double.MinValue, rq.Min);
+        Assert.Equal("year", rq.Field);
+        Assert.Equal(double.NegativeInfinity, rq.Min);
         Assert.Equal(2025.0, rq.Max);
+        Assert.Equal((true, true), (rq.IncludeMin, rq.IncludeMax));
     }
 
-    [Fact(DisplayName = "LessThan: floating-point uses MustNot of complement range")]
-    public void LessThan_FloatingPoint_WrapsInMustNot()
+    [Fact(DisplayName = "LessThan: excludes a fraction")]
+    public void LessThan_Fraction_IsExclusive()
     {
         var query = Translate(d => d.Price < 100.0);
 
-        var bq = Assert.IsType<BooleanQuery>(query);
-        Assert.Single(bq.Clauses);
-        Assert.Equal(Occur.MustNot, bq.Clauses[0].Occur);
-        var inner = Assert.IsType<RangeQuery>(bq.Clauses[0].Query);
-        Assert.Equal("price", inner.Field);
-        Assert.Equal(100.0, inner.Min);
-        Assert.Equal(double.MaxValue, inner.Max);
+        var rq = Assert.IsType<RangeQuery>(query);
+        Assert.Equal("price", rq.Field);
+        Assert.Equal(double.NegativeInfinity, rq.Min);
+        Assert.Equal(100.0, rq.Max);
+        Assert.Equal((true, false), (rq.IncludeMin, rq.IncludeMax));
     }
 
-    // === Range operator on non-numeric field ===
+    #endregion
+
+    #region Range operator on non-numeric field
 
     [Fact(DisplayName = "GreaterThan: on string field throws NotSupportedException")]
     public void Range_OnNonNumericField_ThrowsNotSupported()
@@ -223,18 +247,16 @@ public sealed class LeanExpressionVisitorTests
         Assert.Contains("numeric", ex.Message);
     }
 
-    // === AndAlso / OrElse ===
+    #endregion
+
+    #region AndAlso / OrElse
 
     [Fact(DisplayName = "AndAlso: combines with BooleanQuery Must clauses")]
     public void AndAlso_CombinesWithMust()
     {
         var query = Translate(d => d.Title == "corpus" && d.Status == "active");
 
-        var bq = Assert.IsType<BooleanQuery>(query);
-        Assert.Equal(2, bq.Clauses.Count);
-        Assert.All(bq.Clauses, c => Assert.Equal(Occur.Must, c.Occur));
-        Assert.IsType<TermQuery>(bq.Clauses[0].Query);
-        Assert.IsType<TermQuery>(bq.Clauses[1].Query);
+        AssertClauses(query, (Occur.Must, new TermQuery("title", "corpus")), (Occur.Must, new TermQuery("status", "active")));
     }
 
     [Fact(DisplayName = "OrElse: combines with BooleanQuery Should clauses")]
@@ -242,9 +264,7 @@ public sealed class LeanExpressionVisitorTests
     {
         var query = Translate(d => d.Title == "corpus" || d.Status == "active");
 
-        var bq = Assert.IsType<BooleanQuery>(query);
-        Assert.Equal(2, bq.Clauses.Count);
-        Assert.All(bq.Clauses, c => Assert.Equal(Occur.Should, c.Occur));
+        AssertClauses(query, (Occur.Should, new TermQuery("title", "corpus")), (Occur.Should, new TermQuery("status", "active")));
     }
 
     [Fact(DisplayName = "AndAlso: three conditions produce three Must clauses")]
@@ -252,25 +272,31 @@ public sealed class LeanExpressionVisitorTests
     {
         var query = Translate(d => d.Title == "a" && d.Status == "b" && d.Year >= 2020);
 
-        var bq = Assert.IsType<BooleanQuery>(query);
-        Assert.Equal(3, bq.Clauses.Count);
-        Assert.All(bq.Clauses, c => Assert.Equal(Occur.Must, c.Occur));
+        AssertClauses(query, (Occur.Must, new TermQuery("title", "a")), (Occur.Must, new TermQuery("status", "b")),
+            (Occur.Must, new RangeQuery("year", 2020, double.PositiveInfinity)));
     }
 
-    // === Not ===
+    #endregion
 
-    [Fact(DisplayName = "Not: wraps inner query in MustNot")]
-    public void Not_WrapsInMustNot()
+    #region Not
+
+    [Fact(DisplayName = "Not: excludes from every document, and twice is no change")]
+    public void Not_ExcludesFromEveryDocument()
     {
         var query = Translate(d => !(d.Title == "corpus"));
 
         var bq = Assert.IsType<BooleanQuery>(query);
-        Assert.Single(bq.Clauses);
-        Assert.Equal(Occur.MustNot, bq.Clauses[0].Occur);
-        Assert.IsType<TermQuery>(bq.Clauses[0].Query);
+        Assert.Equal(2, bq.Clauses.Count);
+        Assert.Equal(Occur.Must, bq.Clauses[0].Occur);
+        Assert.IsType<MatchAllDocsQuery>(bq.Clauses[0].Query);
+        Assert.Equal(Occur.MustNot, bq.Clauses[1].Occur);
+        Assert.IsType<TermQuery>(bq.Clauses[1].Query);
+        Assert.IsType<TermQuery>(Translate(d => !(d.Title != "corpus")));
     }
 
-    // === string.Contains ===
+    #endregion
+
+    #region string.Contains
 
     [Fact(DisplayName = "Contains: maps to WildcardQuery with surrounding wildcards")]
     public void Contains_MapsToWildcardQuery()
@@ -282,7 +308,9 @@ public sealed class LeanExpressionVisitorTests
         Assert.Equal("*corp*", wq.Pattern);
     }
 
-    // === string.StartsWith ===
+    #endregion
+
+    #region string.StartsWith
 
     [Fact(DisplayName = "StartsWith: maps to PrefixQuery")]
     public void StartsWith_MapsToPrefixQuery()
@@ -294,7 +322,9 @@ public sealed class LeanExpressionVisitorTests
         Assert.Equal("corp", pq.Prefix);
     }
 
-    // === string.EndsWith ===
+    #endregion
+
+    #region string.EndsWith
 
     [Fact(DisplayName = "EndsWith: maps to WildcardQuery with leading wildcard")]
     public void EndsWith_MapsToWildcardQuery()
@@ -306,7 +336,9 @@ public sealed class LeanExpressionVisitorTests
         Assert.Equal("*pus", wq.Pattern);
     }
 
-    // === Error cases ===
+    #endregion
+
+    #region Error cases
 
     [Fact(DisplayName = "Translate: null expression throws ArgumentNullException")]
     public void Translate_NullExpression_ThrowsArgumentNullException()
@@ -365,20 +397,23 @@ public sealed class LeanExpressionVisitorTests
         Assert.Contains("not indexed", ex.Message);
     }
 
-    [Fact(DisplayName = "Translate: Contains on constant translates to TermInSetQuery")]
-    public void Contains_OnConstant_ProducesTermInSetQuery()
+    [Fact(DisplayName = "Contains: searching fixed text for a field's value is refused")]
+    public void Contains_OnConstantText_Throws()
+        => Assert.Throws<NotSupportedException>(() => _ = Translate(d => "corpus".Contains(d.Title!)));
+
+    [Fact(DisplayName = "Contains: wildcard characters in the text are literal")]
+    public void Contains_WildcardCharacters_AreLiteral()
     {
-        // "corpus".Contains(d.Title) — collection is a constant, field is the argument.
-        var query = Translate(d => "corpus".Contains(d.Title!));
-        var tq = Assert.IsType<TermInSetQuery>(query);
-        Assert.Equal("title", tq.Field);
-        Assert.Contains("corpus", tq.Terms);
+        Assert.Equal(@"*\\*", Assert.IsType<WildcardQuery>(Translate(d => d.Title!.Contains(@"\"))).Pattern);
+        Assert.Equal(@"*a\*b\?", Assert.IsType<WildcardQuery>(Translate(d => d.Title!.EndsWith("a*b?"))).Pattern);
     }
 
-    // === Fix #13: string.Contains(string, StringComparison) ===
+    #endregion
 
-    [Fact(DisplayName = "Contains: two-argument overload ignores StringComparison")]
-    public void Contains_StringComparison_IgnoresSecondArg()
+    #region string.Contains(string, StringComparison)
+
+    [Fact(DisplayName = "Contains: ordinal comparison is what the index does")]
+    public void Contains_Ordinal_IsSupported()
     {
         var query = Translate(d => d.Title!.Contains("corp", StringComparison.Ordinal));
         var wq = Assert.IsType<WildcardQuery>(query);
@@ -386,15 +421,16 @@ public sealed class LeanExpressionVisitorTests
         Assert.Equal("*corp*", wq.Pattern);
     }
 
-    [Fact(DisplayName = "Contains: two-argument with OrdinalIgnoreCase still works")]
-    public void Contains_OrdinalIgnoreCase_ProducesCorrectPattern()
-    {
-        var query = Translate(d => d.Status!.Contains("act", StringComparison.OrdinalIgnoreCase));
-        var wq = Assert.IsType<WildcardQuery>(query);
-        Assert.Equal("*act*", wq.Pattern);
-    }
+    [Theory(DisplayName = "Contains: any other comparison is refused")]
+    [InlineData(StringComparison.OrdinalIgnoreCase)]
+    [InlineData(StringComparison.CurrentCulture)]
+    [InlineData(StringComparison.InvariantCultureIgnoreCase)]
+    public void Contains_OtherComparison_Throws(StringComparison comparison)
+        => Assert.Throws<NotSupportedException>(() => _ = Translate(d => d.Status!.Contains("act", comparison)));
 
-    // === Fix #12: captured collection.Contains(d.Field) → TermInSetQuery ===
+    #endregion
+
+    #region Captured collection.Contains(d.Field) → TermInSetQuery
 
     [Fact(DisplayName = "Contains: captured array produces TermInSetQuery (real compiler)")]
     public void Contains_CapturedArray_ProducesTermInSetQuery()
@@ -407,8 +443,7 @@ public sealed class LeanExpressionVisitorTests
 
         var tq = Assert.IsType<TermInSetQuery>(query);
         Assert.Equal("status", tq.Field);
-        Assert.Contains("active", tq.Terms);
-        Assert.Contains("archived", tq.Terms);
+        Assert.Equal(["active", "archived"], tq.Terms);
     }
 
     [Fact(DisplayName = "Contains: Enumerable.Contains with captured List produces TermInSetQuery")]
@@ -432,11 +467,12 @@ public sealed class LeanExpressionVisitorTests
         var query = Visitor.Translate(lambda);
         var tq = Assert.IsType<TermInSetQuery>(query);
         Assert.Equal("status", tq.Field);
-        Assert.Contains("active", tq.Terms);
-        Assert.Contains("draft", tq.Terms);
+        Assert.Equal(["active", "draft"], tq.Terms);
     }
 
-    // === Collection field .Contains() (d.Tags.Contains("foo")) ===
+    #endregion
+
+    #region Collection field .Contains() (d.Tags.Contains("foo"))
 
     [Fact(DisplayName = "Contains: on collection field produces TermQuery")]
     public void Contains_OnCollectionField_ProducesTermQuery()
@@ -447,7 +483,9 @@ public sealed class LeanExpressionVisitorTests
         Assert.Equal("corpus", tq.Term);
     }
 
-    // === Captured variable caching (#5) ===
+    #endregion
+
+    #region Captured variables
 
     [Fact(DisplayName = "Translate: captured local variables are evaluated correctly")]
     public void CapturedLocals_EvaluatedCorrectly()
@@ -456,18 +494,14 @@ public sealed class LeanExpressionVisitorTests
         var year = 2024;
         var query = Translate(d => d.Title == term && d.Year >= year);
 
-        var bq = Assert.IsType<BooleanQuery>(query);
-        Assert.Equal(2, bq.Clauses.Count);
-        Assert.All(bq.Clauses, c => Assert.Equal(Occur.Must, c.Occur));
+        AssertClauses(query, (Occur.Must, new TermQuery("title", "corpus")), (Occur.Must, new RangeQuery("year", 2024, double.PositiveInfinity)));
     }
 
-    [Fact(DisplayName = "Translate: captured variable read twice hits cache path")]
-    public void CapturedLocal_TwiceInSameExpression_UsesCache()
+    [Fact(DisplayName = "Translate: two captured variables in one predicate")]
+    public void TwoCapturedLocals_AreBothRead()
     {
         var lo = 10.0;
         var hi = 100.0;
-        // d.Price > lo && d.Price < hi — two different captured variables,
-        // each exercising the EvaluateMemberExpression cache.
         var query = Translate(d => d.Price > lo && d.Price < hi);
         var bq = Assert.IsType<BooleanQuery>(query);
         Assert.Equal(2, bq.Clauses.Count);
@@ -508,20 +542,20 @@ public sealed class LeanExpressionVisitorTests
         Assert.Contains("member access", ex.Message);
     }
 
-    // === Combine (static helper) edge ===
+    #endregion
 
-    [Fact(DisplayName = "Combine: two MatchAllDocs produce a valid BooleanQuery")]
-    public void Combine_TwoMatchAll_ProducesBooleanQuery()
+    #region Combine (static helper) edge
+
+    [Fact(DisplayName = "Combine: only exclusions start from every document")]
+    public void Combine_OnlyExclusions_StartFromEveryDocument()
     {
-        // This is tested indirectly through AndAlso/OrElse, but verify the
-        // underlying logic works on any two queries.
-        var query = Translate(d => d.Title == "a" && d.Status == "b");
-
-        var bq = Assert.IsType<BooleanQuery>(query);
-        Assert.Equal(2, bq.Clauses.Count);
+        AssertClauses(Translate(d => !(d.Title == "a") && !(d.Status == "b")),
+            (Occur.Must, new MatchAllDocsQuery()), (Occur.MustNot, new TermQuery("title", "a")), (Occur.MustNot, new TermQuery("status", "b")));
     }
 
-    // === IFieldDescriptor stub ===
+    #endregion
+
+    #region IFieldDescriptor stub
 
     private sealed class TestFieldDescriptor : IFieldDescriptor
     {
@@ -546,4 +580,9 @@ public sealed class LeanExpressionVisitorTests
         public int Value { get; set; }
         public Captured? Inner { get; set; }
     }
+
+    private static void AssertClauses(Query query, params (Occur, Query)[] expected)
+        => Assert.Equal(expected, Assert.IsType<BooleanQuery>(query).Clauses.Select(static clause => (clause.Occur, clause.Query)));
+
+    #endregion
 }
