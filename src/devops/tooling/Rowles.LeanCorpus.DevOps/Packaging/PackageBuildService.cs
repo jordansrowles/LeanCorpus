@@ -282,7 +282,7 @@ internal sealed class PackageBuildService(
         }
     }
 
-    private IReadOnlyList<string> BuildPackArguments(string projectPath, string outputDirectory, PackageBuildRequest request, PackagePolicyEntry entry, string? propsPath)
+    private static IReadOnlyList<string> BuildPackArguments(string projectPath, string outputDirectory, PackageBuildRequest request, PackagePolicyEntry entry, string? propsPath)
     {
         var arguments = new List<string>
         {
@@ -318,7 +318,7 @@ internal sealed class PackageBuildService(
         return propsPath;
     }
 
-    private void ValidateOutputSet(string outputDirectory, HashSet<string> expectedPackages, HashSet<string> expectedSymbols)
+    private static void ValidateOutputSet(string outputDirectory, HashSet<string> expectedPackages, HashSet<string> expectedSymbols)
     {
         var actualPackages = Directory.EnumerateFiles(outputDirectory, "*.nupkg").Select(Path.GetFileName).ToHashSet(StringComparer.Ordinal);
         var actualSymbols = Directory.EnumerateFiles(outputDirectory, "*.snupkg").Select(Path.GetFileName).ToHashSet(StringComparer.Ordinal);
@@ -343,7 +343,7 @@ internal sealed class PackageBuildService(
         }
 
         var current = artifactPaths.ArtifactRoot;
-        foreach (var segment in relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+        foreach (var segment in relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]))
         {
             current = Path.Combine(current, segment);
             if (!Directory.Exists(current) && !File.Exists(current))

@@ -13,16 +13,16 @@ internal static partial class Program
             Arity = ArgumentArity.ZeroOrOne,
             DefaultValueFactory = _ => string.Empty
         };
-        var bookCount = new Option<int>("--book-count", ["-BookCount"])
+        var bookCount = new Option<int>("--book-count", "-BookCount")
         {
             Description = "Number of Project Gutenberg books to prepare (default: 200).",
             DefaultValueFactory = _ => 200
         };
-        var outputDirectory = new Option<string?>("--output-dir", ["-OutputDir"])
+        var outputDirectory = new Option<string?>("--output-dir", "-OutputDir")
         {
             Description = "Output directory (dataset-specific default when omitted)."
         };
-        var packageSource = new Option<string>("--package-source", ["-PackageSource"])
+        var packageSource = new Option<string>("--package-source", "-PackageSource")
         {
             Description = "NuGet source used by the pinned 3.1.1 fixture generator.",
             DefaultValueFactory = _ => "https://api.nuget.org/v3/index.json"
@@ -176,12 +176,12 @@ internal static partial class Program
         {
             Description = "Historical scenario to generate, such as sparse-hnsw or migration."
         };
-        var packageSource = new Option<string>("--package-source", ["-PackageSource"])
+        var packageSource = new Option<string>("--package-source", "-PackageSource")
         {
             Description = "Only NuGet source used to restore the exact historical package.",
             DefaultValueFactory = _ => "https://api.nuget.org/v3/index.json"
         };
-        var outputDirectory = new Option<string?>("--output-dir", ["-OutputDir"])
+        var outputDirectory = new Option<string?>("--output-dir", "-OutputDir")
         {
             Description = "New output directory for generated archives and manifests."
         };
@@ -203,12 +203,12 @@ internal static partial class Program
     private static Command BuildCorpusCommand(ICommandHandler handler, Option<string?> repository)
     {
         var corpus = new Command("corpus", "Prepare benchmark corpora.");
-        var bookCount = new Option<int>("--book-count", ["-BookCount"])
+        var bookCount = new Option<int>("--book-count", "-BookCount")
         {
             Description = "Number of Project Gutenberg books to prepare (default: 200).",
             DefaultValueFactory = _ => 200
         };
-        var outputDirectory = new Option<string?>("--output-dir", ["-OutputDir"])
+        var outputDirectory = new Option<string?>("--output-dir", "-OutputDir")
         {
             Description = "Output directory (dataset-specific default when omitted)."
         };

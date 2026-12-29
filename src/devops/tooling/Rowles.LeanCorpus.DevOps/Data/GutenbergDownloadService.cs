@@ -81,9 +81,7 @@ internal sealed class GutenbergDownloadService
         var dataRoot = Path.Combine(repositoryRoot, "artifacts", "benchmark", "cache", "data");
         var outputDirectory = Path.GetFullPath(request.OutputDirectory is null
             ? Path.Combine(dataRoot, "gutenberg-ebooks")
-            : Path.IsPathRooted(request.OutputDirectory)
-                ? request.OutputDirectory
-                : Path.Combine(repositoryRoot, request.OutputDirectory));
+            : Path.Combine(repositoryRoot, request.OutputDirectory));
         var cataloguePath = Path.Combine(dataRoot, ".gutenberg-catalog.csv");
         var manifestPath = Path.Combine(outputDirectory, "gutenberg-manifest.json");
 

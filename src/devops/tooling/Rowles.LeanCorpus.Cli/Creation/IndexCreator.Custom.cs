@@ -147,9 +147,12 @@ internal static partial class IndexCreator
                     }
                     else
                     {
-                        StringDocValues docValues = field.Facet
-                            ? StringDocValues.SortedSet
-                            : field.DocValues ? StringDocValues.Sorted : StringDocValues.None;
+                        StringDocValues docValues = field switch
+                        {
+                            { Facet: true } => StringDocValues.SortedSet,
+                            { DocValues: true } => StringDocValues.Sorted,
+                            _ => StringDocValues.None
+                        };
                         document.Add(new StringField(field.Name, value, field.Stored, 1f, docValues));
                     }
                     break;

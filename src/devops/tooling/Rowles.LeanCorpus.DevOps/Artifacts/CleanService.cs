@@ -359,7 +359,7 @@ internal sealed class CleanService
         }
     }
 
-    private string? FindExistingLinkComponent(string root, string target)
+    private static string? FindExistingLinkComponent(string root, string target)
     {
         if (TryGetAttributes(root, out var rootAttributes) && (rootAttributes & FileAttributes.ReparsePoint) != 0)
         {

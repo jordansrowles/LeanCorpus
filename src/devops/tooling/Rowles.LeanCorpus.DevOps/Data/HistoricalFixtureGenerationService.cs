@@ -76,9 +76,7 @@ internal sealed class HistoricalFixtureGenerationService(
         string runDirectory = artifactPaths.GetRunDirectory("data", start.RunId);
         string outputDirectory = Path.GetFullPath(request.OutputDirectory is null
             ? Path.Combine(runDirectory, "generated")
-            : Path.IsPathRooted(request.OutputDirectory)
-                ? request.OutputDirectory
-                : Path.Combine(repositoryRoot, request.OutputDirectory));
+            : Path.Combine(repositoryRoot, request.OutputDirectory));
         string generationRoot = Path.Combine(artifactPaths.ArtifactRoot, "temp", "historical-fixtures", Guid.NewGuid().ToString("N"));
         string sourceRoot = Path.Combine(generationRoot, "source");
         string packageRoot = Path.Combine(generationRoot, "packages");

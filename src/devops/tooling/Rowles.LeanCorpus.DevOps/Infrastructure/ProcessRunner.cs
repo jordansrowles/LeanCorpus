@@ -241,7 +241,7 @@ internal sealed class ProcessRunner : IProcessRunner
 
     private sealed class OutputTail(int maxLines, int maxCharacters)
     {
-        private readonly object _gate = new();
+        private readonly System.Threading.Lock _gate = new();
         private readonly Queue<string> _lines = new();
         private int _characters;
         private int _lineCount;
