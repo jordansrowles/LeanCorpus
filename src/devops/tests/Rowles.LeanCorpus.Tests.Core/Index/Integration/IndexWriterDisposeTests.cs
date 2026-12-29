@@ -388,8 +388,8 @@ public sealed class IndexWriterDisposeTests : IClassFixture<TestDirectoryFixture
         var dir = SubDir("h12_idempotent");
         var writer = new IndexWriter(new MMapDirectory(dir), new IndexWriterConfig());
         writer.Dispose();
-        // Second dispose must be a no-op
         writer.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => writer.Commit());
     }
 
     /// <summary>

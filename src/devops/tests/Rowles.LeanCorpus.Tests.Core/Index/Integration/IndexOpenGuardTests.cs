@@ -151,7 +151,8 @@ public sealed class IndexOpenGuardTests : IClassFixture<TestDirectoryFixture>
         // Write a future-version file that would normally throw.
         WriteCodecFile(segPath, CodecFormats.TermDictionary, (byte)(CodecConstants.TermDictionaryVersion + 50), [0x01]);
 
-        // Unsafe mode: should not throw.
+        Assert.Throws<InvalidDataException>(() =>
+            IndexOpenGuard.EnsureCanOpenSegments(dir, ["seg_0"], IndexOpenCompatibilityMode.Strict, forWriting: true));
         IndexOpenGuard.EnsureCanOpenSegments(dir, ["seg_0"], IndexOpenCompatibilityMode.UnsafeIgnoreCompatibility, forWriting: true);
     }
 
@@ -162,7 +163,7 @@ public sealed class IndexOpenGuardTests : IClassFixture<TestDirectoryFixture>
         // Write a file with an extension not claimed by the codec catalogue.
         File.WriteAllText(Path.Combine(dir.DirectoryPath, "seg_0.xyz"), "garbage");
 
-        // Should not throw — unknown extensions are silently skipped.
+        // Unknown extensions are silently skipped.
         IndexOpenGuard.EnsureCanOpenSegments(dir, ["seg_0"], IndexOpenCompatibilityMode.Strict, forWriting: true);
     }
 

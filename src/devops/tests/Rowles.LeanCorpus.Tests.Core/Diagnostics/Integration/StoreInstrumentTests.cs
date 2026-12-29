@@ -115,12 +115,9 @@ public sealed class StoreInstrumentTests : IDisposable
         double seen;
         try
         {
-            var deadline = DateTime.UtcNow.AddSeconds(10);
-            while ((disposer.ThreadState & System.Threading.ThreadState.WaitSleepJoin) == 0)
-            {
-                Assert.True(DateTime.UtcNow < deadline, "The disposing thread never waited.");
-                Thread.Sleep(1);
-            }
+            Assert.True(SpinWait.SpinUntil(
+                () => (disposer.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0,
+                TimeSpan.FromSeconds(10)), "The disposing thread never waited.");
 
             var waited = Stopwatch.StartNew();
             Thread.Sleep(50);

@@ -355,7 +355,8 @@ public sealed class IndexInputTests : IDisposable
         var path = WriteFile("disp.bin", [1, 2, 3]);
         var input = new IndexInput(path);
         input.Dispose();
-        input.Dispose(); // second dispose must not throw
+        input.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => input.ReadByte());
     }
 
     [Fact(DisplayName = "IndexInput: ReadByte After Dispose Throws")]
@@ -376,7 +377,9 @@ public sealed class IndexInputTests : IDisposable
     {
         var path = WriteFile("prefetch.bin", [1, 2, 3, 4]);
         using var input = new IndexInput(path);
-        input.Prefetch(); // advisory only — must not throw
+        input.Seek(2);
+        input.Prefetch();
+        Assert.Equal(3, input.ReadByte());
     }
 
     #endregion

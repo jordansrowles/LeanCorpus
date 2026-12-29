@@ -584,8 +584,9 @@ public sealed class PrimitiveCodecTests
     public void Magic_Matching_Succeeds()
     {
         var codec = Codec.Magic([0xDE, 0xAD]);
-        byte[] data = [0xDE, 0xAD];
-        Codec.Decode(codec, data); // should not throw
+        var reader = new SequenceReader<byte>(new ReadOnlySequence<byte>([0xDE, 0xAD, 0x01]));
+        codec.Decode(ref reader, new CodecContext(CodecOptions.Default, CodecRegistry.Default));
+        Assert.Equal(2, reader.Consumed);
     }
 
     [Fact(DisplayName = "MagicCodec mismatched magic throws MagicMismatchException")]

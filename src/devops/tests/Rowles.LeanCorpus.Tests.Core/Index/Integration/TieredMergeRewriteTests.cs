@@ -76,7 +76,7 @@ public sealed class TieredMergeRewriteTests(TestDirectoryFixture fixture) : ICla
         // Once the soft deletes have expired, the next commit may merge the segment and remove them.
         using (var writer = new IndexWriter(new MMapDirectory(path), Config(0.001)))
         {
-            Thread.Sleep(20);
+            SoftDeleteTiming.WaitForMillisecondRetention();
             writer.AddDocument(Document(200, "later"));
             writer.Commit();
             writer.WaitForMerges();
