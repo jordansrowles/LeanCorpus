@@ -107,12 +107,17 @@ public sealed class BoundedLruCacheTests
         var state = new TestState(retainedBytes: 120);
 
         var lease = cache.Acquire("large", () => state);
+        var second = cache.Acquire("large", () => throw new InvalidOperationException("The entry was not kept."));
         var whileLeased = cache.Metrics;
         Assert.Equal(1, whileLeased.EntryCount);
         Assert.Equal(120, whileLeased.RetainedBytes);
         Assert.False(state.Disposed);
 
         lease.Dispose();
+        Assert.False(state.Disposed);
+        Assert.Equal(1, cache.Metrics.EntryCount);
+
+        second.Dispose();
 
         var afterRelease = cache.Metrics;
         Assert.Equal(0, afterRelease.EntryCount);

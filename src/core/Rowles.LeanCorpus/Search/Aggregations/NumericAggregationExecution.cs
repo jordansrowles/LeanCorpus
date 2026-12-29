@@ -230,6 +230,8 @@ internal sealed class HistogramAggregationState(AggregationRequest request)
             bucketIndex--;
         else if (value >= (bucketIndex + 1) * _interval)
             bucketIndex++;
+        if (value < bucketIndex * _interval || value >= (bucketIndex + 1) * _interval)
+            throw new InvalidOperationException($"Histogram aggregation for field '{_request.Field}' has a value too large for an interval of {_interval}.");
 
         _bucketCounts.TryGetValue(bucketIndex, out long existing);
         _bucketCounts[bucketIndex] = checked(existing + 1);

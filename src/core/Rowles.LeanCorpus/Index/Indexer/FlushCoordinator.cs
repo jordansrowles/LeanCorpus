@@ -14,6 +14,9 @@ internal sealed class FlushCoordinator
     // Published copy of _pending.Count for the per-document merge throttle, which must not take _gate.
     private int _pendingCountSnapshot;
     private int _activeExecutions;
+    // The states before this one have been started. They start in order.
+    private int _startedCount;
+    private long _submittedTotal;
 
     internal FlushCoordinator(IndexWriter writer) => _writer = writer;
 
@@ -43,6 +46,7 @@ internal sealed class FlushCoordinator
                 commitGeneration,
                 seqStart,
                 seqEnd));
+            _submittedTotal++;
             Volatile.Write(ref _pendingCountSnapshot, _pending.Count);
             _writer.NotifySyncPoint(WriterSyncPoint.FlushSubmissionReserved, segmentOrdinal: segmentOrdinal);
             StartEligibleExecutions();
@@ -54,7 +58,14 @@ internal sealed class FlushCoordinator
     /// Publishes the completed contiguous prefix. The caller owns WriteLock,
     /// preserving the global order: WriteLock then coordinator gate.
     /// </summary>
-    internal void PublishCompletedPrefix()
+    internal void PublishCompletedPrefix() => PublishPrefix(stopAtFailure: false);
+
+    /// <summary>
+    /// As <see cref="PublishCompletedPrefix"/>, but leaves a failed flush where it is, for a caller that cannot report it.
+    /// </summary>
+    internal void PublishSuccessfulPrefix() => PublishPrefix(stopAtFailure: true);
+
+    private void PublishPrefix(bool stopAtFailure)
     {
         lock (_gate)
         {
@@ -62,50 +73,40 @@ internal sealed class FlushCoordinator
             int published = 0;
             try
             {
-                while (published < _pending.Count)
+                while (published < _pending.Count && _pending[published].ExecutionTask is { IsCompleted: true } execution
+                    && (execution.IsCompletedSuccessfully || !stopAtFailure))
                 {
-                    var state = _pending[published];
-                    var execution = state.ExecutionTask;
-                    if (execution is null || !execution.IsCompleted)
-                        break;
-
-                    // GetAwaiter preserves the physical-flush exception rather than
-                    // exposing an AggregateException from implementation details.
-                    var segment = execution.GetAwaiter().GetResult();
-                    if (!state.Published)
-                    {
-                        _writer.CommittedSegments.Add(segment);
-                        _writer.RetainAdmissionSequences(segment, state.DocSequences);
-                        _writer.ContentChangedSinceCommit = true;
-                        state.Published = true;
-                        Diagnostics.AsyncIndexingDiagnostics.RecordPublishedSegments(1);
-                    }
+                    Publish(_pending[published]);
                     published++;
                 }
             }
             finally
             {
-                if (published > 0)
-                {
-                    _pending.RemoveRange(0, published);
-                    Volatile.Write(ref _pendingCountSnapshot, _pending.Count);
-                }
+                RemovePending(published);
             }
         }
     }
 
-    /// <summary>Waits for every submitted flush and publishes in reserved order.</summary>
+    /// <summary>
+    /// Waits for every flush submitted before this call and publishes them in reserved order. Later ones stay pending:
+    /// other threads can submit them faster than they are written, and then waiting for all of them would never end.
+    /// </summary>
     internal void DrainAndPublish()
     {
+        long target;
+        lock (_gate)
+            target = _submittedTotal;
+        ExceptionDispatchInfo? failure = null;
         while (true)
         {
             FlushPendingState[] active;
             lock (_gate)
             {
                 StartEligibleExecutions();
-                if (_pending.Count == 0)
-                    return;
-                active = _pending.Where(static state => state.ExecutionTask is not null).ToArray();
+                int count = Awaited(target, failure);
+                if (count == 0)
+                    break;
+                active = _pending.Take(Math.Min(count, _startedCount)).Where(static state => !state.ExecutionTask!.IsCompleted).ToArray();
             }
 
             // This happens with WriteLock held by the caller. Execution never
@@ -120,46 +121,73 @@ internal sealed class FlushCoordinator
                 catch { /* Selected after every accepted task is terminal. */ }
             }
 
-            ExceptionDispatchInfo? failure = null;
             lock (_gate)
             {
                 StartEligibleExecutions();
-                if (_pending.Any(static state => state.ExecutionTask is null || !state.ExecutionTask.IsCompleted))
+                int count = Awaited(target, failure);
+                if (_startedCount < count || _pending.Take(count).Any(static state => !state.ExecutionTask!.IsCompleted))
                     continue;
 
-                int published = 0;
-                while (published < _pending.Count)
+                if (failure is null)
                 {
-                    var state = _pending[published];
+                    int published = 0;
                     try
                     {
-                        var segment = state.ExecutionTask!.GetAwaiter().GetResult();
-                        if (!state.Published)
+                        while (published < count)
                         {
-                            _writer.CommittedSegments.Add(segment);
-                            _writer.RetainAdmissionSequences(segment, state.DocSequences);
-                            _writer.ContentChangedSinceCommit = true;
-                            state.Published = true;
-                            Diagnostics.AsyncIndexingDiagnostics.RecordPublishedSegments(1);
+                            Publish(_pending[published]);
+                            published++;
                         }
-                        published++;
                     }
                     catch (Exception ex)
                     {
                         failure = ExceptionDispatchInfo.Capture(ex);
-                        break;
                     }
+
+                    RemovePending(published);
                 }
-
-                // All snapshots are terminal and have released their owned memory.
-                // A failed reserved state prevents later work from becoming writer-visible.
-                _pending.Clear();
-                Volatile.Write(ref _pendingCountSnapshot, 0);
+                else
+                {
+                    // All snapshots are terminal and have released their owned memory.
+                    // A failed reserved state prevents later work from becoming writer-visible.
+                    RemovePending(count);
+                    break;
+                }
             }
-
-            failure?.Throw();
-            return;
         }
+
+        failure?.Throw();
+    }
+
+    /// <summary>
+    /// The number of pending flushes that a drain still waits for. After a failure that is all of them, because none can be
+    /// published any more. The failed writer accepts no new documents, so there is an end to them. Caller holds the gate.
+    /// </summary>
+    private int Awaited(long target, ExceptionDispatchInfo? failure)
+        => failure is not null ? _pending.Count : (int)Math.Max(0, target - (_submittedTotal - _pending.Count));
+
+    /// <summary>Makes a finished flush part of the writer's segments, or throws what stopped it. Caller holds the gate.</summary>
+    private void Publish(FlushPendingState state)
+    {
+        // GetAwaiter preserves the physical-flush exception rather than
+        // exposing an AggregateException from implementation details.
+        var segment = state.ExecutionTask!.GetAwaiter().GetResult();
+        if (state.Published)
+            return;
+        _writer.CommittedSegments.Add(segment);
+        _writer.RetainAdmissionSequences(segment, state.DocSequences);
+        _writer.ContentChangedSinceCommit = true;
+        state.Published = true;
+        Diagnostics.AsyncIndexingDiagnostics.RecordPublishedSegments(1);
+    }
+
+    private void RemovePending(int count)
+    {
+        if (count == 0)
+            return;
+        _pending.RemoveRange(0, count);
+        _startedCount -= count;
+        Volatile.Write(ref _pendingCountSnapshot, _pending.Count);
     }
 
     /// <summary>Waits until an accepted physical flush reaches a terminal state.</summary>
@@ -169,7 +197,7 @@ internal sealed class FlushCoordinator
         lock (_gate)
         {
             StartEligibleExecutions();
-            active = _pending.Where(static state => state.ExecutionTask is { IsCompleted: false }).ToArray();
+            active = _pending.Take(_startedCount).Where(static state => !state.ExecutionTask!.IsCompleted).ToArray();
             if (active.Length == 0)
                 return false;
         }
@@ -212,12 +240,9 @@ internal sealed class FlushCoordinator
 
     private void StartEligibleExecutions()
     {
-        while (_activeExecutions < _writer.Config.MaxConcurrentFlushes)
+        while (_activeExecutions < _writer.Config.MaxConcurrentFlushes && _startedCount < _pending.Count)
         {
-            var next = _pending.FirstOrDefault(static state => state.ExecutionTask is null);
-            if (next is null)
-                return;
-
+            var next = _pending[_startedCount++];
             _activeExecutions++;
             if (OperatingSystem.IsBrowser())
             {
@@ -295,6 +320,37 @@ internal sealed class FlushCoordinator
         {
             _activeExecutions--;
             StartEligibleExecutions();
+        }
+
+        OfferForMerging();
+    }
+
+    /// <summary>
+    /// Publishes the finished flushes to the writer and starts a merge if the policy finds one, so that a long load without
+    /// commits does not end with every segment it wrote. This never waits for the write lock, because a commit that holds it
+    /// may be waiting for flushes. A later flush or that commit does it then. <see cref="IndexWriter.GetNrtSegments"/> calls
+    /// this too, because the flushes that it waits for find the lock held.
+    /// </summary>
+    internal void OfferForMerging()
+    {
+        // There, a merge would run on the caller's thread.
+        if (OperatingSystem.IsBrowser())
+            return;
+        if (_writer.HasIndexingFailed || _writer.WriteLock.IsHeldByCurrentThread || !_writer.WriteLock.TryEnter())
+            return;
+        try
+        {
+            PublishSuccessfulPrefix();
+            MergeScheduler.ScheduleBackgroundMerge(_writer);
+        }
+        catch (Exception exception)
+        {
+            // No caller asked for this merge. The next commit tries again, and has one to tell.
+            Diagnostics.LeanCorpusActivitySource.TraceSwallowed(exception, "background-merge-during-load");
+        }
+        finally
+        {
+            _writer.WriteLock.Exit();
         }
     }
 }

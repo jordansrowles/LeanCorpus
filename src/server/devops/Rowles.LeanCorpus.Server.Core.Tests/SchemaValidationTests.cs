@@ -35,13 +35,21 @@ public sealed class SchemaValidationTests
             using JsonDocument fractional = JsonDocument.Parse("{\"number\":1.5}");
             using JsonDocument vector = JsonDocument.Parse("{\"embedding\":[1,0,2]}");
             using JsonDocument binary = JsonDocument.Parse("{\"payload\":\"not base64\"}");
+            string[] wrong =
+            [
+                "{\"number\":\"1\"}", "{\"number\":true}", "{\"number\":9223372036854775808}", "{\"title\":1}", "{\"tags\":[1]}",
+                "{\"payload\":1}", "{\"embedding\":\"1,0\"}", "{\"embedding\":[1,\"0\"]}", "{\"embedding\":[1,null]}",
+                // Half of a surrogate pair is allowed in JSON and is not text.
+                "{\"title\":\"\\ud800\"}", "{\"tags\":[\"\\udc00\"]}", "{\"\\ud800\":1}", "{\"unknown\":1}"
+            ];
             var response = (await server.BulkAsync(new BulkDocumentsRequest("typed",
             [
                 new BulkDocumentOperation(DocumentOperationKind.Index, "valid", valid.RootElement.Clone()),
                 new BulkDocumentOperation(DocumentOperationKind.Index, "array", titleArray.RootElement.Clone()),
                 new BulkDocumentOperation(DocumentOperationKind.Index, "fractional", fractional.RootElement.Clone()),
                 new BulkDocumentOperation(DocumentOperationKind.Index, "vector", vector.RootElement.Clone()),
-                new BulkDocumentOperation(DocumentOperationKind.Index, "binary", binary.RootElement.Clone())
+                new BulkDocumentOperation(DocumentOperationKind.Index, "binary", binary.RootElement.Clone()),
+                .. wrong.Select(static (text, i) => new BulkDocumentOperation(DocumentOperationKind.Index, $"wrong-{i}", JsonDocument.Parse(text).RootElement.Clone()))
             ], Refresh: true))).Value!;
 
             Assert.True(response.Items[0].Accepted);
@@ -49,6 +57,9 @@ public sealed class SchemaValidationTests
             Assert.Equal("schema_validation", response.Items[2].Failure?.Code);
             Assert.Equal("schema_validation", response.Items[3].Failure?.Code);
             Assert.Equal("schema_validation", response.Items[4].Failure?.Code);
+            Assert.Equal(
+                [.. Enumerable.Repeat("schema_validation", wrong.Length - 2), "invalid_document", "unknown_field"],
+                wrong.Select((_, i) => response.Items[5 + i].Failure?.Code));
         }
         finally
         {

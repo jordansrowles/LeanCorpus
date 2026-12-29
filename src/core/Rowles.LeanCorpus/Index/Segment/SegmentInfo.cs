@@ -29,10 +29,10 @@ public sealed class SegmentInfo
     /// <summary>Gets the number of live (non-deleted) documents in this segment.</summary>
     public int LiveDocCount { get; set; }
 
-    /// <summary>Gets the total bytes occupied by this segment's files.</summary>
+    /// <summary>Gets the bytes of this segment's data files. Its metadata, deletion and statistics files do not count.</summary>
     public long TotalBytes { get; set; }
 
-    /// <summary>Gets segment bytes grouped by file extension.</summary>
+    /// <summary>Gets the bytes of the data files by file extension.</summary>
     public Dictionary<string, long> CodecBytes { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>Gets the fraction of documents currently deleted from this segment.</summary>
@@ -166,7 +166,7 @@ public sealed class SegmentInfo
     }
 
     /// <summary>Creates a deep mutable copy, including all nested segment metadata.</summary>
-    internal SegmentInfo DeepCopy() => new()
+    internal SegmentInfo DeepCopy(bool keepIndexSort = true) => new()
     {
         SegmentId = SegmentId,
         DocCount = DocCount,
@@ -180,7 +180,7 @@ public sealed class SegmentInfo
         IsCompoundFile = IsCompoundFile,
         PositionContract = PositionContract,
         FieldNames = [.. FieldNames],
-        IndexSortFields = IndexSortFields is null ? null : [.. IndexSortFields],
+        IndexSortFields = IndexSortFields is null || !keepIndexSort ? null : [.. IndexSortFields],
         VectorFields = VectorFields.Select(static field => new VectorFieldInfo
         {
             FieldName = field.FieldName,

@@ -1,5 +1,7 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using System.Buffers;
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Document;
@@ -56,6 +58,8 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
 
         Task dispose = Task.Run(writer.Dispose, TestContext.Current.CancellationToken);
         Assert.True(SpinWait.SpinUntil(() => writer.IsClosing, TimeSpan.FromSeconds(10)));
+        Task pause = Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.Same(pause, await Task.WhenAny(dispose, pause));
         releaseFirstFlush.Set();
 
         await Task.WhenAll(first, second, dispose).WaitAsync(TestContext.Current.CancellationToken);
@@ -80,19 +84,22 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             PhysicalFlushCompleted = physicalCompleted.Set
         };
 
-        writer.AddDocument(Document("completed", "retained"));
-        Assert.True(physicalCompleted.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
-        Assert.True(SpinWait.SpinUntil(
-            () => writer.FlushCoordinator.PendingCount == 1
-                && writer.FlushCoordinator.RetainedSnapshotCountForTests == 0
-                && Volatile.Read(ref writer.PendingFlushBytes) == 0,
-            TimeSpan.FromSeconds(10)));
-        while (writer.FlushCoordinator.WaitForPhysicalProgress())
-        {
-        }
-
+        // A finished flush publishes itself when it gets the write lock, so hold that to look at it before.
         lock (writer.WriteLock)
+        {
+            writer.AddDocument(Document("completed", "retained"));
+            Assert.True(physicalCompleted.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+            Assert.True(SpinWait.SpinUntil(
+                () => writer.FlushCoordinator.PendingCount == 1
+                    && writer.FlushCoordinator.RetainedSnapshotCountForTests == 0
+                    && Volatile.Read(ref writer.PendingFlushBytes) == 0,
+                TimeSpan.FromSeconds(10)));
+            while (writer.FlushCoordinator.WaitForPhysicalProgress())
+            {
+            }
+
             writer.FlushCoordinator.PublishCompletedPrefix();
+        }
 
         Assert.Equal(0, writer.FlushCoordinator.PendingCount);
         Assert.Equal(0, writer.FlushCoordinator.RetainedSnapshotCountForTests);
@@ -174,13 +181,15 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     {
         // The first failure closes the writer to documents that have not started, so both must be under way before either fails.
         using var lowEntered = new ManualResetEventSlim();
+        var owner = new StrongBox<IndexWriter>();
         using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(ConcurrentFatalFailure_IsUnwrappedAndPoisonsBeforeReconciliation))),
             new IndexWriterConfig
             {
                 IndexingConcurrency = 4,
-                DefaultAnalyser = new ThrowingAnalyser(lowEntered),
+                DefaultAnalyser = new ThrowingAnalyser(lowEntered, owner),
                 MaxBufferedDocs = 100
             });
+        owner.Value = writer;
 
         var failure = Assert.Throws<InvalidOperationException>(() => writer.AddDocumentsConcurrent([
             Document("one", "ordinary"),
@@ -201,7 +210,8 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         using var ordinaryEntered = new ManualResetEventSlim();
         using var releaseOrdinary = new ManualResetEventSlim();
         using var fatalEntered = new ManualResetEventSlim();
-        var analyser = new BlockingFailureAnalyser(ordinaryEntered, releaseOrdinary, fatalEntered);
+        var owner = new StrongBox<IndexWriter>();
+        var analyser = new BlockingFailureAnalyser(ordinaryEntered, releaseOrdinary, fatalEntered, owner);
         using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(ConcurrentFatalFailure_WaitsForAlreadyAdmittedProducerBeforeAbort))),
             new IndexWriterConfig
             {
@@ -209,6 +219,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
                 DefaultAnalyser = analyser,
                 MaxBufferedDocs = 100
             });
+        owner.Value = writer;
         Assert.Equal(2, writer.DwptPool!.Length);
 
         Task ordinary = StartBlockingProducer(() => writer.AddDocument(Document("ordinary", "ordinary")));
@@ -249,7 +260,8 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         using var ordinaryEntered = new ManualResetEventSlim();
         using var releaseOrdinary = new ManualResetEventSlim();
         using var fatalEntered = new ManualResetEventSlim();
-        var analyser = new BlockingFailureAnalyser(ordinaryEntered, releaseOrdinary, fatalEntered);
+        var owner = new StrongBox<IndexWriter>();
+        var analyser = new BlockingFailureAnalyser(ordinaryEntered, releaseOrdinary, fatalEntered, owner);
         using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(OrdinaryFatalFailure_WaitsForAlreadyAdmittedProducerBeforeAbort))),
             new IndexWriterConfig
             {
@@ -257,6 +269,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
                 DefaultAnalyser = analyser,
                 MaxBufferedDocs = 100
             });
+        owner.Value = writer;
         Assert.Equal(2, writer.DwptPool!.Length);
 
         Task ordinary = StartBlockingProducer(() => writer.AddDocument(Document("ordinary", "ordinary")));
@@ -295,13 +308,15 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     public async Task SimultaneousFatalOperations_DoNotDeadlockAndAbortOnce()
     {
         using var barrier = new Barrier(2);
+        var owner = new StrongBox<IndexWriter>();
         using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(SimultaneousFatalOperations_DoNotDeadlockAndAbortOnce))),
             new IndexWriterConfig
             {
                 IndexingConcurrency = 2,
-                DefaultAnalyser = new SimultaneousFatalAnalyser(barrier),
+                DefaultAnalyser = new SimultaneousFatalAnalyser(barrier, owner),
                 MaxBufferedDocs = 100
             });
+        owner.Value = writer;
 
         Task first = Task.Run(() => writer.AddDocumentsConcurrent([Document("first", "fatal-one")]), TestContext.Current.CancellationToken);
         Task second = Task.Run(() => writer.AddDocumentsConcurrent([Document("second", "fatal-two")]), TestContext.Current.CancellationToken);
@@ -371,6 +386,16 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         Assert.Equal(3, fieldAnalyser.OwnedInstances.Distinct(ReferenceEqualityComparer.Instance).Count());
         Assert.All(defaultAnalyser.OwnedInstances, owned => Assert.Equal("default-configuration", owned.Configuration));
         Assert.All(fieldAnalyser.OwnedInstances, owned => Assert.Equal("field-configuration", owned.Configuration));
+
+        // Only the writer's own analysers see the documents.
+        var document = Document("1", "ordinary");
+        document.Add(new TextField("special", "text"));
+        writer.AddDocument(document);
+        writer.AddDocumentsConcurrent([Document("2", "ordinary"), Document("3", "ordinary")]);
+        Assert.Equal(0, defaultAnalyser.Calls);
+        Assert.Equal(0, fieldAnalyser.Calls);
+        Assert.Equal(3, defaultAnalyser.OwnedInstances.Sum(static owned => owned.Calls));
+        Assert.Equal(1, fieldAnalyser.OwnedInstances.Sum(static owned => owned.Calls));
     }
 
     [Fact(Timeout = 30_000)]
@@ -408,7 +433,8 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     [InlineData(2)]
     public void PhysicalFlushConcurrency_DoesNotExceedConfiguredLimit(int limit)
     {
-        using var release = new ManualResetEventSlim(limit == 1);
+        using var exceeded = new ManualResetEventSlim();
+        using var reached = new ManualResetEventSlim();
         int active = 0;
         int observedMaximum = 0;
         using var writer = new IndexWriter(new MMapDirectory(SubDir($"flush_limit_{limit}")), new IndexWriterConfig
@@ -424,8 +450,13 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
                 int current = Interlocked.Increment(ref active);
                 UpdateMaximum(ref observedMaximum, current);
                 if (current == limit)
-                    release.Set();
-                release.Wait(TestContext.Current.CancellationToken);
+                    reached.Set();
+                if (current > limit)
+                    exceeded.Set();
+
+                // Until as many run as may, then long enough for another one to join, if anything lets it.
+                reached.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+                exceeded.Wait(TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
             },
             PhysicalFlushCompleted = () => Interlocked.Decrement(ref active)
         };
@@ -438,9 +469,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         // all physical work and verifies the observed limit.
         writer.Commit();
 
-        Assert.InRange(observedMaximum, 1, limit);
-        if (limit > 1)
-            Assert.Equal(limit, observedMaximum);
+        Assert.Equal(limit, observedMaximum);
     }
 
     [Fact(Timeout = 30_000)]
@@ -609,12 +638,24 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     {
         string path = SubDir(nameof(EmptyCommittedIndex_RestoresSequenceNumberZero));
         var config = new IndexWriterConfig { TrackSequenceNumbers = true };
+        long afterOne;
+        using (var writer = new IndexWriter(new MMapDirectory(SubDir("sequence-of-one")), config))
+        {
+            writer.AddDocument(Document("1", "one"));
+            writer.Commit();
+            afterOne = writer.NextSequenceNumber;
+        }
 
         using (var writer = new IndexWriter(new MMapDirectory(path), config))
             writer.Commit();
 
+        // It goes on as a new index does.
         using var reopened = new IndexWriter(new MMapDirectory(path), config);
         Assert.Equal(0, reopened.NextSequenceNumber);
+        reopened.AddDocument(Document("1", "one"));
+        reopened.Commit();
+        Assert.Equal(afterOne, reopened.NextSequenceNumber);
+        Assert.NotEqual(0, afterOne);
     }
 #pragma warning restore CS0618
 
@@ -623,14 +664,16 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     {
         using var fatalEntered = new ManualResetEventSlim();
         using var releaseFatal = new ManualResetEventSlim();
+        var owner = new StrongBox<IndexWriter>();
         using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(FatalReconciliation_ReleasesBackpressureForAlreadyAdmittedProducer))),
             new IndexWriterConfig
             {
                 IndexingConcurrency = 2,
                 MaxQueuedDocs = 1,
                 MaxBufferedDocs = 100,
-                DefaultAnalyser = new BackpressureFailureAnalyser(fatalEntered, releaseFatal)
+                DefaultAnalyser = new BackpressureFailureAnalyser(fatalEntered, releaseFatal, owner)
             });
+        owner.Value = writer;
 
         Task fatal = StartBlockingProducer(() => writer.AddDocument(Document("fatal", "fatal")));
         await WaitForSignalAsync(fatalEntered, TestContext.Current.CancellationToken);
@@ -670,6 +713,10 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         accepted.Add(new NumericField("rank", 1));
         writer.AddDocument(accepted);
         writer.Commit();
+
+        using var searcher = new IndexSearcher(new MMapDirectory(SubDir(nameof(BlockIndexSortRejectionBeforeMutation_DoesNotPoisonWriter))));
+        searcher.AssertFinds(new MatchAllDocsQuery(), 0);
+        searcher.AssertFinds(new TermQuery("id", "after"), 0);
     }
 
     [Fact]
@@ -686,6 +733,10 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
 
         writer.AddDocument(Document("after", "ordinary"));
         writer.Commit();
+
+        using var searcher = new IndexSearcher(new MMapDirectory(SubDir(nameof(OversizedBlockRejectionBeforeMutation_DoesNotPoisonWriter))));
+        searcher.AssertFinds(new MatchAllDocsQuery(), 0);
+        searcher.AssertFinds(new TermQuery("id", "after"), 0);
     }
 
     [Fact(Timeout = 30_000)]
@@ -738,7 +789,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     }
 
     [Fact(Timeout = 30_000)]
-    public void RetainedMemoryPressure_DoesNotWaitForAlreadyCompletedFlush()
+    public void RetainedMemoryPressure_KeepsEveryDocument()
     {
         var config = new IndexWriterConfig
         {
@@ -746,12 +797,16 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             MaxConcurrentFlushes = 1,
             MaxQueuedBytes = 1
         };
-        using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(RetainedMemoryPressure_DoesNotWaitForAlreadyCompletedFlush))), config);
+        using var writer = new IndexWriter(new MMapDirectory(SubDir(nameof(RetainedMemoryPressure_KeepsEveryDocument))), config);
 
         for (int i = 0; i < 32; i++)
             writer.AddDocument(Document(i.ToString(System.Globalization.CultureInfo.InvariantCulture), "fast flush"));
 
         writer.Commit();
+
+        using var searcher = new IndexSearcher(new MMapDirectory(SubDir(nameof(RetainedMemoryPressure_KeepsEveryDocument))));
+        for (int i = 0; i < 32; i++)
+            Assert.Equal(1, searcher.Count(new TermQuery("id", i.ToString(System.Globalization.CultureInfo.InvariantCulture))));
     }
 
     [Fact(Timeout = 30_000)]
@@ -805,7 +860,13 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         lock (writer.WriteLock)
             Assert.Throws<IOException>(writer.FlushCoordinator.DrainAndPublish);
 
-        Assert.Single(writer.CommittedSegments);
+        // Of the two documents, the one whose flush succeeded.
+        var published = Assert.Single(writer.CommittedSegments);
+        using var directory = new MMapDirectory(SubDir(nameof(PublishCompletedPrefix_RemovesSuccessfulStateBeforeLaterFailure)));
+        using var segment = new SegmentReader(directory, published);
+        Assert.Equal(1, segment.MaxDoc);
+        Assert.Equal(1, segment.GetDocFreq("id", "first"));
+        Assert.Equal(0, segment.GetDocFreq("id", "second"));
     }
 
     [Fact(Timeout = 30_000)]
@@ -863,7 +924,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
     }
 
     [Fact]
-    public void DetachedFlushBatch_ReturnsOwnedBuffersExactlyOnce()
+    public void DetachedFlushBatch_CleansUpOnce()
     {
         var analyser = new StandardAnalyser();
         var dwpt = new DocumentsWriterPerThread(analyser, new Dictionary<string, IAnalyser>(),
@@ -1044,6 +1105,11 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
 
         writer.AddDocument(Document("after", "usable"));
         writer.Commit();
+
+        using var searcher = new IndexSearcher(new MMapDirectory(SubDir(nameof(ConcurrentVectorDimensionRejection_RemainsRecoverable))));
+        Assert.Equal(2, searcher.Count(new MatchAllDocsQuery()));
+        Assert.Equal(1, searcher.Count(new TermQuery("id", "accepted")));
+        Assert.Equal(1, searcher.Count(new TermQuery("id", "after")));
     }
 
     private string SubDir(string name)
@@ -1130,7 +1196,24 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         }
     }
 
-    private sealed class ThrowingAnalyser(ManualResetEventSlim lowEntered) : IThreadLocalAnalyser
+    /// <summary>
+    /// Makes the buffer this thread is adding to refuse a word. The words before it cannot be taken back, so the writer
+    /// has to stop. A failure of the analyser alone costs only its own document.
+    /// </summary>
+    private static void FailFatally(IndexWriter writer, ISpanTokenSink sink, string message)
+    {
+        writer.DwptPool!.Single(Monitor.IsEntered).Postings.Freeze();
+        try
+        {
+            sink.Add("word", 0, 4);
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new InvalidOperationException(message, exception);
+        }
+    }
+
+    private sealed class ThrowingAnalyser(ManualResetEventSlim lowEntered, StrongBox<IndexWriter> owner) : IThreadLocalAnalyser
     {
         public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
         {
@@ -1139,11 +1222,11 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             else if (input.SequenceEqual("fatal-high") && !lowEntered.Wait(TimeSpan.FromSeconds(10)))
                 throw new TimeoutException("The lower document did not start.");
             if (input.StartsWith("fatal"))
-                throw new InvalidOperationException(input.ToString());
+                FailFatally(owner.Value!, sink, input.ToString());
             sink.Add(input, 0, input.Length);
         }
 
-        public IAnalyser CreateThreadLocalAnalyser() => new ThrowingAnalyser(lowEntered);
+        public IAnalyser CreateThreadLocalAnalyser() => new ThrowingAnalyser(lowEntered, owner);
     }
 
     private sealed class BlockingFailureAnalyser : IThreadLocalAnalyser
@@ -1151,12 +1234,15 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         private readonly ManualResetEventSlim _ordinaryEntered;
         private readonly ManualResetEventSlim _releaseOrdinary;
         private readonly ManualResetEventSlim _fatalEntered;
+        private readonly StrongBox<IndexWriter> _owner;
 
         public BlockingFailureAnalyser(
             ManualResetEventSlim ordinaryEntered,
             ManualResetEventSlim releaseOrdinary,
-            ManualResetEventSlim fatalEntered)
+            ManualResetEventSlim fatalEntered,
+            StrongBox<IndexWriter> owner)
         {
+            _owner = owner;
             _ordinaryEntered = ordinaryEntered;
             _releaseOrdinary = releaseOrdinary;
             _fatalEntered = fatalEntered;
@@ -1173,7 +1259,7 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             else if (input.SequenceEqual("fatal".AsSpan()))
             {
                 _fatalEntered.Set();
-                throw new InvalidOperationException("fatal");
+                FailFatally(_owner.Value!, sink, "fatal");
             }
 
             sink.Add(input, 0, input.Length);
@@ -1182,16 +1268,19 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         public IAnalyser CreateThreadLocalAnalyser() => new BlockingFailureAnalyser(
             _ordinaryEntered,
             _releaseOrdinary,
-            _fatalEntered);
+            _fatalEntered,
+            _owner);
     }
 
     private sealed class BackpressureFailureAnalyser : IThreadLocalAnalyser
     {
         private readonly ManualResetEventSlim _fatalEntered;
         private readonly ManualResetEventSlim _releaseFatal;
+        private readonly StrongBox<IndexWriter> _owner;
 
-        public BackpressureFailureAnalyser(ManualResetEventSlim fatalEntered, ManualResetEventSlim releaseFatal)
+        public BackpressureFailureAnalyser(ManualResetEventSlim fatalEntered, ManualResetEventSlim releaseFatal, StrongBox<IndexWriter> owner)
         {
+            _owner = owner;
             _fatalEntered = fatalEntered;
             _releaseFatal = releaseFatal;
         }
@@ -1203,20 +1292,21 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
                 _fatalEntered.Set();
                 if (!_releaseFatal.Wait(TimeSpan.FromSeconds(10)))
                     throw new TimeoutException("The test did not release the fatal producer.");
-                throw new InvalidOperationException("fatal");
+                FailFatally(_owner.Value!, sink, "fatal");
             }
 
             sink.Add(input, 0, input.Length);
         }
 
-        public IAnalyser CreateThreadLocalAnalyser() => new BackpressureFailureAnalyser(_fatalEntered, _releaseFatal);
+        public IAnalyser CreateThreadLocalAnalyser() => new BackpressureFailureAnalyser(_fatalEntered, _releaseFatal, _owner);
     }
 
     private sealed class SimultaneousFatalAnalyser : IThreadLocalAnalyser
     {
         private readonly Barrier _barrier;
+        private readonly StrongBox<IndexWriter> _owner;
 
-        public SimultaneousFatalAnalyser(Barrier barrier) => _barrier = barrier;
+        public SimultaneousFatalAnalyser(Barrier barrier, StrongBox<IndexWriter> owner) => (_barrier, _owner) = (barrier, owner);
 
         public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
         {
@@ -1224,13 +1314,13 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
             {
                 if (!_barrier.SignalAndWait(TimeSpan.FromSeconds(10)))
                     throw new TimeoutException("The simultaneous fatal operations did not both reach analysis.");
-                throw new InvalidOperationException(input.ToString());
+                FailFatally(_owner.Value!, sink, input.ToString());
             }
 
             sink.Add(input, 0, input.Length);
         }
 
-        public IAnalyser CreateThreadLocalAnalyser() => new SimultaneousFatalAnalyser(_barrier);
+        public IAnalyser CreateThreadLocalAnalyser() => new SimultaneousFatalAnalyser(_barrier, _owner);
     }
 
     private sealed class UnsupportedAnalyser : IAnalyser
@@ -1280,7 +1370,13 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
 
         public IReadOnlyList<RecordingConfiguredAnalyser> OwnedInstances => _ownedInstances;
 
-        public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink) => sink.Add(input, 0, input.Length);
+        internal int Calls;
+
+        public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
+        {
+            Interlocked.Increment(ref Calls);
+            sink.Add(input, 0, input.Length);
+        }
 
         public IAnalyser CreateThreadLocalAnalyser()
         {

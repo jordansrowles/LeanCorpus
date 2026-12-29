@@ -51,6 +51,13 @@ public sealed class SearchAnalyticsTests : IClassFixture<TestDirectoryFixture>
         var events = analytics.GetRecentEvents(10);
         Assert.Equal(2, events.Count);
         Assert.All(events, e => Assert.Equal("TermQuery", e.QueryType));
+        Assert.All(events, static e =>
+        {
+            Assert.Equal(1, e.TotalHits);
+            Assert.False(string.IsNullOrEmpty(e.Query));
+            Assert.InRange(e.ElapsedMs, 0, 60_000);
+            Assert.InRange(e.Timestamp, DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow);
+        });
     }
 
     /// <summary>
@@ -83,7 +90,23 @@ public sealed class SearchAnalyticsTests : IClassFixture<TestDirectoryFixture>
 
         // Assert
         var events = analytics.GetRecentEvents(10);
-        Assert.True(events.Count <= 2);
+        Assert.Equal([0, 1], events.Select(static e => e.TotalHits));
+    }
+
+    [Fact(DisplayName = "Recent Events: The latest ones, oldest first, and only once")]
+    public void GetRecentEvents_ReturnsTheLatest()
+    {
+        var analytics = new SearchAnalytics(capacity: 5);
+        for (int hits = 1; hits <= 7; hits++)
+            analytics.Record(new MatchAllDocsQuery(), TimeSpan.FromMilliseconds(hits), hits, cacheHit: false);
+
+        Assert.Equal([6, 7], analytics.GetRecentEvents(2).Select(static e => e.TotalHits));
+        Assert.Empty(analytics.GetRecentEvents(0));
+        analytics.Record(new MatchAllDocsQuery(), TimeSpan.Zero, 8, cacheHit: true);
+        Assert.Equal([5, 8], analytics.GetRecentEvents(2).Select(static e => e.TotalHits));
+        Assert.Equal([3, 4], analytics.DrainEvents().Select(static e => e.TotalHits));
+        Assert.Empty(analytics.GetRecentEvents(10));
+        Assert.Throws<ArgumentOutOfRangeException>("count", () => analytics.GetRecentEvents(-1));
     }
 
     /// <summary>
@@ -117,8 +140,8 @@ public sealed class SearchAnalyticsTests : IClassFixture<TestDirectoryFixture>
         var json = sw.ToString();
 
         // Assert
-        Assert.StartsWith("[", json);
-        Assert.EndsWith("]", json);
-        Assert.Contains("TermQuery", json);
+        using var parsed = System.Text.Json.JsonDocument.Parse(json);
+        var exported = Assert.Single(parsed.RootElement.EnumerateArray());
+        Assert.Contains("TermQuery", exported.EnumerateObject().Select(static property => property.Value.ToString()));
     }
 }

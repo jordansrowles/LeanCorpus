@@ -121,7 +121,7 @@ public class SimilarityBenchmarks
         _absDiscountingSearcher?.Dispose();
     }
 
-    // --- Baseline  ---
+    #region Baseline
 
     [Benchmark(Baseline = true)]
     [BenchmarkCategory("similarity")]
@@ -140,7 +140,9 @@ public class SimilarityBenchmarks
         return _luceneBm25Searcher!.Search(q, TopN).TotalHits;
     }
 
-    // --- Classic TF-IDF  ---
+    #endregion
+
+    #region Classic TF-IDF
 
     [Benchmark]
     [BenchmarkCategory("similarity")]
@@ -157,7 +159,9 @@ public class SimilarityBenchmarks
         return _luceneTfIdfSearcher!.Search(q, TopN).TotalHits;
     }
 
-    // --- Language model (with Lucene.NET parity) ---
+    #endregion
+
+    #region Language model (with Lucene.NET parity)
 
     [Benchmark]
     [BenchmarkCategory("similarity")]
@@ -200,7 +204,9 @@ public class SimilarityBenchmarks
     public int LeanCorpus_AbsoluteDiscounting_TermQuery()
         => _absDiscountingSearcher!.Search(new TermQuery("body", "government"), TopN).TotalHits;
 
-    // --- Advanced variants (LeanCorpus only) ---
+    #endregion
+
+    #region Advanced variants (LeanCorpus only)
 
     [Benchmark]
     [BenchmarkCategory("similarity")]
@@ -237,7 +243,9 @@ public class SimilarityBenchmarks
     public int LeanCorpus_TfIdfDoubleNorm_TermQuery()
         => _tfIdfDoubleNormSearcher!.Search(new TermQuery("body", "government"), TopN).TotalHits;
 
-    // --- Boolean query variants ---
+    #endregion
+
+    #region Boolean query variants
 
     [Benchmark]
     [BenchmarkCategory("similarity")]
@@ -300,7 +308,9 @@ public class SimilarityBenchmarks
         return _bm25PlusSearcher!.Search(builder.Build(), TopN).TotalHits;
     }
 
-    // --- Index builders ---
+    #endregion
+
+    #region Index builders
 
     private void CreateLeanSearchers(LeanMMapDirectory directory)
     {
@@ -544,4 +554,6 @@ public class SimilarityBenchmarks
             }
         }
     }
+
+    #endregion
 }

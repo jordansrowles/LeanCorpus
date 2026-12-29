@@ -47,6 +47,7 @@ public sealed class ScratchBufferTests
         Assert.Equal(8, scratch.Length);
 
         context.ReturnScratchBuffer(scratch);
+        Assert.Equal(0, scratch.Length);
         // After return (dispose), further access is not safe; the buffer is returned to pool.
         // We can verify a second rent returns a fresh buffer.
         var scratch2 = context.RentScratchBuffer(256);

@@ -75,6 +75,9 @@ public sealed class LexiconTokeniserTests
         Assert.Equal(["Hello", "ภาษา", "ไทย", "world"], mixed.Select(static token => token.Text));
         Assert.Equal(ThaiTokeniser.ThaiType, mixed[1].Type);
         Assert.NotEqual(ThaiTokeniser.ThaiType, mixed[0].Type);
+        // The longest first word is not always on the path with the fewest: กขค+ง+จ against กข+คงจ.
+        var words = new ScriptDictionaryTokeniser(DictionaryScript.Thai, ["กขค", "กข", "ง", "จ", "คงจ"]);
+        Assert.Equal(["กข", "คงจ"], Texts(words, "กขคงจ"));
     }
 
     [Fact]
@@ -94,6 +97,7 @@ public sealed class LexiconTokeniserTests
     }
 
     [Theory]
+    [InlineData("th", DictionaryScript.Thai, "สุนัขจิ้งจอกที่ว่องไว", "สุนัขจิ้งจอก|ที่|ว่องไว", "thai")]
     [InlineData("lo", DictionaryScript.Lao, "ໝາຈອກທີ່ວ່ອງໄວ", "ໝາຈອກ|ທີ່|ວ່ອງໄວ", "lao")]
     [InlineData("my", DictionaryScript.Myanmar, "ကလေးများကြည့်နေကြသည်", "ကလေး|များ|ကြည့်|နေ|ကြ|သည်", "myanmar")]
     [InlineData("km", DictionaryScript.Khmer, "ក្មេងមើលបង្អួច", "ក្មេង|មើល|បង្អួច", "khmer")]
@@ -115,6 +119,11 @@ public sealed class LexiconTokeniserTests
 
         // Thai text is another script here, so it is one word-boundary token.
         Assert.Equal(["ภาษาไทย", "ໝາ"], Texts(lao, "ภาษาไทย ໝາ"));
+        // Not even when its dictionary has Thai words.
+        lao = new ScriptDictionaryTokeniser(DictionaryScript.Lao, ["ໝາ", "ภาษา", "ไทย"]);
+        var tokens = Tokens(lao, "ภาษาไทย ໝາ");
+        Assert.Equal(["ภาษาไทย", "ໝາ"], tokens.Select(static token => token.Text));
+        Assert.Equal([false, true], tokens.Select(static token => token.Type == ScriptDictionaryTokeniser.GetTokenType(DictionaryScript.Lao)));
         Assert.Throws<ArgumentException>(() => new ScriptDictionaryTokeniser(DictionaryScript.Lao, [" "]));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ScriptDictionaryTokeniser((DictionaryScript)42, ["a"]));
     }

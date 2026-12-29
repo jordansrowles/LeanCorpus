@@ -46,6 +46,9 @@ even when it ranks below the requested page. The page still fills up to
 MLT counts matches exhaustively to preserve these totals, including when
 Block-Max WAND is enabled for ordinary Boolean searches.
 
+In a `MultiReader`, the terms and their document frequencies come from all of
+its indexes, and only the source document itself is left out.
+
 ## See also
 
 - <xref:Rowles.LeanCorpus.Search.Queries.MoreLikeThisQuery>

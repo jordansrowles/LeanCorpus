@@ -50,12 +50,17 @@ public sealed class PostingsStoreIndexOptionsTests
         Assert.True(reader.MoveNext(out var second));
         Assert.Equal(1, second.Freq);
         Assert.False(reader.MoveNext(out _));
+        Assert.False(store.OpenProxReader(termId).ReadNext(out _));
     }
 
     [Fact(DisplayName = "Positions: widens term flags and preserves position order")]
     public void Positions_WidensTermFlagsAndPreservesPositionOrder()
     {
         using var store = new PostingsStore();
+        store.AddDocOnly("body", "term", 1);
+        Assert.Equal(PostingFlags.None, store.GetTermState(FindTerm(store, "body\0term")).Flags);
+        store.Add("body", "term", 2, 0, FieldIndexOptions.DocsAndFreqs, null, 0, 0);
+        Assert.Equal(PostingFlags.HasFreqs, store.GetTermState(FindTerm(store, "body\0term")).Flags);
         store.Add("body", "term", 5, 10, FieldIndexOptions.DocsAndFreqsAndPositions, null, 0, 0);
         store.Add("body", "term", 5, 20, FieldIndexOptions.DocsAndFreqsAndPositions, null, 0, 0);
         store.Add("body", "term", 10, 5, FieldIndexOptions.DocsAndFreqsAndPositions, null, 0, 0);
@@ -67,6 +72,10 @@ public sealed class PostingsStoreIndexOptionsTests
 
         var docs = store.OpenDocReader(termId);
         var prox = store.OpenProxReader(termId);
+        Assert.True(docs.MoveNext(out var documentsOnly));
+        Assert.Equal((1, 0), (documentsOnly.DocId, documentsOnly.PositionCount));
+        Assert.True(docs.MoveNext(out var frequencies));
+        Assert.Equal((2, 1, 0), (frequencies.DocId, frequencies.Freq, frequencies.PositionCount));
         Assert.True(docs.MoveNext(out var first));
         Assert.Equal(2, first.Freq);
         prox.StartDocument();
@@ -122,7 +131,7 @@ public sealed class PostingsStoreIndexOptionsTests
         Assert.False(prox.ReadNext(out _));
     }
 
-    [Fact(DisplayName = "Mixed options: retains qualified UTF-8 term bytes without per-term arrays")]
+    [Fact(DisplayName = "Mixed options: keeps a long term with its field as UTF-8")]
     public void MixedOptions_RetainsQualifiedUtf8TermBytes()
     {
         string term = new('λ', 300);

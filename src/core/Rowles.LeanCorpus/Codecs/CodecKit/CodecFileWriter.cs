@@ -217,7 +217,7 @@ public static class CodecFileWriter
             throw new ArgumentOutOfRangeException(nameof(checksumAlgorithm), checksumAlgorithm, "Unknown codec-file checksum algorithm.");
     }
 
-    private static CodecFileChecksumAlgorithm ToFrameChecksum(CodecChecksumPolicy policy)
+    internal static CodecFileChecksumAlgorithm ToFrameChecksum(CodecChecksumPolicy policy)
         => policy switch
         {
             CodecChecksumPolicy.None => CodecFileChecksumAlgorithm.None,
@@ -257,13 +257,14 @@ public sealed class CodecWriteSession : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_completed)
             throw new InvalidOperationException("The codec write session has already been completed.");
+        Output.ThrowIfFailed();
 
         long bodyLength = _output.Position - _bodyStart;
         ulong checksum = Output.GetChecksum();
-        _output.WriteInt64(bodyLength);
-        Span<byte> checksumBytes = stackalloc byte[sizeof(ulong)];
-        BinaryPrimitives.WriteUInt64LittleEndian(checksumBytes, checksum);
-        _output.WriteBytes(checksumBytes);
+        Span<byte> footer = stackalloc byte[CodecFileWriter.FooterLength];
+        BinaryPrimitives.WriteInt64LittleEndian(footer, bodyLength);
+        BinaryPrimitives.WriteUInt64LittleEndian(footer[sizeof(long)..], checksum);
+        Output.WriteToFrame(footer);
         _completed = true;
         Metadata = Metadata with { BodyLength = bodyLength, StoredChecksum = checksum };
     }
@@ -294,6 +295,7 @@ public sealed class CodecBodyOutput : IBufferWriter<byte>, IDisposable, ISequent
     private readonly IFileChecksumAccumulator _checksum;
     private readonly Func<bool> _isClosed;
     private byte[]? _buffer = ArrayPool<byte>.Shared.Rent(4096);
+    private bool _failed;
 
     internal CodecBodyOutput(IndexOutput output, IFileChecksumAccumulator checksum, Func<bool> isClosed)
     {
@@ -346,7 +348,27 @@ public sealed class CodecBodyOutput : IBufferWriter<byte>, IDisposable, ISequent
     {
         ThrowIfClosed();
         _checksum.Append(data);
-        _output.WriteBytes(data);
+        WriteToFrame(data);
+    }
+
+    /// <summary>Writes bytes of the body or the footer. After a failure, no one knows how much of them was written.</summary>
+    internal void WriteToFrame(ReadOnlySpan<byte> data)
+    {
+        try
+        {
+            _output.WriteBytes(data);
+        }
+        catch
+        {
+            _failed = true;
+            throw;
+        }
+    }
+
+    internal void ThrowIfFailed()
+    {
+        if (_failed)
+            throw new InvalidOperationException("A write to this codec frame failed, so it cannot be continued.");
     }
 
     public void Advance(int count)
@@ -385,8 +407,9 @@ public sealed class CodecBodyOutput : IBufferWriter<byte>, IDisposable, ISequent
         int required = Math.Max(sizeHint, 256);
         if (_buffer!.Length >= required)
             return;
+        byte[] larger = ArrayPool<byte>.Shared.Rent(required);
         ArrayPool<byte>.Shared.Return(_buffer);
-        _buffer = ArrayPool<byte>.Shared.Rent(required);
+        _buffer = larger;
     }
 
     private void ThrowIfClosed()
@@ -394,6 +417,7 @@ public sealed class CodecBodyOutput : IBufferWriter<byte>, IDisposable, ISequent
         ObjectDisposedException.ThrowIf(_buffer is null, this);
         if (_isClosed())
             throw new InvalidOperationException("The codec write session is no longer writable.");
+        ThrowIfFailed();
     }
 }
 

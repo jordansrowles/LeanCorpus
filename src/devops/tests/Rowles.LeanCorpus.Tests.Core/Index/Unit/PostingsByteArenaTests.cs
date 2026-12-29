@@ -92,9 +92,12 @@ public sealed class PostingsByteArenaTests
 
         var copyReader = arena.OpenReader(cursor);
         AssertInvalidCopy(ref copyReader, 30);
+        // Nothing was read: all that is there can still be.
+        copyReader.CopyBytes(new byte[29]);
 
         var skipReader = arena.OpenReader(cursor);
         AssertInvalidSkip(ref skipReader, 30);
+        skipReader.SkipBytes(29);
     }
 
     [Fact]

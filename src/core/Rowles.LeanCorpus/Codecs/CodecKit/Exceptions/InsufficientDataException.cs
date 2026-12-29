@@ -1,7 +1,4 @@
-﻿using Rowles.LeanCorpus.Codecs.CodecKit.Enums;
-using System;
-
-namespace Rowles.LeanCorpus.Codecs.CodecKit.Exceptions;
+﻿namespace Rowles.LeanCorpus.Codecs.CodecKit.Exceptions;
 
 /// <summary>Not enough bytes available to decode the expected value.</summary>
 public sealed class InsufficientDataException : CodecFormatException

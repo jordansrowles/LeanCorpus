@@ -47,7 +47,10 @@ public sealed class BenchmarkWorkloadCommandServiceTests
                 Path.Combine(result.RunDirectory!, "workload-report.json"), TestContext.Current.CancellationToken));
             var child = Assert.Single(report.RootElement.GetProperty("children").EnumerateArray());
             Assert.Equal("Incomplete", child.GetProperty("outcome").GetString());
-            Assert.Equal(64, child.GetProperty("checkpointSha256").GetString()!.Length);
+            string checkpoint = Path.Combine(result.RunDirectory!, Assert.Single(manifest.Artifacts, static artifact => artifact.EndsWith("terminal.json.partial", StringComparison.Ordinal)));
+            Assert.Equal(StoppedChildProcessRunner.Checkpoint, await File.ReadAllTextAsync(checkpoint, TestContext.Current.CancellationToken));
+            Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(StoppedChildProcessRunner.Checkpoint))),
+                child.GetProperty("checkpointSha256").GetString());
             Assert.Equal(expectedState.ToString(), report.RootElement.GetProperty("outcome").GetString());
             Assert.False(report.RootElement.GetProperty("eligibleForRatio").GetBoolean());
         }
@@ -68,6 +71,13 @@ public sealed class BenchmarkWorkloadCommandServiceTests
         Assert.False(BenchmarkWorkloadCommandService.HasSemanticParity([left, right with { VerifiedLogicalIds = ["id-2"] }]));
         Assert.False(BenchmarkWorkloadCommandService.HasSemanticParity([left, right with { Outcome = "TimedOut" }]));
         Assert.False(BenchmarkWorkloadCommandService.HasSemanticParity([left, left]));
+        Assert.False(BenchmarkWorkloadCommandService.HasSemanticParity([left, right with { DatasetSha256 = new string('b', 64) }]));
+        Assert.False(BenchmarkWorkloadCommandService.HasSemanticParity([left with { DatasetSha256 = null }, right with { DatasetSha256 = null }]));
+        Assert.False(BenchmarkWorkloadCommandService.HasSemanticParity([left with { Outcome = "Cancelled" }, right]));
+        Assert.False(BenchmarkWorkloadCommandService.HasSemanticParity([left with { VerifiedLogicalIds = [] }, right with { VerifiedLogicalIds = [] }]));
+        Assert.False(BenchmarkWorkloadCommandService.HasSemanticParity([left, right with { VerifiedLogicalIds = ["id-2", "id-1"] }]));
+        Assert.False(BenchmarkWorkloadCommandService.HasSemanticParity([left]));
+        Assert.False(BenchmarkWorkloadCommandService.HasSemanticParity([left, right, right]));
     }
 
     [Fact]
@@ -98,6 +108,21 @@ public sealed class BenchmarkWorkloadCommandServiceTests
             Assert.Equal(ids, evidence.VerifiedLogicalIds);
             Assert.Equal(64, evidence.OutputSha256!.Length);
 
+            // Every count has to be what the request asked for.
+            string[] counts = ["preloadedDocuments", "admittedDocuments", "committedDocuments", "visibleDocuments", "completedSearches", "failedOperations", "cancelledOperations"];
+            foreach (string count in counts)
+            {
+                var wrong = JsonSerializer.SerializeToNode(terminal)!;
+                wrong[count] = wrong[count]!.GetValue<int>() + 1;
+                File.WriteAllText(path, wrong.ToJsonString());
+                Assert.Contains("incomplete or incorrect", Assert.Throws<InvalidDataException>(() => BenchmarkWorkloadCommandService.ReadTerminal(path, input,
+                    "lucenenet", options, 0, 0, new string('b', 64), null)).Message, StringComparison.Ordinal);
+            }
+
+            File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(terminal));
+            Assert.Throws<InvalidDataException>(() => BenchmarkWorkloadCommandService.ReadTerminal(path, input,
+                "lucenenet", options, 0, 1, new string('b', 64), null));
+
             File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(Terminal(parsedInput.RootElement, ids, 2)));
             Assert.Throws<InvalidDataException>(() => BenchmarkWorkloadCommandService.ReadTerminal(path, input,
                 "lucenenet", options, 0, 0, new string('b', 64), null));
@@ -126,14 +151,22 @@ public sealed class BenchmarkWorkloadCommandServiceTests
         });
         using var parsedInput = JsonDocument.Parse(input);
         var ids = Enumerable.Range(0, 32).Select(index => $"id-{index:D3}").ToArray();
-        var changed = JsonSerializer.SerializeToElement(new { schemaVersion = 1, engine = "leancorpus" });
-        var terminal = Terminal(changed, ids, 1);
         var path = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("devops-tests"), "workload-terminal-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
-            File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(terminal));
-            Assert.Throws<InvalidDataException>(() => BenchmarkWorkloadCommandService.ReadTerminal(path, input,
-                "lucenenet", options, 0, 0, new string('b', 64), null));
+            foreach (var field in parsedInput.RootElement.EnumerateObject())
+            {
+                var changed = System.Text.Json.Nodes.JsonNode.Parse(input)!.AsObject();
+                changed[field.Name] = "another";
+                var missing = System.Text.Json.Nodes.JsonNode.Parse(input)!.AsObject();
+                missing.Remove(field.Name);
+                foreach (var request in new[] { changed, missing })
+                {
+                    File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(Terminal(JsonSerializer.SerializeToElement(request), ids, 1)));
+                    Assert.Contains("differs from its input", Assert.Throws<InvalidDataException>(() => BenchmarkWorkloadCommandService.ReadTerminal(path, input,
+                        "lucenenet", options, 0, 0, new string('b', 64), null)).Message, StringComparison.Ordinal);
+                }
+            }
         }
         finally { File.Delete(path); }
     }
@@ -162,6 +195,8 @@ public sealed class BenchmarkWorkloadCommandServiceTests
 
     private sealed class StoppedChildProcessRunner(OutcomeKind childOutcome) : IProcessRunner
     {
+        public const string Checkpoint = "{\"schemaVersion\":1,\"outcome\":\"Running\"}";
+
         public Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(request.StandardOutputLogPath)!);
@@ -169,7 +204,7 @@ public sealed class BenchmarkWorkloadCommandServiceTests
             File.WriteAllText(request.StandardErrorLogPath, string.Empty);
             var isWorker = request.Arguments[0] == "run";
             if (isWorker)
-                File.WriteAllText(request.Arguments[^1] + ".partial", "{\"schemaVersion\":1,\"outcome\":\"Running\"}");
+                File.WriteAllText(request.Arguments[^1] + ".partial", Checkpoint);
             return Task.FromResult(new ProcessResult(isWorker ? childOutcome : OutcomeKind.Success,
                 isWorker ? null : 0, [], [], 0, 0, TimeSpan.FromMilliseconds(1),
                 request.StandardOutputLogPath, request.StandardErrorLogPath,

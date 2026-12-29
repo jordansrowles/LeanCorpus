@@ -26,6 +26,9 @@ public sealed class BenchmarkCommandPlannerTests
         Assert.Equal(
             ["--suite", "query", "--doccount", "500", "--job", "dry", "--filter", "*TermQueryBenchmarks*", "--min-iteration-count", "2"],
             invocation.Arguments);
+        Assert.Equal(
+            Path.Combine(checkout.RepositoryRoot, "src", "devops", "benchmarks", "Rowles.LeanCorpus.Benchmarks", "Rowles.LeanCorpus.Benchmarks.csproj"),
+            Path.GetFullPath(invocation.ProjectPath, checkout.RepositoryRoot));
     }
 
     [Fact]
@@ -49,8 +52,7 @@ public sealed class BenchmarkCommandPlannerTests
         var quick = BenchmarkCommandPlanner.Create(Options(suite: "core", strategy: "quick-compare"), configuration, checkout.RepositoryRoot);
 
         Assert.Equal(new BenchmarkTimeoutBudget(1440, 30, 1440, "strategy"), exhaustive.TimeoutBudget);
-        Assert.True(quick.TimeoutBudget.AggregateTimeoutMinutes < exhaustive.TimeoutBudget.AggregateTimeoutMinutes);
-        Assert.Equal(30, quick.TimeoutBudget.BuildTimeoutMinutes);
+        Assert.Equal(new BenchmarkTimeoutBudget(120, 30, 120, "strategy"), quick.TimeoutBudget);
     }
 
     [Fact]
@@ -72,6 +74,9 @@ public sealed class BenchmarkCommandPlannerTests
 
         Assert.Equal(100_000, deep.DocumentCount);
         Assert.Equal(new BenchmarkTimeoutBudget(1_440, 30, 1_440, "strategy"), deep.TimeoutBudget);
+        var deepInvocation = Assert.Single(deep.Invocations);
+        Assert.Equal("AsyncIndexingCapacityOneStressBenchmarks", deepInvocation.BenchmarkClass);
+        Assert.Contains("async-index-stress", deepInvocation.Arguments);
     }
 
     [Fact]
@@ -243,6 +248,22 @@ public sealed class BenchmarkCommandPlannerTests
         Assert.All(plan.Invocations, invocation => Assert.Contains("--filter", invocation.Arguments));
         Assert.Contains(plan.Invocations, invocation => invocation.Arguments.Contains("*CollapseAndFacetBenchmarks.LeanCorpus_SearchWithCollapse"));
         Assert.Contains(plan.Invocations, invocation => invocation.Arguments.Contains("*CollapseAndFacetBenchmarks.LuceneNet_SearchWithCollapse"));
+        // Each selector on its own takes something away.
+        var one = options with { Engine = "leancorpus" };
+        Assert.Equal(["collapse-complete-leancorpus"], Select(one).SelectedCaseIds);
+        Assert.Equal(["collapse-complete-lucenenet"], Select(options with { Case = "collapse-complete-lucenenet" }).SelectedCaseIds);
+        foreach (var nothing in new[]
+                 {
+                     one with { Case = "collapse-complete-lucenenet" },
+                     options with { Profile = "wikipedia-en-v1" },
+                     options with { WorkloadId = "another-workload" },
+                     options with { Area = "Index" },
+                     options with { Arguments = ["--filter", "*TermQueryBenchmarks*"] },
+                 })
+            Assert.Throws<InvalidOperationException>(() => Select(nothing));
+        Assert.Contains("--max-cases", Assert.Throws<InvalidOperationException>(() => Select(options with { MaxCases = 1 })).Message, StringComparison.Ordinal);
+
+        BenchmarkExecutionPlan Select(BenchmarkCommandOptions selected) => BenchmarkCommandPlanner.Create(selected, configuration, checkout.RepositoryRoot);
     }
 
     [Fact]

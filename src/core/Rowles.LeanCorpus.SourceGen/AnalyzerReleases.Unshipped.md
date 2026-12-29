@@ -5,4 +5,4 @@
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|------
-
+LCGEN014 | LeanCorpus.Mapping | Error | Invalid numeric encoding

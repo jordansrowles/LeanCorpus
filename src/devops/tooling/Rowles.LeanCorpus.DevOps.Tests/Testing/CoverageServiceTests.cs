@@ -78,13 +78,19 @@ public sealed class CoverageServiceTests
             Assert.Contains($"Technique={name}", selected.Filter, StringComparison.Ordinal);
             Assert.Contains("Coverage!=Skip", selected.Filter, StringComparison.Ordinal);
         }
+        string index = await File.ReadAllTextAsync(Path.Combine(result.RunDirectory!, "index.html"), TestContext.Current.CancellationToken);
+        Assert.Contains("<a href=\"html/index.html\">Complete report</a>", index, StringComparison.Ordinal);
+        foreach (var name in new[] { "PropertyBased", "StateMachine", "Metamorphic" })
+            Assert.Contains($"<a href=\"../{result.Manifest!.Inputs[$"technique.{name}"]}/html/index.html\">{name}</a>", index, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task MissingCoverageForOneOfTheSelectedSuitesFailsTheCompleteReport()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingCoverageForOneOfTheSelectedSuitesFailsTheCompleteReport(bool anotherSuiteReportsTwice)
     {
         using var checkout = new TemporaryCheckout();
-        var result = await CreateService(checkout, new RecordingTestExecutor(checkout.Root) { OmitLastCoverage = true },
+        var result = await CreateService(checkout, new RecordingTestExecutor(checkout.Root) { OmitLastCoverage = true, FirstReportsTwice = anotherSuiteReportsTwice },
             new RecordingProcessRunner()).RunAsync(Request(checkout, "all"), TestContext.Current.CancellationToken);
         Assert.Equal(OutcomeKind.InfrastructureFailure, result.CommandResult.Outcome);
         Assert.Equal(RunState.Failed, result.Manifest!.State);
@@ -321,6 +327,7 @@ public sealed class CoverageServiceTests
         public string? FailTechnique { get; init; }
         public bool WriteCoverage { get; init; } = true;
         public bool OmitLastCoverage { get; init; }
+        public bool FirstReportsTwice { get; init; }
         public OutcomeKind Outcome { get; init; } = OutcomeKind.Success;
 
         public Task<TestExecutorResult> RunAsync(TestExecutorRequest request, CancellationToken cancellationToken = default)
@@ -340,6 +347,8 @@ public sealed class CoverageServiceTests
                     Directory.CreateDirectory(targetDirectory);
                     File.WriteAllText(Path.Combine(targetDirectory,
                         $"{target.Suite}-{target.Framework}.coverage.cobertura.1.xml"), "<coverage />");
+                    if (FirstReportsTwice && ReferenceEquals(target, request.Targets[0]))
+                        File.WriteAllText(Path.Combine(targetDirectory, $"{target.Suite}-{target.Framework}.coverage.cobertura.2.xml"), "<coverage />");
                 }
             }
 

@@ -334,7 +334,7 @@ public sealed class QueryCache
                     builder.Append(')');
                     break;
                 case RrfQuery rrf:
-                    builder.Append("|k=").Append(rrf.K);
+                    builder.Append("|k=").Append(rrf.K).Append("|window=").Append(rrf.WindowSize);
                     foreach (var child in rrf.Queries)
                     {
                         builder.Append("(");

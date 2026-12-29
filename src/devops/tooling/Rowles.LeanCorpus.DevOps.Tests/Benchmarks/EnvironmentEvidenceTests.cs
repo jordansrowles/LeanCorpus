@@ -56,9 +56,9 @@ public sealed class EnvironmentEvidenceTests : IDisposable
         Assert.Equal(EnvironmentEvidence.Unknown, evidence.Source.WorkingTree);
         Assert.Equal(EnvironmentEvidence.Unknown, evidence.Runtime.SdkVersion);
         Assert.Equal(EnvironmentEvidence.Unknown, evidence.Runtime.TargetFramework);
-        Assert.Equal(EnvironmentEvidence.Unknown, evidence.Storage.FileSystem);
+        Assert.Equal(new EnvironmentStorage(EnvironmentEvidence.Unknown, Path.GetPathRoot(Path.GetFullPath(_directory))!, EnvironmentEvidence.Unknown, EnvironmentEvidence.Unknown), evidence.Storage);
         Assert.Equal(EnvironmentEvidence.Unknown, evidence.Virtualisation.Classification);
-        Assert.Equal("local", evidence.Runner.Provider);
+        Assert.Equal(new EnvironmentRunner("local", EnvironmentEvidence.Unknown, EnvironmentEvidence.Unknown, EnvironmentEvidence.Unknown), evidence.Runner);
         Assert.Equal(EnvironmentEvidence.CurrentSchemaVersion, evidence.SchemaVersion);
     }
 
@@ -80,8 +80,7 @@ public sealed class EnvironmentEvidenceTests : IDisposable
         Assert.Equal(new EnvironmentStorage("ext4", "/", "100", "40"), evidence.Storage);
         Assert.Equal("virtual", evidence.Virtualisation.Classification);
         Assert.Equal("kvm", evidence.Virtualisation.Hypervisor);
-        Assert.Equal("github-actions", evidence.Runner.Provider);
-        Assert.Equal("ubuntu24", evidence.Runner.Image);
+        Assert.Equal(new EnvironmentRunner("github-actions", EnvironmentEvidence.Unknown, "ubuntu24", "20261124.1"), evidence.Runner);
         Assert.Equal(new EnvironmentSource("abc123", "vnext", "clean"), evidence.Source);
         Assert.Equal("11.0.100", evidence.Runtime.SdkVersion);
         Assert.Equal("net11.0", evidence.Runtime.TargetFramework);
@@ -116,12 +115,34 @@ public sealed class EnvironmentEvidenceTests : IDisposable
         Assert.Contains("schema version 1", EnvironmentEvidence.Validate(path), StringComparison.Ordinal);
         await File.WriteAllTextAsync(path, "not json", TestContext.Current.CancellationToken);
         Assert.Contains("could not be read", EnvironmentEvidence.Validate(path), StringComparison.Ordinal);
+        // Every section and every ID on its own.
+        await evidence.WriteAsync(_directory, TestContext.Current.CancellationToken);
+        string whole = await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken);
+        foreach (string name in new[]
+                 {
+                     "source", "runtime", "operatingSystem", "hardware", "storage", "virtualisation", "runner",
+                     "environmentInstanceId", "environmentInstanceSource", "launchId"
+                 })
+        {
+            var damaged = System.Text.Json.Nodes.JsonNode.Parse(whole)!.AsObject();
+            damaged[name] = "";
+            await File.WriteAllTextAsync(path, damaged.ToJsonString(), TestContext.Current.CancellationToken);
+            Assert.Contains($"'{name}'", EnvironmentEvidence.Validate(path), StringComparison.Ordinal);
+            damaged.Remove(name);
+            await File.WriteAllTextAsync(path, damaged.ToJsonString(), TestContext.Current.CancellationToken);
+            Assert.Contains($"'{name}'", EnvironmentEvidence.Validate(path), StringComparison.Ordinal);
+        }
     }
 
     [Theory]
     [InlineData("Microsoft Corporation", "Virtual Machine", "hyper-v")]
     [InlineData("VMware, Inc.", "VMware7,1", "vmware")]
     [InlineData("Amazon EC2", "m6i.large", "aws-nitro")]
+    [InlineData("Google", "Google Compute Engine", "gce")]
+    [InlineData("innotek GmbH", "VirtualBox", "virtualbox")]
+    [InlineData("QEMU", "Standard PC (Q35 + ICH9, 2009)", "kvm")]
+    [InlineData("Red Hat", "KVM", "kvm")]
+    [InlineData("Microsoft Corporation", "Surface Laptop", "unknown")]
     [InlineData("Dell Inc.", "PowerEdge R650", "unknown")]
     public void Classifies_hypervisors_from_firmware_strings(string vendor, string product, string expected)
         => Assert.Equal(expected, EnvironmentEvidence.ClassifyHypervisor(vendor, product));

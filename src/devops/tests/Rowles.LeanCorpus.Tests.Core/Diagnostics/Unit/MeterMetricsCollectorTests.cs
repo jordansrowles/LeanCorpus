@@ -94,20 +94,16 @@ public sealed class MeterMetricsCollectorTests : IDisposable
     [Fact(DisplayName = "Latency Histogram: Buckets Correctly")]
     public void LatencyHistogram_BucketsCorrectly()
     {
-        _collector.RecordSearchLatency(TimeSpan.FromMilliseconds(0.5));  // bucket 0 (<1ms)
-        _collector.RecordSearchLatency(TimeSpan.FromMilliseconds(3));    // bucket 1 (<5ms)
-        _collector.RecordSearchLatency(TimeSpan.FromMilliseconds(7));    // bucket 2 (<10ms)
-        _collector.RecordSearchLatency(TimeSpan.FromMilliseconds(30));   // bucket 3 (<50ms)
-        _collector.RecordSearchLatency(TimeSpan.FromMilliseconds(2000)); // bucket 7 (>=1000ms)
+        // Each limit belongs to the bucket above it.
+        double[] limits = [1, 5, 10, 50, 100, 500, 1000];
+        foreach (double limit in limits)
+        {
+            _collector.RecordSearchLatency(TimeSpan.FromMilliseconds(limit) - TimeSpan.FromTicks(1));
+            _collector.RecordSearchLatency(TimeSpan.FromMilliseconds(limit));
+        }
+        _collector.RecordSearchLatency(TimeSpan.Zero);
 
-        var snap = _collector.GetSnapshot();
-        Assert.NotNull(snap.LatencyHistogram);
-        Assert.Equal(8, snap.LatencyHistogram.Length);
-        Assert.Equal(1, snap.LatencyHistogram[0]);
-        Assert.Equal(1, snap.LatencyHistogram[1]);
-        Assert.Equal(1, snap.LatencyHistogram[2]);
-        Assert.Equal(1, snap.LatencyHistogram[3]);
-        Assert.Equal(1, snap.LatencyHistogram[7]);
+        Assert.Equal([2, 2, 2, 2, 2, 2, 2, 1], _collector.GetSnapshot().LatencyHistogram);
     }
 
     /// <summary>
@@ -225,10 +221,14 @@ public sealed class MeterMetricsCollectorTests : IDisposable
         collector.RecordVectorExactScan(vectorsScanned: 4, retiredHnswGraphIgnored: false);
         collector.RecordVectorExactScan(vectorsScanned: 3, retiredHnswGraphIgnored: true);
 
-        Assert.Contains(("leancorpus.vector.search.exact_scans", 1L), measurements);
-        Assert.Contains(("leancorpus.vector.search.exact_scanned_vectors", 4L), measurements);
-        Assert.Contains(("leancorpus.vector.search.exact_scanned_vectors", 3L), measurements);
-        Assert.Contains(("leancorpus.vector.search.retired_hnsw_exact_scans", 1L), measurements);
+        Assert.Equal(
+        [
+            ("leancorpus.vector.search.exact_scanned_vectors", 3L),
+            ("leancorpus.vector.search.exact_scanned_vectors", 4L),
+            ("leancorpus.vector.search.exact_scans", 1L),
+            ("leancorpus.vector.search.exact_scans", 1L),
+            ("leancorpus.vector.search.retired_hnsw_exact_scans", 1L),
+        ], measurements.Order());
 
         MetricsSnapshot snapshot = collector.GetSnapshot();
         Assert.Equal(2, snapshot.VectorExactScanCount);

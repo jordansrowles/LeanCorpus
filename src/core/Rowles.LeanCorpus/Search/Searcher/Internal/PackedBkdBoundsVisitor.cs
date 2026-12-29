@@ -9,13 +9,14 @@ internal struct PackedBkdBoundsVisitor : IPackedBkdIntersectVisitor
     private const int PackedPointLength = 2 * PackedBkdConfig.FixedBytesPerDimension;
     private readonly byte[] _minimum;
     private readonly byte[] _maximum;
-    private readonly RoaringBitmap _matchedDocuments;
+    // Null when every document has one point, so no document can come twice.
+    private readonly RoaringBitmap? _matchedDocuments;
     private readonly List<int> _documents;
 
     internal PackedBkdBoundsVisitor(
         ReadOnlySpan<byte> minimum,
         ReadOnlySpan<byte> maximum,
-        RoaringBitmap matchedDocuments,
+        RoaringBitmap? matchedDocuments,
         List<int> documents)
     {
         if (minimum.Length != PackedPointLength)
@@ -29,7 +30,6 @@ internal struct PackedBkdBoundsVisitor : IPackedBkdIntersectVisitor
                 throw new ArgumentException("Each packed minimum must not exceed its corresponding maximum.", nameof(minimum));
         }
 
-        ArgumentNullException.ThrowIfNull(matchedDocuments);
         ArgumentNullException.ThrowIfNull(documents);
         _minimum = minimum.ToArray();
         _maximum = maximum.ToArray();
@@ -83,10 +83,13 @@ internal struct PackedBkdBoundsVisitor : IPackedBkdIntersectVisitor
 
     private void AddDocument(int docId)
     {
-        if (_matchedDocuments.Contains(docId))
-            return;
+        if (_matchedDocuments is not null)
+        {
+            if (_matchedDocuments.Contains(docId))
+                return;
+            _matchedDocuments.Add(docId);
+        }
 
-        _matchedDocuments.Add(docId);
         _documents.Add(docId);
     }
 }

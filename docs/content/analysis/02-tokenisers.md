@@ -21,7 +21,7 @@ Tokenisers split raw text into token boundaries. Choose based on the input struc
 | `UrlEmailTokeniser` | Preserves URLs, emails, hashtags, and mentions using Unicode-aware word heuristics; it does not claim UAX #29 conformance. Thai opt-in |
 | `ThaiTokeniser` | Thai segmentation with dictionary. Needs a lexicon loaded from file or stream |
 | `PatternTokeniser` | Regex-based tokenisation. Accepts a pattern string and optional group index |
-| `MediaWikiTokeniser` | MediaWiki markup: headings, links, categories, citations |
+| `MediaWikiTokeniser` | MediaWiki markup: headings, bold and italic text, links, categories, citations. Each word gets the type of its markup. Bold, italic and external links end on their own line |
 
 Thai delegation in `IcuTokeniser` and `UrlEmailTokeniser` preserves the nested tokeniser's position increments, graph position lengths, types and payloads. Only character offsets are shifted back to the original input.
 

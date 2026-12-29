@@ -24,7 +24,6 @@ public struct BlockPostingsEnum : IDisposable
     // Skip data
     private readonly SkipEntry[] _skipEntries;
     private readonly int _skipCount;
-    private readonly bool _hasPositions;
 
     // Current block state
     private readonly int[] _docIdBlock;
@@ -64,6 +63,11 @@ public struct BlockPostingsEnum : IDisposable
     /// Creates a BlockPostingsEnum positioned before the first document.
     /// Call <see cref="NextDoc"/> to advance to the first document.
     /// </summary>
+    /// <param name="docInput">The file with the postings.</param>
+    /// <param name="docStartOffset">Where the first block starts.</param>
+    /// <param name="skipOffset">Where the number of skip entries is, which come after it.</param>
+    /// <param name="docFreq">How many documents the list has.</param>
+    /// <param name="hasPositions">Whether each skip entry also has an offset in a file of positions, which is passed over. No index is written that way.</param>
     public static BlockPostingsEnum Create(IndexInput docInput, long docStartOffset,
         long skipOffset, int docFreq, bool hasPositions = false)
     {
@@ -74,34 +78,39 @@ public struct BlockPostingsEnum : IDisposable
         if (skipCount < 0)
             throw new InvalidDataException("Postings data is corrupt: negative skip count.");
         // Every full block has an entry, and decoding needs all of them: a block without one is read as a tail.
-        if (skipCount > docFreq / BlockSize)
-            throw new InvalidDataException("Postings data is corrupt: skip count exceeds the document frequency.");
+        if (skipCount != Math.Max(docFreq, 0) / BlockSize)
+            throw new InvalidDataException("Postings data is corrupt: skip count does not match the document frequency.");
+        // Callers reserve memory for every document next, so the entries must be there.
+        if (skipCount > (docInput.Length - cursor) / (hasPositions ? 23 : 15))
+            throw new InvalidDataException("Postings data is corrupt: the skip entries do not fit in the file.");
         var skipEntries = ArrayPool<SkipEntry>.Shared.Rent(Math.Max(skipCount, 1));
         for (int i = 0; i < skipCount; i++)
         {
+            int lastDocId = reader.ReadInt32(ref cursor);
+            long docByteOffset = reader.ReadInt64(ref cursor);
+            if (hasPositions)
+                cursor += sizeof(long);
             skipEntries[i] = new SkipEntry
             {
-                LastDocId = reader.ReadInt32(ref cursor),
-                DocByteOffset = reader.ReadInt64(ref cursor),
-                PosFileOffset = hasPositions ? reader.ReadInt64(ref cursor) : 0,
+                LastDocId = lastDocId,
+                DocByteOffset = docByteOffset,
                 MaxFreqInBlock = (ushort)(reader.ReadByte(ref cursor) | (reader.ReadByte(ref cursor) << 8)),
                 MaxNormInBlock = reader.ReadByte(ref cursor)
             };
         }
 
         return new BlockPostingsEnum(docInput, docStartOffset, docFreq,
-            skipEntries, skipCount, hasPositions);
+            skipEntries, skipCount);
     }
 
     private BlockPostingsEnum(IndexInput docInput, long docStartOffset, int docFreq,
-        SkipEntry[] skipEntries, int skipCount, bool hasPositions)
+        SkipEntry[] skipEntries, int skipCount)
     {
         _docInput = docInput;
         _docStartOffset = docStartOffset;
         _docFreq = docFreq;
         _skipEntries = skipEntries;
         _skipCount = skipCount;
-        _hasPositions = hasPositions;
 
         _docIdBlock = ArrayPool<int>.Shared.Rent(BlockSize);
         _freqBlock = ArrayPool<int>.Shared.Rent(BlockSize);
@@ -151,6 +160,23 @@ public struct BlockPostingsEnum : IDisposable
         }
 
         return DocId;
+    }
+
+    /// <summary>Reads every document and its frequency, from the first on.</summary>
+    internal void ReadAll(Span<int> docIds, Span<int> frequencies)
+    {
+        Reset();
+        while (_blockStart + _blockCount < _docFreq)
+        {
+            _blockStart += _blockCount;
+            DecodeBlockAt(_blockStart);
+            _docIdBlock.AsSpan(0, _blockCount).CopyTo(docIds[_blockStart..]);
+            var target = frequencies.Slice(_blockStart, _blockCount);
+            for (int i = 0; i < target.Length; i++)
+                target[i] = _freqBlock[i] + 1;
+        }
+
+        _exhausted = true;
     }
 
     /// <summary>
@@ -302,7 +328,7 @@ public struct BlockPostingsEnum : IDisposable
         if (remaining >= BlockSize && blockIndex < _skipCount)
             DecodeFullBlockAtCurrentPosition();
         else
-            DecodeTailAtCurrentPosition();
+            DecodeTailAtCurrentPosition(remaining);
 
         _nextBlockOffset = _cursorPosition;
     }
@@ -353,7 +379,7 @@ public struct BlockPostingsEnum : IDisposable
         _blockCount = BlockSize;
     }
 
-    private void DecodeTailAtCurrentPosition()
+    private void DecodeTailAtCurrentPosition(int remaining)
     {
         using var reader = _docInput.BeginReadSession();
         int tailCount = reader.ReadVarInt(ref _cursorPosition);
@@ -363,6 +389,9 @@ public struct BlockPostingsEnum : IDisposable
         if (tailCount > BlockSize)
             throw new InvalidDataException(
                 $"Postings data is corrupt: tailCount={tailCount} exceeds BlockSize={BlockSize}.");
+        if (tailCount != remaining)
+            throw new InvalidDataException(
+                $"Postings data is corrupt: the last block has {tailCount} documents instead of {remaining}.");
         int prevDocId = _currentBlockIndex > 0 && _currentBlockIndex <= _skipCount
             ? _skipEntries[_currentBlockIndex - 1].LastDocId : 0;
 

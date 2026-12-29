@@ -153,6 +153,7 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
             FileOpenRetry.FlushToDisk(output);
         }
         Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(path));
+        Assert.Equal(path, Assert.Single(DirtyFileTracker.Snapshot(root, static _ => true)).Path);
         DirtyFileTracker.Forget(path);
     }
 
@@ -206,6 +207,10 @@ public sealed class StorageFaultTests(ChaosDirectoryFixture fixture) : IClassFix
         writer.Commit();
         Assert.Same(fault, observer.Failure);
         Assert.True(writer.CurrentCommitGeneration > 0);
+        // A reader finds the commit under its name.
+        Assert.Equal(["segments_1"], System.IO.Directory.GetFiles(root, "segments_*").Select(Path.GetFileName));
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal(1, searcher.Search(new TermQuery("id", "first"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     [Theory]

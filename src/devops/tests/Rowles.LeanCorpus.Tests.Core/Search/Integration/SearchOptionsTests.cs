@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Search;
@@ -140,7 +141,8 @@ public sealed class SearchOptionsTests : IClassFixture<TestDirectoryFixture>
 
         Assert.False(bounded.IsPartial);
         Assert.Equal(plain.TotalHits, bounded.TotalHits);
-        Assert.Equal(plain.ScoreDocs.Length, bounded.ScoreDocs.Length);
+        Assert.Equal([5, 15, 25, 35, 45], plain.ScoreDocs.Select(static hit => hit.DocId));
+        Assert.Equal(plain.ScoreDocs, bounded.ScoreDocs);
     }
 
     /// <summary>
@@ -194,6 +196,12 @@ public sealed class SearchOptionsTests : IClassFixture<TestDirectoryFixture>
         var result = searcher.Search(query, topN: 10, opts);
 
         Assert.True(result.IsPartial);
+        Assert.Empty(result.ScoreDocs);
+
+        using var running = new CancellationTokenSource();
+        var whole = searcher.Search(query, topN: 10, new SearchOptions { CancellationToken = running.Token });
+        Assert.False(whole.IsPartial);
+        Assert.Equal([1, 11], whole.ScoreDocs.Select(static hit => hit.DocId));
     }
 
     /// <summary>
@@ -208,7 +216,8 @@ public sealed class SearchOptionsTests : IClassFixture<TestDirectoryFixture>
         var query = new TermQuery("body", "term1");
         var emitted = searcher.SearchStreaming(query, perSegmentTopN: 64).ToList();
 
-        Assert.NotEmpty(emitted);
+        Assert.Equal([1, 11, 21], emitted.Select(static hit => hit.DocId));
+        Assert.Equal(searcher.Search(query, 10).ScoreDocs, emitted);
     }
 
     /// <summary>
@@ -260,17 +269,12 @@ public sealed class SearchOptionsTests : IClassFixture<TestDirectoryFixture>
     [Fact(DisplayName = "Search IEnumerable: StreamResults True Yields Per Segment")]
     public void Search_IEnumerable_StreamResults_True_YieldsResults()
     {
-        var dir = IndexSampleDocs("ienum_stream", 30);
-        using var searcher = new IndexSearcher(dir);
+        // The best document is in the second segment, but the first segment comes first.
+        using var index = SearchIndex.OfSegments(null, ["term payload payload payload", "payload"], ["term"]);
+        var query = new TermQuery("body", "term");
 
-        var query = new TermQuery("body", "term1");
-        var opts = new SearchOptions { StreamResults = true };
-        var emitted = searcher.Search(query, opts).ToList();
-
-        Assert.NotEmpty(emitted);
-        // All scores should be non-negative and doc IDs non-negative.
-        Assert.All(emitted, sd => Assert.True(sd.DocId >= 0));
-        Assert.All(emitted, sd => Assert.True(sd.Score >= 0));
+        Assert.Equal([0, 2], index.Searcher.Search(query, new SearchOptions { StreamResults = true }).Select(static hit => hit.DocId));
+        Assert.Equal([2, 0], index.Searcher.Search(query, new SearchOptions { StreamResults = false }).Select(static hit => hit.DocId));
     }
 
     /// <summary>
@@ -346,9 +350,8 @@ public sealed class SearchOptionsTests : IClassFixture<TestDirectoryFixture>
         await foreach (var sd in searcher.SearchAsync(query, opts, TestContext.Current.CancellationToken))
             emitted.Add(sd);
 
-        Assert.NotEmpty(emitted);
-        Assert.All(emitted, sd => Assert.True(sd.DocId >= 0));
-        Assert.All(emitted, sd => Assert.True(sd.Score >= 0));
+        Assert.Equal([1, 11, 21], emitted.Select(static hit => hit.DocId));
+        Assert.Equal(searcher.Search(query, 10).ScoreDocs, emitted);
     }
 
     /// <summary>

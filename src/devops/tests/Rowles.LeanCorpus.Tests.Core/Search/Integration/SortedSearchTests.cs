@@ -46,7 +46,8 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
         for (int i = 0; i < 5; i++)
         {
             var doc = new LeanDocument();
-            doc.Add(new TextField("body", "search engine"));
+            // The later ones have the better score.
+            doc.Add(new TextField("body", string.Join(' ', Enumerable.Repeat("search", i + 1)) + " engine"));
             writer.AddDocument(doc);
         }
         writer.Commit();
@@ -58,8 +59,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
 
         // Assert
         Assert.Equal(5, results.TotalHits);
-        for (int i = 1; i < results.ScoreDocs.Length; i++)
-            Assert.True(results.ScoreDocs[i].DocId > results.ScoreDocs[i - 1].DocId);
+        results.AssertRanking(0, 1, 2, 3, 4);
     }
 
     /// <summary>
@@ -95,9 +95,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
             var stored = searcher.GetStoredFields(sd.DocId);
             sortedPrices.Add(double.Parse(stored["price"][0], System.Globalization.CultureInfo.InvariantCulture));
         }
-        for (int i = 1; i < sortedPrices.Count; i++)
-            Assert.True(sortedPrices[i] >= sortedPrices[i - 1],
-                $"Expected {sortedPrices[i]} >= {sortedPrices[i - 1]} at position {i}");
+        Assert.Equal([9.99, 19.99, 29.99, 39.99, 49.99], sortedPrices);
     }
 
     /// <summary>
@@ -235,7 +233,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
         var dir = new MMapDirectory(SubDir("search_after"));
         using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
         {
-            for (int rank = 0; rank < 5; rank++)
+            foreach (int rank in new[] { 3, 0, 4, 1, 2 })
             {
                 var doc = new LeanDocument();
                 doc.Add(new TextField("body", "item"));
@@ -254,9 +252,10 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
             2,
             sort);
 
-        Assert.Equal(new[] { 0, 1 }, first.ScoreDocs.Select(static scoreDoc => scoreDoc.DocId));
-        Assert.Equal(new[] { 2, 3 }, second.ScoreDocs.Select(static scoreDoc => scoreDoc.DocId));
+        Assert.Equal(new[] { 1, 3 }, first.ScoreDocs.Select(static scoreDoc => scoreDoc.DocId));
+        Assert.Equal(new[] { 4, 0 }, second.ScoreDocs.Select(static scoreDoc => scoreDoc.DocId));
         Assert.Equal(5, second.TotalHits);
+        searcher.SearchAfter(second.ScoreDocs[^1], new TermQuery("body", "item"), 2, sort).AssertRanking(2);
     }
 
     [Fact(DisplayName = "Query Rescorer: Second Pass Promotes Matching Documents")]
@@ -346,6 +345,9 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
 
         Assert.Single(suggestions);
         Assert.Equal("apple", suggestions[0].Term);
+        // Without the filter both words fit, and without the analyser neither does.
+        Assert.Equal(["apple", "application"], AnalysingSuggester.Suggest(searcher, "APP", "body", new StandardAnalyser()).Select(static found => found.Term).Order(StringComparer.Ordinal));
+        Assert.Empty(AnalysingSuggester.Suggest(searcher, "APP", "body", new KeywordAnalyser()));
     }
 
     [Fact(DisplayName = "Free Text Suggester: Uses Phrase Context")]
@@ -416,7 +418,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
         for (int i = 0; i < 3; i++)
         {
             var doc = new LeanDocument();
-            doc.Add(new TextField("body", "search test"));
+            doc.Add(new TextField("body", string.Join(' ', Enumerable.Repeat("search", i + 1)) + " test"));
             writer.AddDocument(doc);
         }
         writer.Commit();
@@ -429,5 +431,7 @@ public sealed class SortedSearchTests : IClassFixture<TestDirectoryFixture>
 
         // Assert
         Assert.Equal(defaultResults.TotalHits, sortedResults.TotalHits);
+        sortedResults.AssertRanking(2, 1, 0);
+        Assert.Equal(defaultResults.ScoreDocs.Select(static hit => (hit.DocId, hit.Score)), sortedResults.ScoreDocs.Select(static hit => (hit.DocId, hit.Score)));
     }
 }

@@ -5,17 +5,16 @@ namespace Rowles.LeanCorpus.Analysis.Analysers;
 /// </summary>
 public sealed class KeywordAnalyser : IThreadLocalAnalyser, ITermNormaliser
 {
-    private readonly TokenTextCache _internCache;
     private readonly int _internCacheSize;
 
     /// <summary>
     /// Initialises a new <see cref="KeywordAnalyser"/>.
     /// </summary>
-    /// <param name="internCacheSize">Maximum number of token strings retained for reuse. Defaults to 4096.</param>
+    /// <param name="internCacheSize">Has no effect: the analyser passes tokens on without creating strings. It must not be negative.</param>
     public KeywordAnalyser(int internCacheSize = 4096)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(internCacheSize);
         _internCacheSize = internCacheSize;
-        _internCache = new TokenTextCache(internCacheSize);
     }
 
     /// <inheritdoc/>
@@ -24,7 +23,7 @@ public sealed class KeywordAnalyser : IThreadLocalAnalyser, ITermNormaliser
     public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
     {
         if (!input.IsEmpty)
-            sink.Add(_internCache.GetOrAdd(input).AsSpan(), 0, input.Length);
+            sink.Add(input, 0, input.Length);
     }
 
     /// <inheritdoc/>

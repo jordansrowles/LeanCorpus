@@ -12,16 +12,19 @@ public sealed class ManifestTests
     {
         var manifest = CreateManifest(
             parameters: [new DataForgeParameter("zeta", "last"), new DataForgeParameter("alpha", "first")],
-            dependencies: [new DataForgeDependencyVersion("z", "2"), new DataForgeDependencyVersion("a", "1")]);
+            dependencies: [new DataForgeDependencyVersion("z", "2"), new DataForgeDependencyVersion("a", "1")]) with
+        {
+            Summaries = [new DataForgeSummary("words", "3"), new DataForgeSummary("lines", "1")]
+        };
 
-        var bytes = DataForgeManifestCodec.ToCanonicalBytes(manifest);
-        var text = Encoding.UTF8.GetString(bytes);
-
-        Assert.StartsWith("{\"schemaVersion\":1,\"canonicalFormatVersion\":1,\"dataForgeVersion\":1,\"sourceKind\":\"Generated\"", text, StringComparison.Ordinal);
-        Assert.True(text.IndexOf("\"alpha\":\"first\"", StringComparison.Ordinal) < text.IndexOf("\"zeta\":\"last\"", StringComparison.Ordinal));
-        Assert.True(text.IndexOf("\"name\":\"a\"", StringComparison.Ordinal) < text.IndexOf("\"name\":\"z\"", StringComparison.Ordinal));
-        Assert.EndsWith("}\n", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("generatedAt", text, StringComparison.Ordinal);
+        Assert.Equal(
+            "{\"schemaVersion\":1,\"canonicalFormatVersion\":1,\"dataForgeVersion\":1,\"sourceKind\":\"Generated\"," +
+            "\"profileId\":\"profile\",\"profileVersion\":1,\"seed\":42,\"recordCount\":1," +
+            "\"parameters\":{\"alpha\":\"first\",\"zeta\":\"last\"}," +
+            "\"dependencies\":[{\"name\":\"a\",\"version\":\"1\"},{\"name\":\"z\",\"version\":\"2\"}]," +
+            $"\"logicalByteCount\":1,\"contentSha256\":\"{Hash}\",\"artefactSha256\":\"{Hash}\"," +
+            "\"summaries\":[{\"name\":\"words\",\"value\":\"3\"},{\"name\":\"lines\",\"value\":\"1\"}],\"source\":null}\n",
+            Encoding.UTF8.GetString(DataForgeManifestCodec.ToCanonicalBytes(manifest)));
     }
 
     [Fact]
@@ -53,6 +56,17 @@ public sealed class ManifestTests
         Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest() with { RecordCount = 10_000_001 }));
         Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest() with { ContentSha256 = string.Empty }));
         Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest() with { ArtefactSha256 = new string('A', 64) }));
+        foreach (string hash in new[] { string.Empty, new string('A', 64), new string('g', 64), new string('0', 63), new string('0', 65) })
+        {
+            Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest() with { ContentSha256 = hash }));
+            Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest() with { ArtefactSha256 = hash }));
+        }
+
+        const long largestRecord = 4_194_305;
+        foreach (long bytes in new[] { 0, -1, 2 * largestRecord + 1 })
+            Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest() with { RecordCount = 2, LogicalByteCount = bytes }));
+        DataForgeManifestCodec.Validate(CreateManifest() with { RecordCount = 2, LogicalByteCount = 2 * largestRecord });
+        DataForgeManifestCodec.Validate(CreateManifest() with { RecordCount = 10_000_000 });
     }
 
     [Fact]
@@ -81,16 +95,12 @@ public sealed class ManifestTests
     [Fact]
     public void Generated_manifests_reject_imported_source_metadata()
     {
-        var manifest = CreateManifest() with
+        foreach (string[] names in new string[][] { [], ["datasetId"], ["datasetVersion"], ["datasetId", "datasetVersion"], ["other"] })
         {
-            Source = new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                ["datasetId"] = "foreign-dataset",
-                ["datasetVersion"] = "1"
-            }
-        };
-
-        Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(manifest));
+            var manifest = CreateManifest() with { Source = names.ToDictionary(static name => name, static _ => "1", StringComparer.Ordinal) };
+            var exception = Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(manifest));
+            Assert.Contains("imported source metadata", exception.Message, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -143,6 +153,15 @@ public sealed class ManifestTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new DataForgeGenerationOptions(1, 10_000_001));
         Assert.Throws<ArgumentOutOfRangeException>(() => new DataForgeGenerationOptions(1, 1, new Dictionary<string, string> { [new string('k', 65)] = "v" }));
         Assert.Throws<ArgumentOutOfRangeException>(() => new DataForgeGenerationOptions(1, 1, new Dictionary<string, string> { ["key"] = new string('v', 1_025) }));
+        // The limits count bytes: each é takes two.
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DataForgeGenerationOptions(1, 1, new Dictionary<string, string> { [new string('é', 32) + "k"] = "v" }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DataForgeGenerationOptions(1, 1, new Dictionary<string, string> { ["key"] = new string('é', 512) + "v" }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DataForgeGenerationOptions(1, 1, new Dictionary<string, string> { [""] = "v" }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DataForgeGenerationOptions(1, 1, Enumerable.Range(0, 65).ToDictionary(static i => $"k{i}", static _ => "v")));
+        var largest = Enumerable.Range(0, 63).ToDictionary(static i => $"k{i}", static _ => "v");
+        largest[new string('é', 32)] = new string('é', 512);
+        var options = new DataForgeGenerationOptions(1, 10_000_000, largest);
+        Assert.Equal(largest.OrderBy(static pair => pair.Key, StringComparer.Ordinal), options.Parameters);
     }
 
     private static DataForgeManifest CreateManifest(

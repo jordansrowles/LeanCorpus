@@ -154,7 +154,7 @@ public sealed class IntervalsOrSource : IntervalsSource
         ArgumentNullException.ThrowIfNull(sources);
         if (sources.Length == 0)
             throw new ArgumentException("OR intervals must contain at least one child source.", nameof(sources));
-        _sources = sources;
+        _sources = [.. sources];
         Field = GetSharedField(_sources);
     }
 
@@ -196,7 +196,7 @@ public sealed class IntervalsOrderedSource : IntervalsSource
         if (sources.Length == 0)
             throw new ArgumentException("Ordered intervals must contain at least one child source.", nameof(sources));
         ArgumentOutOfRangeException.ThrowIfNegative(maxGaps);
-        _sources = sources;
+        _sources = [.. sources];
         Field = GetSharedField(_sources);
         MaxGaps = maxGaps;
     }
@@ -241,7 +241,7 @@ public sealed class IntervalsUnorderedSource : IntervalsSource
         if (sources.Length == 0)
             throw new ArgumentException("Unordered intervals must contain at least one child source.", nameof(sources));
         ArgumentOutOfRangeException.ThrowIfNegative(maxGaps);
-        _sources = sources;
+        _sources = [.. sources];
         Field = GetSharedField(_sources);
         MaxGaps = maxGaps;
     }

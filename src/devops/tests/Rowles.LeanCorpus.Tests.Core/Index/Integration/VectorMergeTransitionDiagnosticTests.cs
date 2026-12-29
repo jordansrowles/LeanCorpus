@@ -135,6 +135,8 @@ public sealed class VectorMergeTransitionDiagnosticTests : IDisposable
                 .ScoreDocs
                 .Select(hit => searcher.GetStoredFields(hit.DocId)["id"].Single())
                 .ToArray();
+            // Compared one by one, so any miss is a lost or changed vector.
+            Assert.Equal(expected.Order(StringComparer.Ordinal), actual.Order(StringComparer.Ordinal));
             recalls[group] = actual.Intersect(expected, StringComparer.Ordinal).Count() / (double)TopK;
             queries[group] = new { group, recallAt10 = recalls[group], expected, actual };
         }

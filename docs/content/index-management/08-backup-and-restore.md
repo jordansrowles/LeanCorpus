@@ -91,7 +91,7 @@ finally
 Snapshots retain near-real-time search visibility and do not implicitly commit.
 `BackupSnapshot` and `CreateBackupManifest` reject a snapshot whose segment or
 deletion state differs from its selected durable commit, including a snapshot
-created before the first commit. If writes race the commit and snapshot capture,
+created before the first commit. If writes or a finished merge come between the commit and the snapshot,
 commit again and capture a new snapshot before retrying the backup.
 
 Keep the snapshot only for the copy window. A long-lived snapshot pins old segment files and can increase disk use.
@@ -143,7 +143,7 @@ Console.WriteLine($"Restored {restore.RestoredFiles.Count} files.");
 
 The restored copy is checked before it is moved into place. If the check finds an error, restore throws an `InvalidDataException` that describes it and leaves the target as it was. Set `ValidateAfterRestore = false` only to recover what is left of a damaged backup, into an empty directory.
 
-Avoid restoring over a directory in use by a writer or searcher. Restoring to a fresh sibling directory gives you a clear rollback path and avoids mixed generations.
+Restore refuses to replace an index that a writer has open, and throws an `IOException`. Close searchers yourself: they are not detected. Restoring to a fresh sibling directory gives you a clear rollback path and avoids mixed generations.
 
 With `OverwriteTargetDirectory = true`, restore stages the backup in a sibling `<target>.restore.<id>.tmp` directory, moves the existing target aside to `<target>.retired.<id>.tmp`, then moves the staged copy into place and persists the parent directory. If that move or the directory barrier fails, restore attempts to put the previous target back and persist the parent directory. If rollback also fails, the exception reports both failures and identifies the target and retired paths. Stop writers and verify both locations before retrying or deleting either copy. If the process stops between the two moves, there is no target directory: rename the `.retired.<id>.tmp` directory back to the target name before you start anything that would create a new index there. The retired copy is deleted after a successful swap; if that clean-up fails, the retired directory stays beside the target and can be removed by hand.
 

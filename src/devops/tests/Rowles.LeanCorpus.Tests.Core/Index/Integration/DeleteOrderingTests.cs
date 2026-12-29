@@ -62,6 +62,7 @@ public sealed class DeleteOrderingTests : IClassFixture<TestDirectoryFixture>
 
         Assert.Equal(1, CommittedCount(path, new TermQuery("id", "x")));
         Assert.Equal(0, CommittedCount(path, new TermQuery("body", "old")));
+        Assert.Equal(["x"], MatchingIds(path, new TermQuery("body", "new")));
     }
 
     [Fact(DisplayName = "Delete Ordering: Soft Delete Then Add Keeps The Added Document")]
@@ -81,6 +82,7 @@ public sealed class DeleteOrderingTests : IClassFixture<TestDirectoryFixture>
 
         Assert.Equal(1, CommittedCount(path, new TermQuery("id", "x")));
         Assert.Equal(0, CommittedCount(path, new TermQuery("body", "old")));
+        Assert.Equal(["x"], MatchingIds(path, new TermQuery("body", "new")));
     }
 
     [Fact(DisplayName = "Delete Ordering: Automatic Flushes Between Delete And Add Keep Later Documents")]
@@ -190,6 +192,8 @@ public sealed class DeleteOrderingTests : IClassFixture<TestDirectoryFixture>
         }
 
         Assert.Equal(6, CommittedCount(path, new TermQuery("id", "x")));
+        for (int i = 0; i < 6; i++)
+            Assert.Equal(1, CommittedCount(path, new TermQuery("body", $"after{i}")));
         for (int i = 0; i < 4; i++)
             Assert.Equal(0, CommittedCount(path, new TermQuery("body", $"before{i}")));
     }
@@ -251,7 +255,9 @@ public sealed class DeleteOrderingTests : IClassFixture<TestDirectoryFixture>
         }
 
         Assert.Equal(0, CommittedCount(path, new TermQuery("body", "old")));
-        Assert.Equal(producers * perProducer, CommittedCount(path, new TermQuery("body", "new")));
+        Assert.Equal(
+            Enumerable.Range(0, producers).SelectMany(static p => Enumerable.Range(0, perProducer).Select(i => $"p{p}-{i}")).Order(StringComparer.Ordinal),
+            MatchingIds(path, new TermQuery("body", "new")));
     }
 
     #endregion
@@ -293,6 +299,7 @@ public sealed class DeleteOrderingTests : IClassFixture<TestDirectoryFixture>
         using var searcher = new IndexSearcher(directory, writer.GetNrtSegments());
         Assert.Equal(1, searcher.Count(new TermQuery("id", "x")));
         Assert.Equal(0, searcher.Count(new TermQuery("body", "old")));
+        Assert.Equal(1, searcher.Count(new TermQuery("body", "new")));
     }
 
     [Fact(DisplayName = "Updates: Must Clauses Replace Only Documents Matching Every Clause")]
@@ -537,6 +544,8 @@ public sealed class DeleteOrderingTests : IClassFixture<TestDirectoryFixture>
 
         Assert.Throws<NotSupportedException>(() => writer.DeleteDocuments(vector));
         Assert.Throws<NotSupportedException>(() => writer.DeleteDocuments(nested));
+        Assert.Throws<NotSupportedException>(() => writer.DeleteDocuments(new MoreLikeThisQuery(0, ["body"])));
+        Assert.Throws<NotSupportedException>(() => writer.DeleteDocuments(new RrfQuery().Add(new TermQuery("id", "a")).Add(new TermQuery("body", "x"))));
         Assert.Throws<NotSupportedException>(() => writer.UpdateDocuments(vector, Doc("a", "x")));
 
         // A rejected call queues nothing, so commits keep working.

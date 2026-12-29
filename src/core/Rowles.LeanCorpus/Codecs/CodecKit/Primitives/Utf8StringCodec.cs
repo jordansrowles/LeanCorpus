@@ -47,6 +47,11 @@ internal sealed class Utf8StringCodec : ICodec<string>
 
     public void Encode(string value, IBufferWriter<byte> writer, CodecContext context)
     {
+        if (_byteLength > context.Options.MaxStringBytes)
+            throw new LimitExceededException(
+                CodecErrorCode.Overflow, 0, context.CurrentPath,
+                "MaxStringBytes", _byteLength, context.Options.MaxStringBytes);
+
         int byteCount = Encoding.UTF8.GetByteCount(value);
         if (byteCount != _byteLength)
             throw new ArgumentException(

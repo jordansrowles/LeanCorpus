@@ -21,6 +21,9 @@ public sealed class RuntimeFailureTests
         try
         {
             runtime.Writer.AddDocument(Document());
+            runtime.MarkWrite();
+            Assert.True(runtime.Commits.Commit(refresh: true) is CommitPublished);
+            runtime.Writer.AddDocument(Document());
             long sequence = runtime.MarkWrite();
             runtime.Writer.PrepareCommit();
             runtime.Writer.Config.PreparedCommitPublicationSync = _ => throw failure;
@@ -31,7 +34,7 @@ public sealed class RuntimeFailureTests
             await Assert.ThrowsAsync<IOException>(async () => await runtime.Commits.WaitUntilCommittedAsync(sequence + 1, TestContext.Current.CancellationToken));
             using var operation = await handle.EnterOperationAsync(TestContext.Current.CancellationToken);
             using var old = runtime.Searchers.AcquireLease();
-            Assert.Equal(0, old.Searcher.Search(new MatchAllDocsQuery(), 10, TestContext.Current.CancellationToken).TotalHits);
+            Assert.Equal(1, old.Searcher.Search(new MatchAllDocsQuery(), 10, TestContext.Current.CancellationToken).TotalHits);
         }
         finally
         {
@@ -144,6 +147,8 @@ public sealed class RuntimeFailureTests
             Assert.False(handle.Runtime.Searchers.Refresh());
             Assert.True(handle.Health.IsDegraded);
             Assert.True(handle.Health.IsUsable);
+            using (var old = handle.Runtime.Searchers.AcquireLease())
+                Assert.Equal(1, old.Searcher.Search(new TermQuery("body", "retained"), 10, TestContext.Current.CancellationToken).TotalHits);
             foreach (var commit in saved)
                 await File.WriteAllBytesAsync(commit.Key, commit.Value, TestContext.Current.CancellationToken);
             handle.Runtime.Refresh();

@@ -29,8 +29,7 @@ public sealed class KoreanStemmer : IShareableSpanStemmer
     /// <remarks>Returns <paramref name="word"/> unchanged.</remarks>
     public int Stem(ReadOnlySpan<char> word, Span<char> output)
     {
-        word.CopyTo(output);
-        return word.Length;
+        return word.TryCopyTo(output) ? word.Length : -1;
     }
 
     /// <summary>Convenience overload returning the stemmed string.</summary>

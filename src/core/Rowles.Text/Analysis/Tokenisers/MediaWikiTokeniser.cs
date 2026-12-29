@@ -1,3 +1,5 @@
+using System.Buffers;
+
 namespace Rowles.LeanCorpus.Analysis.Tokenisers;
 
 /// <summary>
@@ -20,6 +22,8 @@ public sealed class MediaWikiTokeniser : IShareableSpanTokeniser
     public const string ItalicType = "mediawiki.italic";
     /// <summary>Token type emitted for MediaWiki citations.</summary>
     public const string CitationType = "mediawiki.citation";
+
+    private static readonly SearchValues<char> Openings = SearchValues.Create("[<'=");
 
     private readonly ISpanTokeniser _plainTokeniser;
     private readonly IcuTokeniser _icuTokeniser;
@@ -51,170 +55,206 @@ public sealed class MediaWikiTokeniser : IShareableSpanTokeniser
     public void Tokenise(ReadOnlySpan<char> input, ISpanTokenSink sink)
     {
         string text = input.ToString();
-        int i = 0;
-
-        while (i < text.Length)
+        var next = new NextOccurrences(text);
+        int plainStart = 0;
+        int index = 0;
+        while (index < text.Length)
         {
-            if (TryReadHeading(text, ref i, sink)
-                || TryReadTag(text, ref i, "<ref>", "</ref>", CitationType, sink)
-                || TryReadQuoted(text, ref i, "'''", BoldType, sink)
-                || TryReadQuoted(text, ref i, "''", ItalicType, sink)
-                || TryReadCategory(text, ref i, sink)
-                || TryReadInternalLink(text, ref i, sink)
-                || TryReadExternalLink(text, ref i, sink))
+            int distance = text.AsSpan(index).IndexOfAny(Openings);
+            if (distance < 0)
+                break;
+            index += distance;
+
+            // Quotes, brackets and equals signs that are not markup stay part of the plain text around them.
+            Markup markup = text[index] switch
             {
+                '=' => FindHeading(text, index, ref next),
+                '\'' => FindQuoted(text, ref index, ref next),
+                '<' => FindCitation(text, index, ref next),
+                _ => FindLink(text, index, ref next),
+            };
+            if (markup.Type is null)
+            {
+                index++;
                 continue;
             }
 
-            int next = FindNextSpecial(text, i);
-            if (next == i)
-            {
-                i++;
-                continue;
-            }
+            AddPlainText(text, plainStart, index, sink);
+            AddContent(text, markup, sink);
+            index = plainStart = markup.End;
+        }
 
-            _plainTokeniser.Tokenise(text.AsSpan(i, next - i), new UnicodeTokenisation.OffsetShiftingSink(sink, i));
-            i = next;
+        AddPlainText(text, plainStart, text.Length, sink);
+    }
+
+    private void AddPlainText(string text, int start, int end, ISpanTokenSink sink)
+    {
+        if (end > start)
+            _plainTokeniser.Tokenise(text.AsSpan(start, end - start), new UnicodeTokenisation.OffsetShiftingSink(sink, start));
+    }
+
+    private void AddContent(string text, in Markup markup, ISpanTokenSink sink)
+    {
+        int start = markup.ContentStart;
+        ISpanTokeniser tokeniser = _icuTokeniser;
+        if (markup.UrlEnd > 0)
+        {
+            sink.Add(text.AsSpan(start, markup.UrlEnd - start), start, markup.UrlEnd, ExternalLinkType);
+            start = markup.UrlEnd;
+            tokeniser = _plainTokeniser;
+        }
+
+        if (markup.ContentEnd > start)
+        {
+            tokeniser.Tokenise(text.AsSpan(start, markup.ContentEnd - start),
+                new UnicodeTokenisation.OffsetShiftingSink(sink, start, markup.Type));
         }
     }
 
-
-    private bool TryReadHeading(string text, ref int index, ISpanTokenSink sink)
+    private static Markup FindHeading(string text, int index, ref NextOccurrences next)
     {
-        if (text[index] != '=' || (index > 0 && text[index - 1] != '\n'))
-            return false;
+        if (index > 0 && text[index - 1] != '\n')
+            return default;
 
-        int markerLength = 0;
+        int markerLength = 1;
         while (index + markerLength < text.Length && text[index + markerLength] == '=' && markerLength < 6)
             markerLength++;
         if (markerLength < 2)
-            return false;
+            return default;
 
-        int lineEnd = text.IndexOf('\n', index);
-        if (lineEnd < 0)
-            lineEnd = text.Length;
-
-        string closing = new('=', markerLength);
-        int closingIndex = text.LastIndexOf(closing, lineEnd - 1, lineEnd - index, StringComparison.Ordinal);
-        if (closingIndex <= index + markerLength)
-            return false;
-
+        int lineEnd = next.LineEnd(index);
         int contentStart = index + markerLength;
-        int contentEnd = closingIndex;
-        while (contentStart < contentEnd && char.IsWhiteSpace(text[contentStart]))
-            contentStart++;
-        while (contentEnd > contentStart && char.IsWhiteSpace(text[contentEnd - 1]))
-            contentEnd--;
-
-        _icuTokeniser.Tokenise(text.AsSpan(contentStart, contentEnd - contentStart),
-            new UnicodeTokenisation.OffsetShiftingSink(sink, contentStart, HeadingType));
-        index = lineEnd;
-        return true;
+        int closing = text.AsSpan(index, lineEnd - index).LastIndexOf(text.AsSpan(index, markerLength)) + index;
+        return closing > contentStart ? new Markup(HeadingType, contentStart, closing, lineEnd) : default;
     }
 
-    private bool TryReadQuoted(string text, ref int index, string delimiter, string type, ISpanTokenSink sink)
+    /// <summary>
+    /// Finds bold and italic text, which ends on the line it starts on. Two quotes are italic, three bold and five both.
+    /// Other quotes before them belong to the text, and <paramref name="index"/> moves past them.
+    /// </summary>
+    private static Markup FindQuoted(string text, ref int index, ref NextOccurrences next)
     {
-        if (!text.AsSpan(index).StartsWith(delimiter, StringComparison.Ordinal))
-            return false;
+        int length = CountQuotes(text, index);
+        if (length == 1)
+            return default;
+        int delimiter = length switch { 2 => 2, 3 or 4 => 3, _ => 5 };
+        int contentStart = index + length;
+        int lineEnd = next.LineEnd(index);
+        bool italicEnded = false, boldEnded = false;
+        for (int at = contentStart; at < lineEnd;)
+        {
+            int distance = text.AsSpan(at, lineEnd - at).IndexOf('\'');
+            if (distance < 0)
+                break;
+            at += distance;
+            int closing = CountQuotes(text, at);
+            italicEnded |= closing is 2 or >= 5;
+            boldEnded |= closing >= 3;
+            if ((italicEnded || delimiter == 3) && (boldEnded || delimiter == 2))
+            {
+                index = contentStart - delimiter;
+                // Of four quotes, the first belongs to the text.
+                return new Markup(delimiter == 2 ? ItalicType : BoldType, contentStart, closing == 4 ? at + 1 : at, at + closing);
+            }
 
-        int contentStart = index + delimiter.Length;
-        int end = text.IndexOf(delimiter, contentStart, StringComparison.Ordinal);
-        if (end < 0)
-            return false;
+            at += closing;
+        }
 
-        _icuTokeniser.Tokenise(text.AsSpan(contentStart, end - contentStart),
-            new UnicodeTokenisation.OffsetShiftingSink(sink, contentStart, type));
-        index = end + delimiter.Length;
-        return true;
+        index = contentStart - 1;
+        return default;
     }
 
-    private bool TryReadTag(string text, ref int index, string startTag, string endTag, string type, ISpanTokenSink sink)
+    private static int CountQuotes(string text, int index)
     {
-        if (!text.AsSpan(index).StartsWith(startTag, StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        int contentStart = index + startTag.Length;
-        int end = text.IndexOf(endTag, contentStart, StringComparison.OrdinalIgnoreCase);
-        if (end < 0)
-            return false;
-
-        _icuTokeniser.Tokenise(text.AsSpan(contentStart, end - contentStart),
-            new UnicodeTokenisation.OffsetShiftingSink(sink, contentStart, type));
-        index = end + endTag.Length;
-        return true;
+        int distance = text.AsSpan(index).IndexOfAnyExcept('\'');
+        return distance < 0 ? text.Length - index : distance;
     }
 
-    private bool TryReadCategory(string text, ref int index, ISpanTokenSink sink)
+    private static Markup FindCitation(string text, int index, ref NextOccurrences next)
     {
-        const string prefix = "[[Category:";
-        if (!text.AsSpan(index).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            return false;
+        const string tag = "<ref";
+        int nameEnd = index + tag.Length;
+        if (!text.AsSpan(index).StartsWith(tag, StringComparison.OrdinalIgnoreCase)
+            || nameEnd >= text.Length || (text[nameEnd] is not ('>' or '/') && !char.IsWhiteSpace(text[nameEnd])))
+            return default;
 
-        int contentStart = index + prefix.Length;
-        int end = text.IndexOf("]]", contentStart, StringComparison.Ordinal);
-        if (end < 0)
-            return false;
-
-        int pipe = text.IndexOf('|', contentStart, end - contentStart);
-        int labelStart = pipe >= 0 ? pipe + 1 : contentStart;
-        _icuTokeniser.Tokenise(text.AsSpan(labelStart, end - labelStart),
-            new UnicodeTokenisation.OffsetShiftingSink(sink, labelStart, CategoryType));
-        index = end + 2;
-        return true;
+        int tagEnd = next.TagEnd(nameEnd);
+        if (tagEnd < 0)
+            return default;
+        int contentStart = tagEnd + 1;
+        if (text[tagEnd - 1] == '/')
+            return new Markup(CitationType, contentStart, contentStart, contentStart);
+        int end = next.CitationEnd(contentStart);
+        return end < 0 ? default : new Markup(CitationType, contentStart, end, end + "</ref>".Length);
     }
 
-    private bool TryReadInternalLink(string text, ref int index, ISpanTokenSink sink)
+    private static Markup FindLink(string text, int index, ref NextOccurrences next)
     {
-        if (!text.AsSpan(index).StartsWith("[[", StringComparison.Ordinal))
-            return false;
+        if (index + 1 >= text.Length)
+            return default;
+        if (text[index + 1] != '[')
+            return FindExternalLink(text, index, ref next);
 
         int contentStart = index + 2;
-        int end = text.IndexOf("]]", contentStart, StringComparison.Ordinal);
+        int end = next.LinkEnd(contentStart);
         if (end < 0)
-            return false;
+            return default;
 
-        int pipe = text.LastIndexOf('|', end - 1, end - contentStart);
-        int labelStart = pipe >= contentStart ? pipe + 1 : contentStart;
-        _icuTokeniser.Tokenise(text.AsSpan(labelStart, end - labelStart),
-            new UnicodeTokenisation.OffsetShiftingSink(sink, labelStart, InternalLinkType));
-        index = end + 2;
-        return true;
+        const string category = "Category:";
+        ReadOnlySpan<char> content = text.AsSpan(contentStart, end - contentStart);
+        if (content.StartsWith(category, StringComparison.OrdinalIgnoreCase))
+        {
+            // The part after the bar is the key that sorts the page within the category.
+            int key = content.IndexOf('|');
+            return new Markup(CategoryType, contentStart + category.Length, key < 0 ? end : contentStart + key, end + 2);
+        }
+
+        return new Markup(InternalLinkType, contentStart + content.LastIndexOf('|') + 1, end, end + 2);
     }
 
-    private bool TryReadExternalLink(string text, ref int index, ISpanTokenSink sink)
+    private static Markup FindExternalLink(string text, int index, ref NextOccurrences next)
     {
-        if (text[index] != '[' || index + 1 >= text.Length || text[index + 1] == '[')
-            return false;
-
         int contentStart = index + 1;
         if (!UnicodeTokenisation.TryReadUrl(text.AsSpan(), contentStart, out int urlEnd))
-            return false;
+            return default;
 
-        int closing = text.IndexOf(']', urlEnd);
-        if (closing < 0)
-            return false;
-
-        sink.Add(text.AsSpan(contentStart, urlEnd - contentStart), contentStart, urlEnd, ExternalLinkType);
-        if (urlEnd < closing && char.IsWhiteSpace(text[urlEnd]))
-        {
-            _plainTokeniser.Tokenise(text.AsSpan(urlEnd + 1, closing - urlEnd - 1),
-                new UnicodeTokenisation.OffsetShiftingSink(sink, urlEnd + 1, ExternalLinkType));
-        }
-
-        index = closing + 1;
-        return true;
+        int closing = next.ClosingBracket(urlEnd);
+        return closing < 0 || closing > next.LineEnd(index)
+            ? default
+            : new Markup(ExternalLinkType, contentStart, closing, closing + 1, urlEnd);
     }
 
-    private static int FindNextSpecial(string text, int start)
-    {
-        int next = text.Length;
-        foreach (char marker in new[] { '[', '<', '\'', '=' })
-        {
-            int hit = text.IndexOf(marker, start);
-            if (hit >= 0 && hit < next)
-                next = hit;
-        }
+    /// <summary>A piece of markup. Without a type, nothing was found.</summary>
+    private readonly record struct Markup(string? Type, int ContentStart, int ContentEnd, int End, int UrlEnd = 0);
 
-        return next;
+    /// <summary>
+    /// Finds the end of markup. Each place found is kept until the search is past it, so that text with many openings and
+    /// no end is not read again for each of them.
+    /// </summary>
+    private struct NextOccurrences(string text)
+    {
+        private int _lineEnd = -1, _linkEnd = -1, _closingBracket = -1, _tagEnd = -1, _citationEnd = -1;
+
+        /// <summary>The end of the line, or of the text on the last line.</summary>
+        internal int LineEnd(int from) => FindNext("\n", from, ref _lineEnd) is var end and >= 0 ? end : text.Length;
+
+        internal int LinkEnd(int from) => FindNext("]]", from, ref _linkEnd);
+
+        internal int ClosingBracket(int from) => FindNext("]", from, ref _closingBracket);
+
+        internal int TagEnd(int from) => FindNext(">", from, ref _tagEnd);
+
+        internal int CitationEnd(int from) => FindNext("</ref>", from, ref _citationEnd);
+
+        private readonly int FindNext(string value, int from, ref int found)
+        {
+            if (found < from)
+            {
+                int distance = text.AsSpan(from).IndexOf(value, StringComparison.OrdinalIgnoreCase);
+                found = distance < 0 ? int.MaxValue : from + distance;
+            }
+
+            return found == int.MaxValue ? -1 : found;
+        }
     }
 }

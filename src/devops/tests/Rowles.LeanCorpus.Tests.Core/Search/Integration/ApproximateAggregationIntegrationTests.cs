@@ -35,6 +35,14 @@ public sealed class ApproximateAggregationIntegrationTests : IClassFixture<TestD
         Assert.InRange(((CardinalityAggregationResult)results[0]).EstimatedCardinality, 4.5, 5.5);
         Assert.Equal(6, ((PercentileAggregationResult)results[1]).Count);
         Assert.Equal(6, ((PercentileAggregationResult)results[2]).Count);
+        // 1, 1, 2, 10, 100 and 1,000: the middle lies from 2 to 10, the top near 1,000.
+        foreach (var result in new[] { (PercentileAggregationResult)results[1], (PercentileAggregationResult)results[2] })
+        {
+            double[] values = result.Percentiles.Select(static percentile => percentile.Value).ToArray();
+            Assert.Equal(2, values.Length);
+            Assert.InRange(values[0], 1.9, 10.1);
+            Assert.InRange(values[1], 900, 1_010);
+        }
     }
 
     [Fact(DisplayName = "Approximate aggregations: Zero TopN Retains Count And Results")]

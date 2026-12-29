@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Document;
@@ -34,7 +35,7 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
-    // ── ISimilarity ─────────────────────────────────────────────────────────
+    #region ISimilarity
 
     /// <summary>
     /// Verifies the BM25 Similarity: Score Returns Positive Value scenario.
@@ -100,10 +101,14 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
         using var searcher = new IndexSearcher(dir, TfIdfSimilarity.Instance);
         var results = searcher.Search(new TermQuery("body", "quick"), 10, TestContext.Current.CancellationToken);
         Assert.Equal(1, results.TotalHits);
-        Assert.True(results.ScoreDocs[0].Score > 0f);
+        int words = searcher.GetSegmentReaders()[0].GetFieldLength(0, "body");
+        Assert.Equal(TfIdfSimilarity.Instance.Score(1, words, words, 1, 1), results.ScoreDocs[0].Score, 1e-6f);
+        Assert.NotEqual(Bm25Similarity.Instance.Score(1, words, words, 1, 1), results.ScoreDocs[0].Score, 1e-3f);
     }
 
-    // ── FunctionScoreQuery ──────────────────────────────────────────────────
+    #endregion
+
+    #region FunctionScoreQuery
 
     /// <summary>
     /// Verifies the Function Score Query: Multiply Boosts Score By Field Value scenario.
@@ -127,8 +132,8 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
         var fsq = new FunctionScoreQuery(inner, "boost", ScoreMode.Multiply);
         var results = searcher.Search(fsq, 10, TestContext.Current.CancellationToken);
         Assert.Equal(3, results.TotalHits);
-        // Higher boost field value → higher score
-        Assert.True(results.ScoreDocs[0].Score >= results.ScoreDocs[1].Score);
+        float plain = searcher.Search(inner, 1, TestContext.Current.CancellationToken).ScoreDocs[0].Score;
+        Assert.Equal([(2, 30 * plain), (1, 20 * plain), (0, 10 * plain)], results.ScoreDocs.Select(static hit => (hit.DocId, hit.Score)));
     }
 
     /// <summary>
@@ -167,9 +172,13 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(3f, FunctionScoreQuery.Combine(2f, 3.0, ScoreMode.Replace));
         Assert.Equal(5f, FunctionScoreQuery.Combine(2f, 3.0, ScoreMode.Sum));
         Assert.Equal(3f, FunctionScoreQuery.Combine(2f, 3.0, ScoreMode.Max));
+        Assert.Equal(4f, FunctionScoreQuery.Combine(4f, 3.0, ScoreMode.Max));
+        Assert.Equal(3f, FunctionScoreQuery.Combine(4f, 3.0, ScoreMode.Replace));
     }
 
-    // ── SpanQueries ─────────────────────────────────────────────────────────
+    #endregion
+
+    #region SpanQueries
 
     /// <summary>
     /// Verifies the Span Near Query: Adjacent Terms Finds Match scenario.
@@ -177,19 +186,10 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
     [Fact(DisplayName = "Span Near Query: Adjacent Terms Finds Match")]
     public void SpanNearQuery_AdjacentTerms_FindsMatch()
     {
-        var dir = new MMapDirectory(SubDir("span_near"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        var doc = new LeanDocument();
-        doc.Add(new TextField("body", "the quick brown fox jumps over the lazy dog"));
-        writer.AddDocument(doc);
-        writer.Commit();
+        using var index = SearchIndex.OfTexts("one quick brown fox", "brown quick", "quick red brown", "quick");
 
-        using var searcher = new IndexSearcher(dir);
-        var q = new SpanNearQuery(
-            [new SpanTermQuery("body", "quick"), new SpanTermQuery("body", "brown")],
-            slop: 0, inOrder: true);
-        var results = searcher.Search(q, 10, TestContext.Current.CancellationToken);
-        Assert.Equal(1, results.TotalHits);
+        index.AssertFinds(new SpanNearQuery(
+            [new SpanTermQuery("body", "quick"), new SpanTermQuery("body", "brown")], slop: 0, inOrder: true), 0);
     }
 
     /// <summary>
@@ -198,19 +198,13 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
     [Fact(DisplayName = "Span Near Query: With Slop Finds Non Adjacent Terms")]
     public void SpanNearQuery_WithSlop_FindsNonAdjacentTerms()
     {
-        var dir = new MMapDirectory(SubDir("span_slop"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        var doc = new LeanDocument();
-        doc.Add(new TextField("body", "the quick brown fox jumps over the lazy dog"));
-        writer.AddDocument(doc);
-        writer.Commit();
+        using var index = SearchIndex.OfTexts("quick fox", "quick one fox", "quick one two fox", "quick one two three fox", "fox one quick");
 
-        using var searcher = new IndexSearcher(dir);
-        var q = new SpanNearQuery(
-            [new SpanTermQuery("body", "quick"), new SpanTermQuery("body", "fox")],
-            slop: 2, inOrder: true);
-        var results = searcher.Search(q, 10, TestContext.Current.CancellationToken);
-        Assert.Equal(1, results.TotalHits);
+        for (int slop = 0; slop < 4; slop++)
+        {
+            var near = new SpanNearQuery([new SpanTermQuery("body", "quick"), new SpanTermQuery("body", "fox")], slop, inOrder: true);
+            index.AssertFinds(near, [.. Enumerable.Range(0, slop + 1)]);
+        }
     }
 
     /// <summary>
@@ -244,22 +238,9 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
     [Fact(DisplayName = "Span Or Query: Returns Union Of Matches")]
     public void SpanOrQuery_ReturnsUnionOfMatches()
     {
-        var dir = new MMapDirectory(SubDir("span_or"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
-        var doc1 = new LeanDocument();
-        doc1.Add(new TextField("body", "the quick fox"));
-        writer.AddDocument(doc1);
-        var doc2 = new LeanDocument();
-        doc2.Add(new TextField("body", "the lazy dog"));
-        writer.AddDocument(doc2);
-        writer.Commit();
+        using var index = SearchIndex.OfTexts("quick fox", "lazy dog", "quick lazy cat", "cat");
 
-        using var searcher = new IndexSearcher(dir);
-        var q = new SpanOrQuery(
-            new SpanTermQuery("body", "quick"),
-            new SpanTermQuery("body", "lazy"));
-        var results = searcher.Search(q, 10, TestContext.Current.CancellationToken);
-        Assert.Equal(2, results.TotalHits);
+        index.AssertFinds(new SpanOrQuery(new SpanTermQuery("body", "quick"), new SpanTermQuery("body", "lazy")), 0, 1, 2);
     }
 
     /// <summary>
@@ -293,7 +274,9 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(2, nonOverlapping.TotalHits);
     }
 
-    // ── Facets ──────────────────────────────────────────────────────────────
+    #endregion
+
+    #region Facets
 
     /// <summary>
     /// Verifies the Search With Facets: Returns Facet Counts scenario.
@@ -351,7 +334,8 @@ public sealed class Stage2SearchTests : IClassFixture<TestDirectoryFixture>
         var results = collector.GetResults();
         Assert.Single(results);
         Assert.Equal("category", results[0].FieldName);
-        Assert.Equal(2, results[0].Buckets.First(b => b.Value == "books").Count);
-        Assert.Equal(1, results[0].Buckets.First(b => b.Value == "movies").Count);
+        Assert.Equal([new FacetBucket("books", 2), new FacetBucket("movies", 1)], results[0].Buckets);
     }
+
+    #endregion
 }

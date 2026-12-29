@@ -149,8 +149,8 @@ public sealed class PackedIntCodecTests
     /// 128 sequential values [1, 2, 3, ..., 128] with offset = 0.
     /// All deltas equal 1, so numBits should be 1.
     /// </summary>
-    [Fact(DisplayName = "Pack Delta: Single Element Block")]
-    public void PackDelta_SingleElement_Block()
+    [Fact(DisplayName = "Pack Delta: Steps Of One Need One Bit")]
+    public void PackDelta_StepsOfOne_NeedOneBit()
     {
         var values = new int[PackedIntCodec.BlockSize];
         for (int i = 0; i < values.Length; i++)
@@ -187,6 +187,17 @@ public sealed class PackedIntCodecTests
         Assert.Equal(8, PackedIntCodec.BitsRequired([255]));
         Assert.Equal(9, PackedIntCodec.BitsRequired([256]));
         Assert.Equal(31, PackedIntCodec.BitsRequired([int.MaxValue]));
+
+        // The largest value counts wherever it is.
+        for (int length = 1; length <= 40; length++)
+        {
+            for (int at = 0; at < length; at++)
+            {
+                int[] values = [.. Enumerable.Repeat(1, length)];
+                values[at] = 256;
+                Assert.Equal(9, PackedIntCodec.BitsRequired(values));
+            }
+        }
     }
 
     /// <summary>
@@ -293,5 +304,17 @@ public sealed class PackedIntCodecTests
 
         Assert.Throws<InvalidDataException>(() =>
             PackedIntCodec.UnpackDelta(packed.AsSpan(1, bytesWritten - 1), numBits, offset: 1, output));
+    }
+
+    [Fact(DisplayName = "Unpack: Input shorter than a block is refused at every width")]
+    public void Unpack_ShortInput_Throws()
+    {
+        var output = new int[PackedIntCodec.BlockSize];
+        for (int numBits = 1; numBits <= 32; numBits++)
+        {
+            int width = numBits;
+            var input = new byte[width * 16 - 1];
+            Assert.Throws<ArgumentException>(() => PackedIntCodec.Unpack(input, width, output));
+        }
     }
 }

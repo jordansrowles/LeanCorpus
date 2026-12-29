@@ -13,13 +13,16 @@ public sealed class FieldMapping
     /// <summary>The expected field type.</summary>
     public FieldType FieldType { get; }
 
-    /// <summary>Optional analyser override for this field. Null means use the schema/writer default.</summary>
+    /// <summary>
+    /// Optional analyser for this field. Null means the writer's default. An entry in
+    /// <see cref="IndexWriterConfig.FieldAnalysers"/> for the same field wins.
+    /// </summary>
     public IAnalyser? Analyser { get; init; }
 
-    /// <summary>Whether the field value should be stored. Default: false.</summary>
+    /// <summary>Describes whether the field value is stored. Default: false. The field that is added decides, not this value.</summary>
     public bool IsStored { get; init; }
 
-    /// <summary>Whether the field should be indexed. Default: true.</summary>
+    /// <summary>Describes whether the field is indexed. Default: true. The field that is added decides, not this value.</summary>
     public bool IsIndexed { get; init; } = true;
 
     /// <summary>Whether the field is required on every document. Default: false.</summary>

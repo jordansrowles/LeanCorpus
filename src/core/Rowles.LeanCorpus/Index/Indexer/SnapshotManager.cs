@@ -25,6 +25,7 @@ internal static class SnapshotManager
         lock (writer.WriteLock)
         {
             PublishPendingChanges(writer);
+            writer.HandedOutSegments.UnionWith(writer.CommittedSegments.Select(static segment => segment.SegmentId));
             return writer.CommittedSegments.Select(static segment => segment.DeepCopy()).ToList().AsReadOnly();
         }
     }

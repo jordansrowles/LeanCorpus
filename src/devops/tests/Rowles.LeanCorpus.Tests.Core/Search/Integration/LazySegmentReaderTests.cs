@@ -238,11 +238,21 @@ public sealed class LazySegmentReaderTests : IDisposable
             postings.Reset();
             Assert.True(postings.MoveNext());
             Assert.Equal(2, postings.GetCurrentPositions().Length);
+            if (OperatingSystem.IsLinux())
+                Assert.True(HasMappedFiles(_path), "The cursor must keep its segment mapped.");
         }
         finally
         {
             postings.Dispose();
         }
+
+        // The cursor was the last user, so the files are let go: Windows would refuse to delete a mapped one.
+        if (OperatingSystem.IsLinux())
+            Assert.False(HasMappedFiles(_path), "The segment is still mapped after its last cursor is gone.");
+        Directory.Delete(_path, recursive: true);
+
+        static bool HasMappedFiles(string directory)
+            => File.ReadLines("/proc/self/maps").Any(line => line.Contains(directory, StringComparison.Ordinal));
     }
 
     [Fact(DisplayName = "Index Searcher: Eviction Preserves Query Results Scores Fields DocValues Vectors And Deletions")]
@@ -408,7 +418,7 @@ public sealed class LazySegmentReaderTests : IDisposable
         }
 
         Assert.Equal(8, oldSearcher.Search(new TermQuery("body", "stable"), 20, TestContext.Current.CancellationToken).TotalHits);
-        Assert.Contains(oldSegmentIds, id => File.Exists(Path.Combine(_path, id + ".seg")));
+        Assert.All(oldSegmentIds, id => Assert.True(File.Exists(Path.Combine(_path, id + ".seg"))));
         using (var refreshed = new IndexSearcher(new MMapDirectory(_path)))
             AssertTopDocsEqual(
                 expected,

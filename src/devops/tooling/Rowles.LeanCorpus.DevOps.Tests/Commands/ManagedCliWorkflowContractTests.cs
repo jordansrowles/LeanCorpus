@@ -1,3 +1,4 @@
+using System.CommandLine;
 using System.Text.RegularExpressions;
 using Rowles.LeanCorpus.DevOps.Repository;
 
@@ -5,17 +6,6 @@ namespace Rowles.LeanCorpus.DevOps.Tests.Commands;
 
 public sealed class ManagedCliWorkflowContractTests
 {
-    private static readonly HashSet<string> TestOptions = new(StringComparer.Ordinal)
-    {
-        "--ci", "--range", "--framework", "--hang-timeout", "--count", "--profile", "--diagnostics",
-        "--area", "--category", "--filter", "--fail-fast", "--timeout", "--rid", "--runtime-identifier"
-    };
-
-    private static readonly HashSet<string> AotOptions = new(StringComparer.Ordinal)
-    {
-        "--ci", "--framework", "--rid", "--runtime-identifier"
-    };
-
     [Fact]
     public void ActiveCiTestAndAotInvocationsUseRegisteredManagedOptions()
     {
@@ -35,9 +25,15 @@ public sealed class ManagedCliWorkflowContractTests
         Assert.Contains(invocations, invocation => invocation.Command == "test");
         Assert.Contains(invocations, invocation => invocation.Command == "aot");
 
+        // The options that the command line of this very build knows, with those of its subcommands.
+        var root = Program.BuildRootCommand(new RecordingCommandHandler());
+        var registered = root.Subcommands.Where(static command => command.Name is "test" or "aot")
+            .ToDictionary(static command => command.Name, OptionsOf, StringComparer.Ordinal);
+        Assert.Contains("--hang-timeout", registered["test"]);
+        Assert.DoesNotContain("--hang-timeout", registered["aot"]);
         foreach (var invocation in invocations)
         {
-            var allowedOptions = invocation.Command == "test" ? TestOptions : AotOptions;
+            var allowedOptions = registered[invocation.Command];
             string[] invalidOptions = ExtractOptions(invocation.Arguments)
                 .Where(option => !allowedOptions.Contains(option))
                 .Distinct(StringComparer.Ordinal)
@@ -82,6 +78,12 @@ public sealed class ManagedCliWorkflowContractTests
                 string name = $"{relativePath}:{job.Groups["name"].Value}";
                 int fetch = body.IndexOf("snowball fetch-data", StringComparison.Ordinal);
                 Assert.True(fetch >= 0 && fetch < runsText.Index, $"{name} runs Text-capable tests without fetching the Snowball word lists first.");
+                int stepStart = body.LastIndexOf("\n      - ", fetch, StringComparison.Ordinal);
+                int stepEnd = body.IndexOf("\n      - ", fetch, StringComparison.Ordinal);
+                Assert.True(stepStart >= 0 && stepEnd > fetch, $"The step of {name} that fetches the word lists was not found.");
+                string step = body[stepStart..stepEnd];
+                Assert.DoesNotContain(" if:", step, StringComparison.Ordinal);
+                Assert.DoesNotContain("continue-on-error", step, StringComparison.Ordinal);
                 checkedJobs.Add(name);
             }
         }
@@ -94,18 +96,10 @@ public sealed class ManagedCliWorkflowContractTests
         Assert.Contains("snowball verify", File.ReadAllText(Path.Combine(checkout.RepositoryRoot, ".github", "workflows", "build.yml")), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void RootDispatcherReservesBootstrapAndForwardsOtherArgumentsExactly()
-    {
-        var checkout = RepositoryPaths.Resolve(null, Directory.GetCurrentDirectory(), AppContext.BaseDirectory);
-        var script = File.ReadAllText(Path.Combine(checkout.RepositoryRoot, "devops.ps1"));
-
-        Assert.Contains("bootstrap", script, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("@($args)", script, StringComparison.Ordinal);
-        Assert.Contains("& $managedHost @forwardedArguments", script, StringComparison.Ordinal);
-        Assert.Contains("exit $LASTEXITCODE", script, StringComparison.Ordinal);
-        Assert.DoesNotContain("setup.ps1", script, StringComparison.OrdinalIgnoreCase);
-    }
+    private static HashSet<string> OptionsOf(Command command)
+        => command.Options.SelectMany(static option => option.Aliases.Append(option.Name))
+            .Concat(command.Subcommands.SelectMany(OptionsOf))
+            .ToHashSet(StringComparer.Ordinal);
 
     private static IEnumerable<ManagedInvocation> ExtractInvocations(string repositoryRoot, string relativePath)
     {

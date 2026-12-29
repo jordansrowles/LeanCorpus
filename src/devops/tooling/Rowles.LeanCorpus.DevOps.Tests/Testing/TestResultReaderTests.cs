@@ -123,9 +123,17 @@ public sealed class TestResultReaderTests
         var secretPath = Path.Combine(directory.Path, "secret.txt");
         await File.WriteAllTextAsync(secretPath, "do not expand", TestContext.Current.CancellationToken);
         var dtdPath = Path.Combine(directory.Path, "external.trx");
+        // Complete but for the entity: with plain text in its place the file is valid.
+        const string document = """
+            <TestRun><TestDefinitions><UnitTest id="a"><TestMethod className="Example.Tests" name="Skipping" /></UnitTest></TestDefinitions>
+            <Results><UnitTestResult testId="a" testName="Example.Tests.Skipping" outcome="NotRunnable"><Output><StdOut>&xxe;</StdOut></Output></UnitTestResult></Results>
+            <ResultSummary outcome="Completed"><Counters total="1" executed="0" passed="0" failed="0" notRunnable="1" /></ResultSummary></TestRun>
+            """;
+        await File.WriteAllTextAsync(dtdPath, document.Replace("&xxe;", "plain", StringComparison.Ordinal), TestContext.Current.CancellationToken);
+        var plain = await TestResultReader.ReadAsync(dtdPath, TestContext.Current.CancellationToken);
+        Assert.True(plain.Valid, plain.Error);
         await File.WriteAllTextAsync(dtdPath,
-            $"<!DOCTYPE TestRun [<!ENTITY xxe SYSTEM \"{new Uri(secretPath).AbsoluteUri}\">]><TestRun>&xxe;</TestRun>",
-            TestContext.Current.CancellationToken);
+            $"<!DOCTYPE TestRun [<!ENTITY xxe SYSTEM \"{new Uri(secretPath).AbsoluteUri}\">]>" + document, TestContext.Current.CancellationToken);
 
         var external = await TestResultReader.ReadAsync(dtdPath, TestContext.Current.CancellationToken);
         var missing = await TestResultReader.ReadAsync(Path.Combine(directory.Path, "missing.trx"), TestContext.Current.CancellationToken);

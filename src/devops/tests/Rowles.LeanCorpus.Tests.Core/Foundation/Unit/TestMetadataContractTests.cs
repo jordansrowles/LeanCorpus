@@ -7,54 +7,36 @@ public sealed class TestMetadataContractTests
     [Fact]
     public void CategoryAttribute_exposes_a_single_typed_category_trait()
     {
-        var attribute = new CategoryAttribute(TestCategory.Unit);
+        foreach (TestCategory value in Enum.GetValues<TestCategory>())
+        {
+            var attribute = new CategoryAttribute(value);
 
-        Assert.Equal(TestCategory.Unit, attribute.Category);
-        Assert.Collection(
-            attribute.GetTraits(),
-            trait =>
-            {
-                Assert.Equal("Category", trait.Key);
-                Assert.Equal("Unit", trait.Value);
-            });
+            Assert.Equal(value, attribute.Category);
+            Assert.Equal([new KeyValuePair<string, string>("Category", Enum.GetName(value)!)], attribute.GetTraits());
+        }
     }
 
     [Fact]
     public void AreaAttribute_exposes_a_typed_area_trait()
     {
-        var attribute = new AreaAttribute(TestArea.Foundation);
+        foreach (TestArea value in Enum.GetValues<TestArea>())
+        {
+            var attribute = new AreaAttribute(value);
 
-        Assert.Equal(TestArea.Foundation, attribute.Area);
-        Assert.Collection(
-            attribute.GetTraits(),
-            trait =>
-            {
-                Assert.Equal("Area", trait.Key);
-                Assert.Equal("Foundation", trait.Value);
-            });
-
-        var serialisationAttribute = new AreaAttribute(TestArea.Serialisation);
-        Assert.Collection(
-            serialisationAttribute.GetTraits(),
-            trait =>
-            {
-                Assert.Equal("Area", trait.Key);
-                Assert.Equal("Serialisation", trait.Value);
-            });
+            Assert.Equal(value, attribute.Area);
+            Assert.Equal([new KeyValuePair<string, string>("Area", Enum.GetName(value)!)], attribute.GetTraits());
+        }
     }
 
     [Fact]
     public void ScopeAttribute_exposes_a_typed_scope_trait()
     {
-        var attribute = new ScopeAttribute(TestScope.PlatformSmoke);
+        foreach (TestScope value in Enum.GetValues<TestScope>())
+        {
+            var attribute = new ScopeAttribute(value);
 
-        Assert.Equal(TestScope.PlatformSmoke, attribute.Scope);
-        Assert.Collection(
-            attribute.GetTraits(),
-            trait =>
-            {
-                Assert.Equal("Scope", trait.Key);
-                Assert.Equal("PlatformSmoke", trait.Value);
-            });
+            Assert.Equal(value, attribute.Scope);
+            Assert.Equal([new KeyValuePair<string, string>("Scope", Enum.GetName(value)!)], attribute.GetTraits());
+        }
     }
 }

@@ -49,6 +49,16 @@ A `FieldMapping` can override the writer's default analyser:
 new FieldMapping("title", FieldType.Text) { Analyser = new StemmedAnalyser() }
 ```
 
+An entry for the same field in `IndexWriterConfig.FieldAnalysers` wins over the mapping. The index records the
+analyser of each field, so a writer that opens with a different one throws `AnalysisIdentityMismatchException`.
+
+> [!IMPORTANT]
+> Before 4.4.0 the analyser of a mapping was ignored, and the field used the writer's default. Such an index
+> no longer opens for writing with the same schema. Index its documents again, or remove the analyser from the
+> mapping to keep the old behaviour.
+
+`IsStored` and `IsIndexed` describe a field. The field you add to a document decides both.
+
 ## See also
 
 - <xref:Rowles.LeanCorpus.Index.Indexer.IndexSchema>

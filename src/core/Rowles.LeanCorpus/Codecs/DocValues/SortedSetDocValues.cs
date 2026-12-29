@@ -13,7 +13,7 @@ internal static class SortedSetDocValuesWriter
 {
     public static void Write(
         string filePath,
-        IReadOnlyDictionary<string, IReadOnlyList<string>?[]> fields,
+        IReadOnlyCollection<KeyValuePair<string, IReadOnlyList<string>?[]>> fields,
         int docCount,
         bool durable = false)
     {

@@ -33,10 +33,13 @@ public sealed class SpatialDistanceLowerBoundTests
 
             double lowerBound = SpatialDistanceLowerBound.GeoMetres(
                 originLatitude, originLongitude, minLonCode, maxLonCode, minLatCode, maxLatCode);
-            for (int sample = 0; sample < 8; sample++)
+            // Random points, and the point of the cell with the nearest coordinates, which is the origin itself inside the cell.
+            for (int sample = 0; sample <= 8; sample++)
             {
-                double latitude = minimumLatitude + random.NextDouble() * (maximumLatitude - minimumLatitude);
-                double longitude = minimumLongitude + random.NextDouble() * (maximumLongitude - minimumLongitude);
+                double latitude = sample == 8 ? Math.Clamp(originLatitude, minimumLatitude, maximumLatitude)
+                    : minimumLatitude + random.NextDouble() * (maximumLatitude - minimumLatitude);
+                double longitude = sample == 8 ? Math.Clamp(originLongitude, minimumLongitude, maximumLongitude)
+                    : minimumLongitude + random.NextDouble() * (maximumLongitude - minimumLongitude);
                 double actual = GeoEncodingUtils.HaversineDistance(originLatitude, originLongitude, latitude, longitude);
                 Assert.True(lowerBound <= actual,
                     $"Lower bound {lowerBound:R} exceeded sampled distance {actual:R}; origin=({originLatitude:R},{originLongitude:R}), cell=({minimumLatitude:R}..{maximumLatitude:R},{minimumLongitude:R}..{maximumLongitude:R}), sample=({latitude:R},{longitude:R}).");
@@ -90,11 +93,18 @@ public sealed class SpatialDistanceLowerBoundTests
             uint minY = EncodeFloat(minimumY);
             uint maxY = EncodeFloat(maximumY);
 
-            double lowerBound = SpatialDistanceLowerBound.XYSquared(originX, originY, minX, maxX, minY, maxY);
-            for (int sample = 0; sample < 8; sample++)
+            // An origin inside the cell for a third of them, and always the nearest point of the cell among the samples.
+            if (iteration % 3 == 0)
             {
-                float x = minimumX + (float)random.NextDouble() * (maximumX - minimumX);
-                float y = minimumY + (float)random.NextDouble() * (maximumY - minimumY);
+                originX = minimumX + ((maximumX - minimumX) / 2);
+                originY = minimumY + ((maximumY - minimumY) / 2);
+            }
+
+            double lowerBound = SpatialDistanceLowerBound.XYSquared(originX, originY, minX, maxX, minY, maxY);
+            for (int sample = 0; sample <= 8; sample++)
+            {
+                float x = sample == 8 ? Math.Clamp(originX, minimumX, maximumX) : minimumX + (float)random.NextDouble() * (maximumX - minimumX);
+                float y = sample == 8 ? Math.Clamp(originY, minimumY, maximumY) : minimumY + (float)random.NextDouble() * (maximumY - minimumY);
                 double dx = (double)x - originX;
                 double dy = (double)y - originY;
                 Assert.True(lowerBound <= dx * dx + dy * dy);

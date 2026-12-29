@@ -130,7 +130,7 @@ by this value when it is positive; when the document limit is disabled, the
 channel uses its default capacity of 4,096. The separate `RamBufferSizeMB` and `MaxQueuedBytes`
 settings constrain retained memory.
 
-`MergeThrottleSegments` (default 0, disabled) blocks writes when the segment count exceeds the threshold. Set it to force merges to catch up before more documents are accepted, keeping the segment count bounded when indexing faster than merges can consolidate:
+`MergeThrottleSegments` (default 0, disabled) blocks writes when the segment count reaches the threshold, for as long as the running merge takes. Writes go on without waiting when the merge policy finds nothing to merge. Set it to force merges to catch up before more documents are accepted, keeping the segment count bounded when indexing faster than merges can consolidate:
 
 ```csharp
 var config = new IndexWriterConfig

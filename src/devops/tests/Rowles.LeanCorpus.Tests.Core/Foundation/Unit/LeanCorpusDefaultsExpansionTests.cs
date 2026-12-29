@@ -464,6 +464,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
 
             Assert.Equal(3, metricsCalls);
             Assert.Equal(2, logCalls);
+            Assert.Equal(2, analyticsCalls);
+            Assert.NotNull(first.SearchAnalytics);
+            Assert.NotNull(second.SearchAnalytics);
             Assert.Same(NullMetricsCollector.Instance, writer.Metrics);
             Assert.NotSame(first.SlowQueryLog, second.SlowQueryLog);
             Assert.NotSame(first.SearchAnalytics, second.SearchAnalytics);
@@ -511,7 +514,12 @@ public sealed class LeanCorpusDefaultsExpansionTests
                 Assert.Equal(1, logCalls);
                 Assert.Same(log, managerConfig.SearcherConfig.SlowQueryLog);
 
+                // The log still takes entries after the refresh.
+                _ = manager.UsingSearcher(static searcher => searcher.Search(new TermQuery("body", "second"), 10, TestContext.Current.CancellationToken));
+
+                // Closing the log writes what is waiting.
                 manager.Dispose();
+                Assert.Single(output.ToString()!.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
                 Assert.Throws<ObjectDisposedException>(() => output.Write("after dispose"));
             }
             finally
@@ -530,7 +538,9 @@ public sealed class LeanCorpusDefaultsExpansionTests
                 options.Diagnostics.MetricsCollectorFactory = () =>
                     throw new InvalidOperationException("factory failure"));
 
-            Assert.Throws<InvalidOperationException>(() => new IndexSearcherConfig());
+            // The failing factory stays in place, and everything else can still be used.
+            for (int i = 0; i < 3; i++)
+                Assert.Equal("factory failure", Assert.Throws<InvalidOperationException>(() => new IndexSearcherConfig()).Message);
 
             LeanCorpusDefaults.Configure(static options => options.Diagnostics.MetricsCollectorFactory = null);
             Assert.Same(NullMetricsCollector.Instance, new IndexSearcherConfig().Metrics);
@@ -580,6 +590,33 @@ public sealed class LeanCorpusDefaultsExpansionTests
             }));
             Assert.False(new IndexWriterConfig().SoftDeletesEnabled);
         });
+        // Every candidate is judged like a configuration with the same values.
+        (Action<LeanCorpusDefaultOptions> Default, Action<IndexWriterConfig> Own)[] changes =
+        [
+            (static options => options.IndexWriter.RamBufferSizeMB = -1, static config => config.RamBufferSizeMB = -1),
+            (static options => options.IndexWriter.MaxBufferedDocs = -1, static config => config.MaxBufferedDocs = -1),
+            (static options => options.IndexWriter.MaxQueuedDocs = -1, static config => config.MaxQueuedDocs = -1),
+            (static options => options.IndexWriter.BKDMaxLeafSize = 1, static config => config.BKDMaxLeafSize = 1),
+            (static options => options.IndexWriter.BKDMaxLeafSize = 2, static config => config.BKDMaxLeafSize = 2),
+            (static options => options.IndexWriter.MaxConcurrentMerges = 0, static config => config.MaxConcurrentMerges = 0),
+            (static options => options.IndexWriter.MergeThreshold = 1, static config => config.MergeThreshold = 1),
+            (static options => options.IndexWriter.MergeThreshold = 2, static config => config.MergeThreshold = 2),
+            (static options => options.IndexWriter.StoredFieldBlockSize = 0, static config => config.StoredFieldBlockSize = 0),
+        ];
+        foreach (var (change, own) in changes)
+        {
+            RunWithRestoredSnapshot(() =>
+            {
+                var expected = Record.Exception(() =>
+                {
+                    var config = new IndexWriterConfig();
+                    own(config);
+                    config.Validate();
+                });
+                var actual = Record.Exception(() => LeanCorpusDefaults.Configure(change));
+                Assert.Equal((expected?.GetType(), expected?.Message), (actual?.GetType(), actual?.Message));
+            });
+        }
     }
 
     [Fact(DisplayName = "LeanCorpus Defaults: Callback And Nested Configure Fail Without Publication")]

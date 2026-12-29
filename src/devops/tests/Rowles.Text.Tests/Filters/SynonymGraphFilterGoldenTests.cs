@@ -68,6 +68,9 @@ public sealed class SynonymGraphFilterGoldenTests
 
         Assert.Equal(Golden[name], actual);
         Assert.Equal(Render(Reference.Run(StandardMap, ParseStream(input))), actual);
+        // The rendering shortens long terms, so compare those in full.
+        Assert.Equal(Reference.Run(StandardMap, ParseStream(input)).Select(static token => token.Text),
+            Run(new SynonymGraphFilter(BuildMap(StandardMap)), ParseStream(input)).Select(static token => token.Text));
     }
 
     [Fact(DisplayName = "Synonym Graph: One Filter Resets Between Streams")]

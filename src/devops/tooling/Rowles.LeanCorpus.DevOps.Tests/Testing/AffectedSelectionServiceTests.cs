@@ -137,6 +137,29 @@ public sealed class AffectedSelectionServiceTests
     }
 
     [Fact]
+    public async Task CommitSelectionOfAMergeComparesItWithItsFirstParent()
+    {
+        using var repository = await TemporaryGitRepository.CreateAsync();
+        await repository.WriteAsync("src/core/Search/base.cs", "class Base { }\n");
+        await repository.CommitAsync("base");
+        await repository.RunGitAsync("checkout", "-b", "side");
+        await repository.WriteAsync("src/core/Search/side.cs", "class Side { }\n");
+        await repository.CommitAsync("side");
+        await repository.RunGitAsync("checkout", "main");
+        await repository.WriteAsync("src/core/Search/main.cs", "class Main { }\n");
+        await repository.CommitAsync("main");
+        var firstParent = repository.Head;
+        await repository.RunGitAsync("merge", "--no-ff", "-m", "merge side", "side");
+        Assert.NotEqual(firstParent, repository.Head);
+
+        var selection = await new AffectedSelectionService(new ProcessRunner()).ResolveAsync(repository.Path, Suites(("core", Suite())),
+            CoreSearchMapping(), commit: "HEAD", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(firstParent, selection.FirstParent);
+        Assert.Equal(["src/core/Search/side.cs"], selection.Paths);
+    }
+
+    [Fact]
     public async Task CommitSelectionUsesTheFirstParentAndExcludesDirtyFiles()
     {
         using var repository = await TemporaryGitRepository.CreateAsync();

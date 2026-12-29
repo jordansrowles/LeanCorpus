@@ -57,6 +57,13 @@ internal sealed class RecordCodec<T> : ICodec<T>
             {
                 var field = _fields[i];
                 using var pathGuard = context.PushPath(">" + field.Definition.Name);
+                if (i == _fields.Length - 1)
+                {
+                    allValues[i] = field.Decoder.Decode(ref reader, context, allValues);
+                    continue;
+                }
+
+                using var follower = context.FollowedByMore();
                 allValues[i] = field.Decoder.Decode(ref reader, context, allValues);
             }
         }

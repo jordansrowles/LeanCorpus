@@ -13,9 +13,7 @@ public sealed class CodecMigrationIntegrationTests : IClassFixture<TestDirectory
 
     public CodecMigrationIntegrationTests(TestDirectoryFixture fixture) => _fixture = fixture;
 
-    // ═══════════════════════════════════════════════════
-    //  Helpers
-    // ═══════════════════════════════════════════════════
+    #region Helpers
 
     /// <summary>
     /// Creates a reader that reads the body bytes and appends a version-marker
@@ -46,9 +44,9 @@ public sealed class CodecMigrationIntegrationTests : IClassFixture<TestDirectory
         Assert.Equal(expectedTag, value[^1]);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Decode dispatches by version byte
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Decode dispatches by version byte
 
     [Fact(DisplayName = "Multi-step format decodes old version through correct reader")]
     public void MultiStepFormat_Decode_DispachesCorrectReader()
@@ -99,9 +97,9 @@ public sealed class CodecMigrationIntegrationTests : IClassFixture<TestDirectory
         Assert.Equal(0xBB, result[0]);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Unknown version fires the unknown delegate
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Unknown version fires the unknown delegate
 
     [Fact(DisplayName = "Unknown version passes raw body to unknown delegate")]
     public void UnknownVersion_FiresDelegate()
@@ -138,9 +136,9 @@ public sealed class CodecMigrationIntegrationTests : IClassFixture<TestDirectory
         Assert.Equal([0xCC, 0xDD], result);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Round-trip: encode newest, decode same
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Round-trip: encode newest, decode same
 
     [Fact(DisplayName = "Multi-step format round-trips with current version")]
     public void MultiStepFormat_RoundTrip_CurrentVersion()
@@ -164,9 +162,9 @@ public sealed class CodecMigrationIntegrationTests : IClassFixture<TestDirectory
         Assert.Equal(original, decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  v1 reader supplies defaults for v2 fields
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region V1 reader supplies defaults for v2 fields
 
     [Fact(DisplayName = "A version envelope gives each body to the reader for its version")]
     public void VersionEnvelope_ReadsEachBodyWithItsOwnReader()
@@ -245,4 +243,6 @@ public sealed class CodecMigrationIntegrationTests : IClassFixture<TestDirectory
             writer.Advance(_wireBytes);
         }
     }
+
+    #endregion
 }

@@ -81,6 +81,7 @@ public sealed class SegmentReaderDocValuesColumnTests(ITestOutputHelper output)
             }
 
             // Exercise the supported legacy fallback where the sparse numeric index is absent.
+            Foundation.OldIndexFormat.RemoveFileRecords(path);
             foreach (string numericIndex in Directory.GetFiles(path, "seg_*.num"))
                 File.Delete(numericIndex);
 

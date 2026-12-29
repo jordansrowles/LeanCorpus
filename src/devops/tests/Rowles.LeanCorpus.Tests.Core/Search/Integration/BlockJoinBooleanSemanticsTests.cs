@@ -34,6 +34,13 @@ public sealed class BlockJoinBooleanSemanticsTests(TestDirectoryFixture fixture)
 
         var mustRedMustLarge = Bool((new TermQuery("sku", "red"), Occur.Must), (new TermQuery("sku", "large"), Occur.Must));
         AssertIds(searcher, new BlockJoinQuery(mustRedMustLarge));
+        // Without the exclusion the red and large children bring in their parents too.
+        var greenOrRed = Bool((new TermQuery("sku", "green"), Occur.Should), (new TermQuery("sku", "red"), Occur.Should), (new TermQuery("sku", "large"), Occur.MustNot));
+        var green = Ids(searcher, searcher.Search(new BlockJoinQuery(new TermQuery("sku", "green")), 100));
+        var greenNotGreen = Bool((new TermQuery("sku", "green"), Occur.Must), (new TermQuery("sku", "green"), Occur.MustNot));
+        Assert.NotEmpty(green);
+        AssertIds(searcher, new BlockJoinQuery(greenNotGreen));
+        Assert.NotEmpty(Ids(searcher, searcher.Search(new BlockJoinQuery(greenOrRed), 100)));
     }
 
     [Theory]

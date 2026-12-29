@@ -19,14 +19,36 @@ public sealed class RankingEvaluationTests
         Assert.Equal(1d, metrics.ReciprocalRank, 6);
         Assert.Equal(2, metrics.JudgedResults);
         Assert.Equal(1, metrics.UnjudgedResults);
-        Assert.InRange(metrics.Ndcg, 0, 1);
+        Assert.Equal(3, metrics.RelevantDocuments);
+        Assert.Equal((1d + 2d / 3d) / 3d, metrics.AveragePrecision, 10);
+        Assert.Equal(7d + 1d / 2d, metrics.Dcg, 10);
+        Assert.Equal(7.5 / (7d + 3d / Math.Log2(3) + 1d / 2d), metrics.Ndcg, 10);
+    }
+
+    [Fact]
+    public void Metrics_CountUnjudgedResultsOnlyWhenAsked()
+    {
+        RelevanceJudgement[] judgements = [new("q", "b", 2), new("q", "c", 0), new("q", "e", 1)];
+        string[] ranking = ["a", "b", "c", "d", "e"];
+
+        var ignored = RankingMetrics.Calculate(ranking, judgements, 4);
+        Assert.Equal(1d / 2d, ignored.PrecisionAtK, 10);
+        Assert.Equal(1d / 2d, ignored.RecallAtK, 10);
+        Assert.Equal(1d / 2d, ignored.ReciprocalRank, 10);
+        Assert.Equal((1d / 2d) / 2d, ignored.AveragePrecision, 10);
+        Assert.Equal(3d / Math.Log2(3), ignored.Dcg, 10);
+        Assert.Equal((3d / Math.Log2(3)) / (3d + 1d / Math.Log2(3)), ignored.Ndcg, 10);
+
+        var counted = RankingMetrics.Calculate(ranking, judgements, 4, UnjudgedDocumentPolicy.TreatAsNonRelevant);
+        Assert.Equal(1d / 4d, counted.PrecisionAtK, 10);
+        Assert.Equal(ignored with { PrecisionAtK = counted.PrecisionAtK }, counted);
     }
 
     [Fact]
     public void Mmr_ZeroNoveltyPreservesRelevanceOrder()
     {
         var selected = MaximumMarginalRelevance.Select([
-            new ScoreDoc(3, 4), new ScoreDoc(1, 3), new ScoreDoc(2, 2)], 3, 1,
+            new ScoreDoc(1, 3), new ScoreDoc(2, 2), new ScoreDoc(3, 4)], 3, 1,
             static (_, _) => 1);
         Assert.Equal([3, 1, 2], selected.Select(static s => s.Document.DocId));
     }

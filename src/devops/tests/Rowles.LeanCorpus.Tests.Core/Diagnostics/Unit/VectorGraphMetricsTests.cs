@@ -13,6 +13,25 @@ public sealed class VectorGraphMetricsTests
         using var disposable = meter ? new MeterMetricsCollector() : null;
         IMetricsCollector metrics = disposable ?? (IMetricsCollector)new DefaultMetricsCollector();
 
+        // What a listener of this meter sees: the names of the routes and of the reasons.
+        var tags = new List<string>();
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        listener.InstrumentPublished = (instrument, self) =>
+        {
+            if (instrument.Meter.Name.StartsWith("Rowles.LeanCorpus", StringComparison.Ordinal))
+                self.EnableMeasurementEvents(instrument);
+        };
+        int thread = Environment.CurrentManagedThreadId;
+        listener.SetMeasurementEventCallback<long>((_, _, pairs, _) =>
+        {
+            foreach (var pair in pairs)
+            {
+                if (Environment.CurrentManagedThreadId == thread && pair.Key is "route" or "reason")
+                    tags.Add($"{pair.Value}");
+            }
+        });
+        listener.Start();
+
         metrics.RecordVectorSearchRoute(VectorSearchRoute.Graph);
         metrics.RecordVectorSearchRoute(VectorSearchRoute.ExactBudgetPredicted);
         metrics.RecordVectorSearchRoute(VectorSearchRoute.ExactBudgetExceeded);
@@ -29,5 +48,6 @@ public sealed class VectorGraphMetricsTests
         Assert.Equal(3.0, snapshot.VectorGraphWastedTotalMs, 3);
         Assert.Equal(2, snapshot.VectorGraphBuildSkippedCount);
         Assert.Throws<ArgumentOutOfRangeException>(() => metrics.RecordVectorGraphWastedTraversal(TimeSpan.Zero, -1));
+        Assert.Equal(meter ? ["graph", "exact_budget_predicted", "exact_budget_exceeded", "unreachable", "too_large"] : [], tags);
     }
 }

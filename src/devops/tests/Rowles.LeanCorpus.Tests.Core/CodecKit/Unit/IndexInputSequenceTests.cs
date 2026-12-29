@@ -35,9 +35,7 @@ public sealed class IndexInputSequenceTests : IDisposable
         return _directory.OpenInput(name);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Constructor
-    // ═══════════════════════════════════════════════════
+    #region Constructor
 
     [Fact(DisplayName = "IndexInputSequence: Constructor creates a valid ReadOnlySequence from IndexInput remaining bytes")]
     public void Constructor_CreatesSequence()
@@ -46,19 +44,24 @@ public sealed class IndexInputSequenceTests : IDisposable
         using var input = WriteAndOpen("test_seq.bin", data);
         var seq = new IndexInputSequence(input);
 
-        Assert.True(seq.Sequence.Length > 0);
-        Assert.Equal(data.Length, (int)seq.Sequence.Length);
+        Assert.Equal(data, seq.Sequence.ToArray());
     }
 
-    [Fact(DisplayName = "IndexInputSequence: Sequence.Length equals remaining bytes in the file")]
-    public void Sequence_LengthEqualsRemainingBytes()
+    [Theory(DisplayName = "IndexInputSequence: Sequence holds the bytes from the position to the end")]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(100)]
+    [InlineData(128)]
+    public void Sequence_LengthEqualsRemainingBytes(int start)
     {
-        byte[] data = new byte[128];
-        Random.Shared.NextBytes(data);
-        using var input = WriteAndOpen("test_len.bin", data);
-        var seq = new IndexInputSequence(input);
+        byte[] data = [.. Enumerable.Range(0, 128).Select(static i => (byte)(i * 3))];
+        using var input = WriteAndOpen($"test_len_{start}.bin", data);
+        input.Seek(start);
 
-        Assert.Equal(data.Length, (int)seq.Sequence.Length);
+        var sequence = new IndexInputSequence(input);
+
+        Assert.Equal(data[start..], sequence.Sequence.ToArray());
+        Assert.Equal(start, input.Position);
     }
 
     [Fact(DisplayName = "IndexInputSequence: Sequence contains the correct bytes")]
@@ -73,9 +76,9 @@ public sealed class IndexInputSequenceTests : IDisposable
         Assert.Equal(data, result);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Properties
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Properties
 
     [Fact(DisplayName = "IndexInputSequence: Input property returns the original IndexInput")]
     public void Input_ReturnsOriginal()
@@ -112,25 +115,9 @@ public sealed class IndexInputSequenceTests : IDisposable
         Assert.Equal(0, seq.StartPosition);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Constructor — position restoration
-    // ═══════════════════════════════════════════════════
+    #endregion
 
-    [Fact(DisplayName = "IndexInputSequence: Constructor leaves IndexInput at its original position (seeks back)")]
-    public void Constructor_RestoresOriginalPosition()
-    {
-        byte[] data = new byte[100];
-        Random.Shared.NextBytes(data);
-        using var input = WriteAndOpen("test_restore.bin", data);
-
-        long originalPosition = input.Position; // 0
-        Assert.Equal(0, originalPosition);
-
-        var seq = new IndexInputSequence(input);
-
-        // Position should be restored to original
-        Assert.Equal(originalPosition, input.Position);
-    }
+    #region Constructor — position restoration
 
     [Fact(DisplayName = "IndexInputSequence: Constructor restores non-zero start position")]
     public void Constructor_RestoresNonZeroPosition()
@@ -147,43 +134,28 @@ public sealed class IndexInputSequenceTests : IDisposable
         Assert.Equal(40, input.Position);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  SyncPositionBack
-    // ═══════════════════════════════════════════════════
+    #endregion
 
-    [Fact(DisplayName = "IndexInputSequence: SyncPositionBack advances IndexInput position after SequenceReader consumption")]
-    public void SyncPositionBack_AdvancesInputPosition()
+    #region SyncPositionBack
+
+    [Theory(DisplayName = "IndexInputSequence: SyncPositionBack moves IndexInput by what the SequenceReader consumed")]
+    [InlineData(0, 3)]
+    [InlineData(0, 8)]
+    [InlineData(2, 0)]
+    [InlineData(2, 3)]
+    [InlineData(2, 6)]
+    public void SyncPositionBack_AdvancesInputPosition(int start, int consumed)
     {
-        byte[] data = [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08];
-        using var input = WriteAndOpen("test_sync.bin", data);
-        var seq = new IndexInputSequence(input);
+        using var input = WriteAndOpen($"test_sync_{start}_{consumed}.bin", [1, 2, 3, 4, 5, 6, 7, 8]);
+        input.Seek(start);
+        var sequence = new IndexInputSequence(input);
+        var reader = new SequenceReader<byte>(sequence.Sequence);
+        reader.Advance(consumed);
+        Assert.Equal(start, input.Position);
 
-        // Read first 3 bytes via SequenceReader
-        var reader = new SequenceReader<byte>(seq.Sequence);
-        reader.Advance(3);
-        Assert.Equal(3, reader.Consumed);
+        sequence.SyncPositionBack(ref reader);
 
-        // IndexInput position should still be at start (0)
-        Assert.Equal(0, input.Position);
-
-        seq.SyncPositionBack(ref reader);
-        Assert.Equal(3, input.Position);
-    }
-
-    [Fact(DisplayName = "IndexInputSequence: SyncPositionBack after consuming all bytes sets position to end")]
-    public void SyncPositionBack_AfterAllBytes_PositionAtEnd()
-    {
-        byte[] data = [0x0A, 0x0B, 0x0C, 0x0D];
-        using var input = WriteAndOpen("test_syncall.bin", data);
-        var seq = new IndexInputSequence(input);
-
-        var reader = new SequenceReader<byte>(seq.Sequence);
-        reader.Advance(data.Length);
-        Assert.Equal(data.Length, reader.Consumed);
-
-        seq.SyncPositionBack(ref reader);
-        Assert.Equal(data.Length, input.Position);
-        Assert.Equal(input.Length, input.Position);
+        Assert.Equal(start + consumed, input.Position);
     }
 
     [Fact(DisplayName = "IndexInputSequence: SyncPositionBack with zero consumption leaves position unchanged")]
@@ -219,9 +191,9 @@ public sealed class IndexInputSequenceTests : IDisposable
         Assert.Equal(15, input.Position); // start 10 + consumed 5
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Empty file
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Empty file
 
     [Fact(DisplayName = "IndexInputSequence: Works with empty IndexInput (no remaining bytes)")]
     public void EmptyInput_Works()
@@ -236,9 +208,9 @@ public sealed class IndexInputSequenceTests : IDisposable
         Assert.Equal(0, reader.Remaining);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Decode round-trip through IndexInputSequence
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Decode round-trip through IndexInputSequence
 
     [Fact(DisplayName = "IndexInputSequence: Can decode an Int32 via SequenceReader and sync position")]
     public void DecodeInt32_AndSyncPosition()
@@ -280,4 +252,6 @@ public sealed class IndexInputSequenceTests : IDisposable
         int decoded = Codec.Int32LE.Decode(ref reader, ctx);
         Assert.Equal(value, decoded);
     }
+
+    #endregion
 }

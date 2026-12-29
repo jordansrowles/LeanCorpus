@@ -5,15 +5,26 @@ namespace Rowles.LeanCorpus.Analysis.Filters;
 internal sealed class CharFilterResultBuilder
 {
     private readonly int _inputLength;
+
+    // Bit i is set when offset i is between the two halves of a character outside the basic plane. Null if there is none.
+    private readonly System.Collections.BitArray? _insideCharacter;
     private readonly StringBuilder _text;
     private List<int>? _sourceStartOffsets;
     private List<int>? _sourceEndOffsets;
 
-    public CharFilterResultBuilder(int inputLength)
+    public CharFilterResultBuilder(ReadOnlySpan<char> input)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(inputLength);
-        _inputLength = inputLength;
-        _text = new StringBuilder(inputLength);
+        _inputLength = input.Length;
+        _text = new StringBuilder(input.Length);
+        if (!input.ContainsAnyInRange('\uD800', '\uDFFF'))
+            return;
+
+        _insideCharacter = new System.Collections.BitArray(input.Length + 1);
+        for (int i = 1; i < input.Length; i++)
+        {
+            if (char.IsSurrogatePair(input[i - 1], input[i]))
+                _insideCharacter[i] = true;
+        }
     }
 
     public void AppendUnchanged(ReadOnlySpan<char> text, int sourceStart)
@@ -33,7 +44,8 @@ internal sealed class CharFilterResultBuilder
     public void AppendReplacement(ReadOnlySpan<char> replacement, int sourceStart, int sourceLength)
     {
         ValidateSourceRange(sourceStart, sourceLength);
-        if (replacement.Length != sourceLength && _sourceStartOffsets is null)
+        // Replaced text with a character of two halves needs its own offsets, even when the length stays the same.
+        if (_sourceStartOffsets is null && (replacement.Length != sourceLength || HoldsPairedHalf(sourceStart, sourceLength)))
             InitialiseIdentityPrefix(replacement.Length);
 
         _text.Append(replacement);
@@ -44,9 +56,29 @@ internal sealed class CharFilterResultBuilder
         {
             int start = sourceStart + (int)((long)i * sourceLength / replacement.Length);
             int end = sourceStart + (int)((long)(i + 1) * sourceLength / replacement.Length);
+            // Every part of the replacement comes from at least one whole character.
+            if (sourceLength > 0)
+                end = Math.Max(end, start + 1);
+            if (_insideCharacter?[start] == true)
+                start--;
+            if (_insideCharacter?[end] == true)
+                end++;
             _sourceStartOffsets.Add(start);
             _sourceEndOffsets!.Add(end);
         }
+    }
+
+    private bool HoldsPairedHalf(int sourceStart, int sourceLength)
+    {
+        if (_insideCharacter is null)
+            return false;
+        for (int offset = sourceStart; offset <= sourceStart + sourceLength; offset++)
+        {
+            if (_insideCharacter[offset])
+                return true;
+        }
+
+        return false;
     }
 
     public CharFilterResult Build()

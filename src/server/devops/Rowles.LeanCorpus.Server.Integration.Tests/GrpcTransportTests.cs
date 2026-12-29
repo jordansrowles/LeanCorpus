@@ -1,3 +1,5 @@
+using Rowles.LeanCorpus.Server.Grpc;
+using Rowles.LeanCorpus.Server.Abstractions.Services;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -134,10 +136,12 @@ public sealed class GrpcTransportTests
         });
         Assert.Null(deleted.Failure);
         Assert.True(deleted.Deleted);
+        Assert.Equal("index_not_found", (await indices.GetStatisticsAsync(new GrpcContracts.GetIndexRequest { IndexName = "books" })).Failure?.Code);
+        Assert.Empty((await indices.ListIndexesAsync(new Empty())).Indices);
     }
 
     [Fact]
-    public async Task GrpcHonoursCallerCancellation()
+    public async Task GrpcCallThatIsAlreadyCancelledFailsAsCancelled()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
         using var channel = host.CreateGrpcChannel();
@@ -148,5 +152,68 @@ public sealed class GrpcTransportTests
         RpcException exception = await Assert.ThrowsAsync<RpcException>(async () =>
             await health.GetHealthAsync(new Empty(), cancellationToken: cancelled.Token));
         Assert.Equal(StatusCode.Cancelled, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task GrpcServicesPassTheCallersCancellationOn()
+    {
+        using CancellationTokenSource source = new();
+        FakeCallContext context = new(source.Token);
+        var searching = Recorder<ISearchService>.Create();
+        var managing = Recorder<IIndexService>.Create();
+        var documents = Recorder<IDocumentService>.Create();
+        var inspecting = Recorder<IInspectionService>.Create();
+        var health = Recorder<IHealthService>.Create();
+        LeanCorpusIndexGrpcService indices = new(managing, documents);
+        GrpcContracts.GetIndexRequest books = new() { IndexName = "books" };
+
+        Func<Task>[] calls =
+        [
+            () => new LeanCorpusHealthGrpcService(health).GetHealth(new Empty(), context),
+            () => indices.ListIndexes(new Empty(), context),
+            () => indices.GetSchema(books, context),
+            () => indices.GetStatistics(books, context),
+            () => indices.DeleteIndex(new GrpcContracts.DeleteIndexRequest { IndexName = "books" }, context),
+            () => indices.BulkDocuments(new GrpcContracts.BulkDocumentsRequest { IndexName = "books" }, context),
+            () => new LeanCorpusSearchGrpcService(searching).Search(new GrpcContracts.SearchRequest
+            {
+                IndexName = "books",
+                Query = Struct.Parser.ParseJson("""{"kind":"term","field":"isbn","value":"grpc-1"}""")
+            }, context),
+            () => new LeanCorpusInspectionGrpcService(inspecting).Inspect(
+                new GrpcContracts.InspectionRequest { IndexName = "books", Resource = "Documents", Limit = 1 }, context),
+        ];
+        foreach (Func<Task> call in calls)
+            Assert.Equal(source.Token, (await Assert.ThrowsAsync<ReceivedTokenException>(call)).Token);
+    }
+
+    private sealed class ReceivedTokenException(CancellationToken token) : Exception
+    {
+        public CancellationToken Token { get; } = token;
+    }
+
+    /// <summary>Answers every call with the token it was given.</summary>
+    public class Recorder<T> : System.Reflection.DispatchProxy where T : class
+    {
+        public static T Create() => Create<T, Recorder<T>>();
+
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+            => throw new ReceivedTokenException((CancellationToken)args!.Single(static argument => argument is CancellationToken)!);
+    }
+
+    private sealed class FakeCallContext(CancellationToken cancellationToken) : ServerCallContext
+    {
+        protected override string MethodCore => "method";
+        protected override string HostCore => "localhost";
+        protected override string PeerCore => "peer";
+        protected override DateTime DeadlineCore => DateTime.MaxValue;
+        protected override Metadata RequestHeadersCore { get; } = [];
+        protected override CancellationToken CancellationTokenCore { get; } = cancellationToken;
+        protected override Metadata ResponseTrailersCore { get; } = [];
+        protected override Status StatusCore { get; set; }
+        protected override WriteOptions? WriteOptionsCore { get; set; }
+        protected override AuthContext AuthContextCore { get; } = new(null, []);
+        protected override ContextPropagationToken CreatePropagationTokenCore(ContextPropagationOptions? options) => throw new NotSupportedException();
+        protected override Task WriteResponseHeadersAsyncCore(Metadata responseHeaders) => Task.CompletedTask;
     }
 }

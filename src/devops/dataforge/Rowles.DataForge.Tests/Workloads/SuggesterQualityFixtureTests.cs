@@ -19,9 +19,9 @@ public sealed class SuggesterQualityFixtureTests
             .ToArray());
         Assert.Equal("intentional-no-suggestion", fixture.NoSuggestionCase.Id);
         Assert.True(fixture.NoSuggestionCase.ExpectNoSuggestion);
-        Assert.Contains(fixture.Probes, static probe => probe.Id == "case-variant");
-        Assert.Contains(fixture.Probes, static probe => probe.Id == "unicode-canonical-variant");
-        Assert.Contains(fixture.Probes, static probe => probe.Id == "compound-variant");
+        Assert.Equal(
+            [("case-variant", "GOVERMENT", "government"), ("unicode-canonical-variant", "financi\u00E1l", "financial"), ("compound-variant", "marketplac", "marketplace")],
+            fixture.Probes.Select(static probe => (probe.Id, probe.Query, Assert.Single(probe.AcceptableCorrections))));
 
         string fixturePath = Path.Combine(BenchmarkHelpers.RepositoryRoot,
             ".config", "devops", "benchmark-correctness-fixtures", "bval-15-suggester-quality-ground-truth.json");

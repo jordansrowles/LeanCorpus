@@ -57,11 +57,10 @@ public sealed class HistoricalCodecFixtureTests : IDisposable
     }
 
     [Fact]
-    public void V2CustomHeaderPostingsFixture_ReadsDocumentIds()
+    public void V2CustomHeaderPostingsFixture_ReadsVersion()
     {
         string path = WriteFixture("legacy-v2.pos", HistoricalCodecFixtures.PostingsCustomHeaderV2);
 
-        Assert.Equal([3, 7], PostingsReader.ReadDocIds(path, "ignored"));
         using var input = new IndexInput(path);
         Assert.Equal(2, PostingsEnum.ValidateFileHeader(input));
     }

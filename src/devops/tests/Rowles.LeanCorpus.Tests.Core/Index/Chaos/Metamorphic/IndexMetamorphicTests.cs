@@ -44,7 +44,8 @@ public sealed class IndexMetamorphicTests : IClassFixture<ChaosDirectoryFixture>
             foreach (var document in docs)
                 writer.AddDocument(document);
             writer.Commit();
-            writer.ForceMerge(1);
+            int segments = writer.CommittedSegments.Count;
+            Assert.Equal(segments > 1 ? segments : 0, writer.ForceMerge(1));
         });
 
         Assert.True(

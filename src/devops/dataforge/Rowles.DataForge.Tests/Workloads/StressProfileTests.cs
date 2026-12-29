@@ -6,9 +6,9 @@ namespace Rowles.DataForge.Tests.Workloads;
 public sealed class StressProfileTests
 {
     [Theory]
-    [InlineData("search", 32)]
-    [InlineData("vector", 32)]
-    [InlineData("hybrid", 32)]
+    [InlineData("search", 300)]
+    [InlineData("vector", 300)]
+    [InlineData("hybrid", 300)]
     public void Modes_generate_canonical_prefix_stable_records(string mode, int count)
     {
         var profile = new LeanCorpusStressProfile();
@@ -54,6 +54,8 @@ public sealed class StressProfileTests
             new Dictionary<string, string> { ["mode"] = "search" });
         var records = profile.Generate(options).Select(static item => (SearchRecord)item.Payload).ToArray();
         var lengths = records.Select(static record => record.Body.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length).ToArray();
+        Assert.Equal(records.Select(static record => record.Body),
+            profile.Generate(options).Select(static item => ((SearchRecord)item.Payload).Body));
         Assert.InRange(lengths.Count(static length => length >= 1_500), 30, 70);
         Assert.InRange(lengths.Count(static length => length is >= 500 and < 1_500), 150, 250);
         Assert.All(records, static record =>
@@ -63,12 +65,20 @@ public sealed class StressProfileTests
         });
     }
 
-    [Fact]
-    public void Mode_specific_parameters_are_rejected()
+    [Theory]
+    [InlineData("hybrid", "regionCardinality", "256")]
+    [InlineData("hybrid", "vectorDistribution", "Uniform")]
+    [InlineData("hybrid", "veryLongShareBasisPoints", "500")]
+    [InlineData("search", "dimension", "64")]
+    [InlineData("search", "vectorDistribution", "Uniform")]
+    [InlineData("vector", "regionCardinality", "256")]
+    [InlineData("vector", "longShareBasisPoints", "500")]
+    public void Mode_specific_parameters_are_rejected(string mode, string parameter, string value)
     {
         var profile = new LeanCorpusStressProfile();
         var options = new DataForgeGenerationOptions(42, 8,
-            new Dictionary<string, string> { ["mode"] = "hybrid", ["regionCardinality"] = "256" });
-        Assert.Throws<ArgumentException>(() => profile.Generate(options).ToArray());
+            new Dictionary<string, string> { ["mode"] = mode, [parameter] = value });
+        var refused = Assert.Throws<ArgumentException>(() => profile.Generate(options).ToArray());
+        Assert.Contains($"Unknown {mode} stress parameter '{parameter}'", refused.Message, StringComparison.Ordinal);
     }
 }

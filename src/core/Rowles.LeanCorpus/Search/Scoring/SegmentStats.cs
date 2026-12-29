@@ -98,14 +98,7 @@ internal sealed class SegmentStats
             if (hasExactLengths)
                 continue;
 
-            var docsWithTerms = new RoaringBitmap();
-            foreach (var (term, _) in reader.GetAllTermsForField(field + "\0"))
-            {
-                using var postings = reader.GetPostingsEnum(term);
-                while (postings.MoveNext())
-                    docsWithTerms.Add(postings.DocId);
-            }
-
+            RoaringBitmap docsWithTerms = FindDocumentsWithTerms(reader, field);
             fieldPresence[field] = docsWithTerms;
             if (docsWithTerms.Cardinality > 0 && !fieldLengths.ContainsKey(field))
             {
@@ -117,6 +110,56 @@ internal sealed class SegmentStats
 
         Func<int, bool> livePredicate = isLive ?? reader.IsLive;
         return FromFieldLengths(reader.MaxDoc, livePredicate, fieldLengths, fieldPresence);
+    }
+
+    private static RoaringBitmap FindDocumentsWithTerms(SegmentReader reader, string field)
+    {
+        var docsWithTerms = new RoaringBitmap();
+        foreach (var (term, _) in reader.GetAllTermsForField(field + "\0"))
+        {
+            using var postings = reader.GetPostingsEnum(term);
+            while (postings.MoveNext())
+                docsWithTerms.Add(postings.DocId);
+        }
+        return docsWithTerms;
+    }
+
+    /// <summary>
+    /// Returns what <see cref="FromSegmentReader"/> would after <paramref name="deleted"/> were deleted, by taking their
+    /// share out of these statistics instead of reading every document's.
+    /// </summary>
+    /// <param name="reader">A reader of the segment that these statistics describe.</param>
+    /// <param name="deleted">The documents that were live when these statistics were made, each once.</param>
+    internal SegmentStats WithoutDocuments(SegmentReader reader, IReadOnlyCollection<int> deleted)
+    {
+        var fieldLengthSums = new Dictionary<string, long>(FieldLengthSums.Count, StringComparer.Ordinal);
+        var fieldDocCounts = new Dictionary<string, int>(FieldDocCounts.Count, StringComparer.Ordinal);
+        bool hasExactLengths = reader.FileExists(".fln");
+        foreach (var (field, liveCount) in FieldDocCounts)
+        {
+            long sum = FieldLengthSums[field];
+            int count = liveCount;
+            if (liveCount > 0)
+            {
+                reader.TryGetFieldLengths(field, out int[]? lengths);
+                bool lengthTellsPresence = hasExactLengths && lengths is not null;
+                // Every live document has most fields without exact lengths, such as IDs. Only the others need their terms read.
+                RoaringBitmap? presence = lengthTellsPresence || liveCount == LiveDocCount ? null : FindDocumentsWithTerms(reader, field);
+                foreach (int docId in deleted)
+                {
+                    int length = lengths?[docId] ?? 1;
+                    if (lengthTellsPresence ? length <= 0 : presence?.Contains(docId) == false)
+                        continue;
+                    sum -= length;
+                    count--;
+                }
+            }
+
+            fieldLengthSums[field] = sum;
+            fieldDocCounts[field] = count;
+        }
+
+        return new SegmentStats(TotalDocCount, LiveDocCount - deleted.Count, fieldLengthSums, fieldDocCounts);
     }
 
     internal void WriteTo(string path)

@@ -36,17 +36,14 @@ internal sealed class XxHash64Accumulator : IFileChecksumAccumulator
         {
             int needed = StripeLength - _remainderLength;
             data[..needed].CopyTo(_remainder.AsSpan(_remainderLength));
-            ProcessStripe(_remainder);
+            ProcessStripes(_remainder, ref _lane1, ref _lane2, ref _lane3, ref _lane4);
             data = data[needed..];
             _remainderLength = 0;
         }
 
-        while (data.Length >= StripeLength)
-        {
-            ProcessStripe(data[..StripeLength]);
-            data = data[StripeLength..];
-        }
-
+        var whole = data[..(data.Length - data.Length % StripeLength)];
+        ProcessStripes(whole, ref _lane1, ref _lane2, ref _lane3, ref _lane4);
+        data = data[whole.Length..];
         data.CopyTo(_remainder);
         _remainderLength = data.Length;
     }
@@ -105,12 +102,25 @@ internal sealed class XxHash64Accumulator : IFileChecksumAccumulator
 
     public ulong GetChecksum() => GetCurrentHash();
 
-    private void ProcessStripe(ReadOnlySpan<byte> stripe)
+    /// <summary>
+    /// Adds whole stripes. Most hashing happens while an index opens, which is before the runtime would have optimised this,
+    /// so it asks for that from the first call.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static void ProcessStripes(ReadOnlySpan<byte> stripes, ref ulong lane1, ref ulong lane2, ref ulong lane3, ref ulong lane4)
     {
-        _lane1 = Round(_lane1, BinaryPrimitives.ReadUInt64LittleEndian(stripe));
-        _lane2 = Round(_lane2, BinaryPrimitives.ReadUInt64LittleEndian(stripe[8..]));
-        _lane3 = Round(_lane3, BinaryPrimitives.ReadUInt64LittleEndian(stripe[16..]));
-        _lane4 = Round(_lane4, BinaryPrimitives.ReadUInt64LittleEndian(stripe[24..]));
+        // Locals, so that they stay in registers.
+        ulong first = lane1, second = lane2, third = lane3, fourth = lane4;
+        for (int i = 0; i <= stripes.Length - StripeLength; i += StripeLength)
+        {
+            var stripe = stripes.Slice(i, StripeLength);
+            first = Round(first, BinaryPrimitives.ReadUInt64LittleEndian(stripe));
+            second = Round(second, BinaryPrimitives.ReadUInt64LittleEndian(stripe[8..]));
+            third = Round(third, BinaryPrimitives.ReadUInt64LittleEndian(stripe[16..]));
+            fourth = Round(fourth, BinaryPrimitives.ReadUInt64LittleEndian(stripe[24..]));
+        }
+
+        (lane1, lane2, lane3, lane4) = (first, second, third, fourth);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

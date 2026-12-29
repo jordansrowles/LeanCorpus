@@ -6,6 +6,10 @@
 /// <para>
 /// Score formula: <c>score(d) = Σ 1/(k + rank_i(d))</c> where <c>k</c> defaults to 60.
 /// </para>
+/// <para>
+/// A rank counts when it is within <see cref="WindowSize"/>. Every document that a child query matches is a hit;
+/// those outside every window come last, with a score of zero.
+/// </para>
 /// </summary>
 public sealed class RrfQuery : Query
 {
@@ -13,6 +17,12 @@ public sealed class RrfQuery : Query
 
     /// <summary>The ranking constant <c>k</c>. Higher values reduce the impact of top-ranked results. Default: 60.</summary>
     public int K { get; }
+
+    /// <summary>How many of each child query's best documents count towards the ranking. Default: 1,000.</summary>
+    /// <remarks>The ranking is the same for every page size. A larger window costs more time and memory for each child.</remarks>
+    public int WindowSize { get; }
+
+    private const int DefaultWindowSize = 1000;
 
     /// <summary>The child queries whose result lists will be fused.</summary>
     public IReadOnlyList<Query> Queries => _queries;
@@ -27,9 +37,20 @@ public sealed class RrfQuery : Query
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="k"/> is zero or negative.</exception>
     public RrfQuery(int k = 60)
+        : this(k, DefaultWindowSize)
+    {
+    }
+
+    /// <summary>Initialises a new <see cref="RrfQuery"/> with the given rank constant and window.</summary>
+    /// <param name="k">The ranking constant. Must be greater than zero.</param>
+    /// <param name="windowSize">How many of each child query's best documents count. Must be greater than zero.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when either value is zero or negative.</exception>
+    public RrfQuery(int k, int windowSize)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(k);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(windowSize);
         K = k;
+        WindowSize = windowSize;
     }
 
     /// <summary>Adds a child query whose results will be fused. Returns <c>this</c> for chaining.</summary>
@@ -43,44 +64,59 @@ public sealed class RrfQuery : Query
     /// <summary>
     /// Combines multiple <see cref="Scoring.TopDocs"/> result sets using RRF scoring.
     /// </summary>
+    /// <param name="resultSets">The lists to combine, each with its best document first.</param>
+    /// <param name="topN">The maximum number of results to return.</param>
+    /// <param name="k">The ranking constant. Must be greater than zero.</param>
+    /// <returns>The combined ranking. It is partial when one of the lists is.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="k"/> is zero or negative.</exception>
     public static Scoring.TopDocs Combine(Scoring.TopDocs[] resultSets, int topN, int k = 60)
     {
+        ArgumentNullException.ThrowIfNull(resultSets);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(k);
         if (resultSets.Length == 0 || topN <= 0)
             return Scoring.TopDocs.Empty;
 
-        // docId → accumulated RRF score
-        var scores = new Dictionary<int, float>();
+        var ranked = Fuse(resultSets, k, int.MaxValue, boost: 1);
+        return new Scoring.TopDocs(
+            ranked.Length,
+            ranked.Length > topN ? ranked[..topN] : ranked,
+            Array.Exists(resultSets, static results => results.IsPartial));
+    }
 
+    /// <summary>Scores the documents within the window of a child's list, best first.</summary>
+    internal Scoring.ScoreDoc[] Fuse(Scoring.TopDocs[] resultSets) => Fuse(resultSets, K, WindowSize, Boost);
+
+    private static Scoring.ScoreDoc[] Fuse(Scoring.TopDocs[] resultSets, int k, int windowSize, float boost)
+    {
+        var scores = new Dictionary<int, float>();
         foreach (var results in resultSets)
         {
-            for (int rank = 0; rank < results.ScoreDocs.Length; rank++)
+            int count = Math.Min(results.ScoreDocs.Length, windowSize);
+            for (int i = 0; i < count; i++)
             {
-                int docId = results.ScoreDocs[rank].DocId;
-                float rrfScore = 1.0f / (k + rank + 1); // rank is 0-based, formula uses 1-based
-                scores[docId] = scores.GetValueOrDefault(docId) + rrfScore;
+                int docId = results.ScoreDocs[i].DocId;
+                scores[docId] = scores.GetValueOrDefault(docId) + 1.0f / ((long)k + i + 1);
             }
         }
 
-        // Sort by RRF score descending, ties by document as in every other search, then take topN
-        var sorted = new List<Scoring.ScoreDoc>(scores.Count);
+        var ranked = new Scoring.ScoreDoc[scores.Count];
+        int next = 0;
         foreach (var (docId, score) in scores)
-            sorted.Add(new Scoring.ScoreDoc(docId, score));
-        sorted.Sort(static (a, b) =>
+            ranked[next++] = new Scoring.ScoreDoc(docId, score * boost);
+
+        // Ties are in document order, as in every other search.
+        Array.Sort(ranked, static (a, b) =>
         {
             int byScore = b.Score.CompareTo(a.Score);
             return byScore != 0 ? byScore : a.DocId.CompareTo(b.DocId);
         });
-
-        if (sorted.Count > topN)
-            sorted.RemoveRange(topN, sorted.Count - topN);
-
-        return new Scoring.TopDocs(scores.Count, sorted.ToArray());
+        return ranked;
     }
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) =>
         obj is RrfQuery other &&
-        K == other.K && Boost == other.Boost &&
+        K == other.K && WindowSize == other.WindowSize && Boost == other.Boost && // NOSONAR: S1244, equal queries have exactly equal boosts.
         _queries.Count == other._queries.Count &&
         _queries.SequenceEqual(other._queries);
 
@@ -90,6 +126,7 @@ public sealed class RrfQuery : Query
         var h = new HashCode();
         h.Add(nameof(RrfQuery));
         h.Add(K);
+        h.Add(WindowSize);
         foreach (var q in _queries) h.Add(q);
         return CombineBoost(h.ToHashCode());
     }

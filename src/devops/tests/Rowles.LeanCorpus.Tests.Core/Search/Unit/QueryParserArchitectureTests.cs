@@ -7,8 +7,8 @@ namespace Rowles.LeanCorpus.Tests.Core.Search;
 [Area(TestArea.Search)]
 public sealed class QueryParserArchitectureTests
 {
-    [Fact(DisplayName = "QueryParser: lexing, syntax parsing and query compilation have separate owners")]
-    public void ParserStages_HaveSeparateInternalOwners()
+    [Fact(DisplayName = "QueryParser: the lexer, syntax parser and compiler are types of their own")]
+    public void ParserStages_AreTypesOfTheirOwn()
     {
         const string parserNamespace = "Rowles.LeanCorpus.Search.Parsing.";
         Assembly assembly = typeof(QueryParser).Assembly;
@@ -68,5 +68,9 @@ public sealed class QueryParserArchitectureTests
                 Assert.Equal("x\\ y", phrase.Raw);
                 Assert.True(phrase.HasEscapes);
             });
+        QueryToken literal = Assert.Single(lexer.Lex("only\\*escaped\\?"));
+        Assert.Equal("only*escaped?", literal.Value);
+        Assert.True(literal.HasEscapes);
+        Assert.False(literal.HasUnescapedWildcard);
     }
 }

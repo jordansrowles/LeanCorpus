@@ -19,7 +19,12 @@ public sealed class QueryParserConcurrencyTests
         var parser = new QueryParser("body", new BlockingAnalyser(entered, release));
 
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        Task<Query> firstParse = Task.Run(() => parser.Parse("first"), cancellationToken);
+        // A thread of its own: other tests can keep every pool thread busy for longer than the wait below.
+        Task<Query> firstParse = Task.Factory.StartNew(
+            () => parser.Parse("first"),
+            cancellationToken,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
         Assert.True(entered.Wait(TimeSpan.FromSeconds(5)), "The first parse did not reach analysis.");
 
         Exception? concurrentError;
@@ -83,6 +88,10 @@ public sealed class QueryParserConcurrencyTests
         var complexPhraseParser = new ComplexPhraseQueryParser("body", static () => new StandardAnalyser());
         var phrase = Assert.IsType<PhraseQuery>(complexPhraseParser.Parse("\"quick brown\""));
         Assert.Equal(["quick", "brown"], phrase.Terms);
+        // An analyser that keeps the case shows that the factory's own one is used.
+        Assert.Equal("QUICK", Assert.IsType<PrefixQuery>(new AnalysingQueryParser("body", static () => new KeywordAnalyser()).Parse("QUICK*")).Prefix);
+        Assert.Equal(["QUICK", "brown"], Assert.IsType<PhraseQuery>(
+            new ComplexPhraseQueryParser("body", static () => new WhitespaceAnalyser()).Parse("\"QUICK brown\"")).Terms);
     }
 
     private sealed class BlockingAnalyser(

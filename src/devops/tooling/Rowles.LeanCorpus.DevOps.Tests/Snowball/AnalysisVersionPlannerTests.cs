@@ -61,10 +61,12 @@ public sealed class AnalysisVersionPlannerTests
     [Fact]
     public void FirstFingerprint_IsRecordedWithoutABump()
     {
-        var (versions, _) = AnalysisVersionPlanner.Apply(
-            Versions(fingerprint: null), "3.2.0", Code, Requests(pending: new() { ["de"] = "fp-new" }));
+        var fresh = Versions(fingerprint: null);
+        fresh = fresh with { Languages = [fresh.Languages[0] with { FingerprintVersion = null }, .. fresh.Languages.Skip(1)] };
+        var (versions, _) = AnalysisVersionPlanner.Apply(fresh, "3.2.0", Code, Requests(pending: new() { ["de"] = "fp-new" }));
 
         Assert.Equal("fp-new", versions.Languages[0].Fingerprint);
+        Assert.Equal("3.2.0", versions.Languages[0].FingerprintVersion);
         Assert.Equal("3.2.0", versions.Languages[0].Version);
     }
 
@@ -155,9 +157,14 @@ public sealed class AnalysisVersionPlannerTests
     [Fact]
     public void Identities_RenderEveryLanguage()
     {
-        string source = AnalysisVersionPlanner.RenderIdentities(Versions());
+        string[] codes = Enumerable.Range(0, 40).Select(static index => $"{(char)('a' + index / 26)}{(char)('a' + index % 26)}").ToArray();
+        var versions = Versions();
+        string source = AnalysisVersionPlanner.RenderIdentities(versions with { Languages = [.. codes.Select(code => versions.Languages[1] with { Code = code })] });
+        Assert.All(codes, code => Assert.Contains($"\"{code}\" => \"rowles-analysis/{code}/0.1.0\",", source, StringComparison.Ordinal));
+        Assert.Contains("#nullable enable", source, StringComparison.Ordinal);
+
+        source = AnalysisVersionPlanner.RenderIdentities(versions);
         Assert.Contains("\"de\" => \"rowles-analysis/de/3.2.0\",", source, StringComparison.Ordinal);
         Assert.Contains("\"sk\" => \"rowles-analysis/sk/0.1.0\",", source, StringComparison.Ordinal);
-        Assert.Contains("#nullable enable", source, StringComparison.Ordinal);
     }
 }

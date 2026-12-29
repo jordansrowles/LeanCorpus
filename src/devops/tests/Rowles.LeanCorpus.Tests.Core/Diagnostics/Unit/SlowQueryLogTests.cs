@@ -88,4 +88,40 @@ public sealed class SlowQueryLogTests : IClassFixture<TestDirectoryFixture>
         // Assert
         Assert.Empty(sw.ToString());
     }
+
+    [Fact(DisplayName = "A failed write is reported, closes the file and does not stop the log")]
+    public void FailedWrite_IsReportedAndDoesNotStopTheLog()
+    {
+        var writer = new BrokenWriter(failures: 1);
+        var log = new SlowQueryLog(0, writer, ownsWriter: true);
+        log.Log(new TermQuery("body", "first"), TimeSpan.Zero, 1, null);
+        log.Log(new TermQuery("body", "second"), TimeSpan.Zero, 7341, null);
+
+        Assert.Same(writer.Failure, Assert.Throws<IOException>(log.Dispose));
+        Assert.True(writer.Closed);
+        Assert.Contains("7341", writer.ToString(), StringComparison.Ordinal);
+        log.Dispose();
+    }
+
+    private sealed class BrokenWriter(int failures) : StringWriter
+    {
+        private int _failures = failures;
+
+        public IOException Failure { get; } = new("The disk is full.");
+
+        public bool Closed { get; private set; }
+
+        public override void WriteLine(string? value)
+        {
+            if (_failures-- > 0)
+                throw Failure;
+            base.WriteLine(value);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            Closed = true;
+            base.Dispose(disposing);
+        }
+    }
 }

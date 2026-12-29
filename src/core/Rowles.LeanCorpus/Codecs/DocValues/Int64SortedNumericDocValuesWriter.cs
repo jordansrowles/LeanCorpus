@@ -11,7 +11,7 @@ internal static class Int64SortedNumericDocValuesWriter
 {
     public static void Write(
         string filePath,
-        IReadOnlyDictionary<string, IReadOnlyList<long>?[]> fields,
+        IReadOnlyCollection<KeyValuePair<string, IReadOnlyList<long>?[]>> fields,
         int docCount,
         bool durable = false)
     {

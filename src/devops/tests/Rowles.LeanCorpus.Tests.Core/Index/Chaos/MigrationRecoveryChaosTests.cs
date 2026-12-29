@@ -43,6 +43,30 @@ public sealed class MigrationRecoveryChaosTests : IClassFixture<ChaosDirectoryFi
     }
 
     [Fact]
+    public void Marker_WithAnUnknownState_IsRefusedAndItsStagingStays()
+    {
+        using var directory = ChaosIndexFactory.CreateSimpleIndex(_fixture.Path, "unknown_state_source");
+        string source = directory.DirectoryPath, staging = System.IO.Path.Combine(_fixture.Path, "unknown_state_staging");
+        Directory.CreateDirectory(staging);
+        string owned = System.IO.Path.Combine(staging, "data.tmp");
+        File.WriteAllText(owned, "data");
+        IndexMigrationRecovery.WriteMarker(source, CreateMarker(IndexMigrationState.InProgress, source, staging), durable: false);
+        string file = System.IO.Path.Combine(source, IndexMigrationRecovery.MarkerFileName);
+        var marker = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
+        marker["State"] = 99;
+        File.WriteAllText(file, marker.ToJsonString());
+
+        Assert.Throws<InvalidDataException>(() => IndexMigrationRecovery.GetState(source));
+        Assert.Throws<InvalidDataException>(() => IndexMigrationRecovery.RollBack(source));
+        Assert.True(File.Exists(owned));
+        Assert.True(File.Exists(file));
+
+        IndexMigrationRecovery.Abandon(source);
+        AssertSourceReadable(source);
+        Assert.True(File.Exists(owned));
+    }
+
+    [Fact]
     public void RollBack_InProgressMarkerWithStaging_DeletesStagingAndKeepsSourceReadable()
     {
         using var directory = ChaosIndexFactory.CreateSimpleIndex(_fixture.Path, "rollback_in_progress_source");
@@ -121,7 +145,7 @@ public sealed class MigrationRecoveryChaosTests : IClassFixture<ChaosDirectoryFi
         Assert.Equal(IndexCompatibilityStatus.Compatible, IndexCompatibility.Check(directory).Status);
         using var searcher = new IndexSearcher(directory);
         var results = searcher.Search(new TermQuery("body", "hello"), 10);
-        Assert.True(results.TotalHits > 0);
+        Assert.Equal(["0", "1", "2"], results.ScoreDocs.Select(hit => searcher.GetStoredFields(hit.DocId)["id"][0]).Order(StringComparer.Ordinal));
     }
 
     private const string StagingOwner = "this-migration";

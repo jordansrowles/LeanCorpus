@@ -31,7 +31,7 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
     {
         var path = DicPath(name);
         var fieldPrefix = "body\0";
-        var terms = bareTerms.Select(t => fieldPrefix + t).Order().ToList();
+        var terms = bareTerms.Select(t => fieldPrefix + t).Distinct().Order(StringComparer.Ordinal).ToList();
         var offsets = new Dictionary<string, long>();
         long offset = 100;
         foreach (var t in terms)
@@ -41,11 +41,13 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
         return TermDictionaryReader.Open(path);
     }
 
-    // ── Prefix Automaton ─────────────────────────────────────────────────
+    private static IEnumerable<string> Terms(TermDictionaryReader reader, IAutomaton automaton)
+        => FSTAutomaton.Intersect(reader, "body\0", automaton)
+            .Select(result => result.Term["body\0".Length..])
+            .Order(StringComparer.Ordinal);
 
-    /// <summary>
-    /// Verifies the Prefix Automaton: Matches Correct Terms scenario.
-    /// </summary>
+    #region Prefix Automaton
+
     [Fact(DisplayName = "Prefix Automaton: Matches Correct Terms")]
     public void PrefixAutomaton_MatchesCorrectTerms()
     {
@@ -64,142 +66,91 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
         Assert.DoesNotContain("zebra", terms);
     }
 
-    /// <summary>
-    /// Verifies the Prefix Automaton: Empty Prefix Matches All scenario.
-    /// </summary>
     [Fact(DisplayName = "Prefix Automaton: Empty Prefix Matches All")]
     public void PrefixAutomaton_EmptyPrefix_MatchesAll()
     {
-        using var reader = BuildDictionary("prefix_empty",
-            "apple", "banana", "cherry");
+        using var reader = BuildDictionary("prefix_empty", "", "apple", "banana", "cherry");
 
-        var automaton = new PrefixAutomaton("");
-        var results = FSTAutomaton.Intersect(reader, "body\0", automaton);
-
-        Assert.Equal(3, results.Count);
+        Assert.Equal(["", "apple", "banana", "cherry"], Terms(reader, new PrefixAutomaton("")));
     }
 
-    // ── Wildcard Automaton ───────────────────────────────────────────────
+    #endregion
 
-    /// <summary>
-    /// Verifies the Wildcard Automaton: Star Pattern Matches Correctly scenario.
-    /// </summary>
+    #region Wildcard Automaton
+
     [Fact(DisplayName = "Wildcard Automaton: Star Pattern Matches Correctly")]
     public void WildcardAutomaton_StarPattern_MatchesCorrectly()
     {
-        using var reader = BuildDictionary("wildcard_star",
-            "search", "stitch", "seat", "scratch", "such");
+        using var reader = BuildDictionary("wildcard_star", "sch", "scratch", "search", "searches", "seat", "stitch", "such");
 
-        var automaton = new WildcardAutomaton("s*ch");
-        var results = FSTAutomaton.Intersect(reader, "body\0", automaton);
-        var terms = results.Select(r => r.Term.Replace("body\0", "")).ToList();
-
-        Assert.Contains("search", terms);
-        Assert.Contains("stitch", terms);
-        Assert.Contains("such", terms);
-        Assert.DoesNotContain("seat", terms);
+        Assert.Equal(["sch", "scratch", "search", "stitch", "such"], Terms(reader, new WildcardAutomaton("s*ch")));
     }
 
-    /// <summary>
-    /// Verifies the Wildcard Automaton: Question Mark Matches Single Char scenario.
-    /// </summary>
     [Fact(DisplayName = "Wildcard Automaton: Question Mark Matches Single Char")]
     public void WildcardAutomaton_QuestionMark_MatchesSingleChar()
     {
-        using var reader = BuildDictionary("wildcard_question",
-            "cat", "cot", "cut", "cart", "coat");
+        using var reader = BuildDictionary("wildcard_question", "cart", "cat", "coat", "cot", "ct", "cut", "cét", "c🙂t");
 
-        var automaton = new WildcardAutomaton("c?t");
-        var results = FSTAutomaton.Intersect(reader, "body\0", automaton);
-        var terms = results.Select(r => r.Term.Replace("body\0", "")).ToList();
-
-        Assert.Contains("cat", terms);
-        Assert.Contains("cot", terms);
-        Assert.Contains("cut", terms);
-        Assert.DoesNotContain("cart", terms);
-        Assert.DoesNotContain("coat", terms);
+        Assert.Equal(["cat", "cot", "cut", "cét", "c🙂t"], Terms(reader, new WildcardAutomaton("c?t")));
     }
 
-    /// <summary>
-    /// Verifies the Wildcard Automaton: Star Only Matches All scenario.
-    /// </summary>
     [Fact(DisplayName = "Wildcard Automaton: Star Only Matches All")]
     public void WildcardAutomaton_StarOnly_MatchesAll()
     {
-        using var reader = BuildDictionary("wildcard_all",
-            "alpha", "beta", "gamma");
+        using var reader = BuildDictionary("wildcard_all", "", "alpha", "beta", "gamma");
 
-        var automaton = new WildcardAutomaton("*");
-        var results = FSTAutomaton.Intersect(reader, "body\0", automaton);
-
-        Assert.Equal(3, results.Count);
+        Assert.Equal(["", "alpha", "beta", "gamma"], Terms(reader, new WildcardAutomaton("*")));
     }
 
-    // ── Levenshtein Automaton ────────────────────────────────────────────
+    #endregion
 
-    /// <summary>
-    /// Verifies the Levenshtein Automaton: Edit 1 Matches Insertion Only scenario.
-    /// </summary>
-    [Fact(DisplayName = "Levenshtein Automaton: Edit 1 Matches Insertion Only")]
-    public void LevenshteinAutomaton_Edit1_MatchesInsertionOnly()
+    #region Levenshtein Automaton
+
+    [Fact(DisplayName = "Levenshtein Automaton: One edit adds, removes or changes one character")]
+    public void LevenshteinAutomaton_Edit1_MatchesOneEdit()
     {
-        using var reader = BuildDictionary("lev1",
-            "search", "scratch", "seat", "serch");
+        using var reader = BuildDictionary("lev1", "scratch", "search", "seat", "serc", "serch", "starch", "zerch");
 
-        var automaton = new LevenshteinAutomaton("serch", 1);
-        var results = FSTAutomaton.Intersect(reader, "body\0", automaton);
-        var terms = results.Select(r => r.Term.Replace("body\0", "")).ToList();
-
-        // "search" is edit distance 1 from "serch" (insert 'a')
-        Assert.Contains("search", terms);
-        // "serch" is edit distance 0 (exact)
-        Assert.Contains("serch", terms);
-        // "scratch" is too far
-        Assert.DoesNotContain("scratch", terms);
+        // "starch" is two edits away.
+        Assert.Equal(["search", "serc", "serch", "zerch"], Terms(reader, new LevenshteinAutomaton("serch", 1)));
     }
 
-    /// <summary>
-    /// Verifies the Levenshtein Automaton: Edit 2 Matches Substitution And Insertion scenario.
-    /// </summary>
     [Fact(DisplayName = "Levenshtein Automaton: Edit 2 Matches Substitution And Insertion")]
     public void LevenshteinAutomaton_Edit2_MatchesSubstitutionAndInsertion()
     {
-        using var reader = BuildDictionary("lev2",
-            "vector", "vectir", "victor", "venture", "very");
+        using var reader = BuildDictionary("lev2", "vectir", "vector", "vectoring", "venture", "very", "victor", "vigour");
 
-        var automaton = new LevenshteinAutomaton("vectr", 2);
-        var results = FSTAutomaton.Intersect(reader, "body\0", automaton);
-        var terms = results.Select(r => r.Term.Replace("body\0", "")).ToList();
-
-        // "vector" = insert 'o' (edit 1)
-        Assert.Contains("vector", terms);
-        // "vectir" = substitute 'r'→'i' + insert 'r' (edit 2)
-        Assert.Contains("vectir", terms);
+        // "venture" is three edits away.
+        Assert.Equal(["vectir", "vector", "victor"], Terms(reader, new LevenshteinAutomaton("vectr", 2)));
     }
 
-    /// <summary>
-    /// Verifies the Levenshtein Automaton: Exact Match Edit 0 scenario.
-    /// </summary>
     [Fact(DisplayName = "Levenshtein Automaton: Exact Match Edit 0")]
     public void LevenshteinAutomaton_ExactMatch_Edit0()
     {
-        using var reader = BuildDictionary("lev_exact",
-            "hello", "world");
+        using var reader = BuildDictionary("lev_exact", "hell", "hello", "hellos", "hullo", "world");
 
-        var automaton = new LevenshteinAutomaton("hello", 0);
-        var results = FSTAutomaton.Intersect(reader, "body\0", automaton);
-        var terms = results.Select(r => r.Term.Replace("body\0", "")).ToList();
-
-        Assert.Single(terms);
-        Assert.Equal("hello", terms[0]);
+        Assert.Equal(["hello"], Terms(reader, new LevenshteinAutomaton("hello", 0)));
     }
 
-    [Fact(DisplayName = "Levenshtein Automaton: Compact Compiler Selection Threshold")]
-    public void LevenshteinAutomaton_CompactCompiler_SelectsAt64NfaStates()
+    [Theory(DisplayName = "Levenshtein Automaton: The compact compiler takes up to 64 states")]
+    [InlineData(0, 2, true)]
+    [InlineData(20, 2, true)]
+    [InlineData(21, 2, false)]
+    [InlineData(31, 1, true)]
+    [InlineData(32, 1, false)]
+    [InlineData(63, 0, true)]
+    [InlineData(64, 0, false)]
+    public void LevenshteinAutomaton_CompactCompiler_SelectsAt64NfaStates(int termLength, int maxEdits, bool compact)
     {
-        Assert.True(new LevenshteinAutomaton("", 2).UsesCompactCompiler);
-        Assert.True(new LevenshteinAutomaton(new string('a', 20), 2).UsesCompactCompiler);
-        Assert.False(new LevenshteinAutomaton(new string('a', 21), 2).UsesCompactCompiler);
+        // The number of states is (length + 1) * (edits + 1).
+        string term = new('a', termLength);
+        var automaton = new LevenshteinAutomaton(term, maxEdits);
+        Assert.Equal(compact, automaton.UsesCompactCompiler);
+
+        using var reader = BuildDictionary($"lev_states_{termLength}_{maxEdits}", term, term + new string('b', maxEdits), term + new string('b', maxEdits + 1));
+        Assert.Equal(
+            new[] { term, term + new string('b', maxEdits) }.Distinct().Order(StringComparer.Ordinal),
+            Terms(reader, automaton).Distinct());
     }
 
     [Fact(DisplayName = "Levenshtein Automaton: Compact Compiler FST Intersection Matches UTF-8 Byte Distance")]
@@ -284,33 +235,19 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
         return distances[leftBytes.Length, rightBytes.Length];
     }
 
-    // ── Integration: Large Dictionary ───────────────────────────────────
+    #endregion
 
-    /// <summary>
-    /// Verifies the Large Dictionary: Prefix Intersect Matches Brute Force scenario.
-    /// </summary>
+    #region Integration: Large Dictionary
+
     [Fact(DisplayName = "Large Dictionary: Prefix Intersect Matches Brute Force")]
     public void LargeDictionary_PrefixIntersect_MatchesBruteForce()
     {
-        // Generate 1000 terms
-        var bareTerms = Enumerable.Range(0, 1000)
-            .Select(i => $"term{i:D4}")
-            .ToArray();
-
+        var bareTerms = Enumerable.Range(0, 1000).Select(i => $"term{i:D4}").ToArray();
         using var reader = BuildDictionary("large_prefix", bareTerms);
 
-        // Prefix "term00" should match term0000..term0099
-        var automaton = new PrefixAutomaton("term00");
-        var results = FSTAutomaton.Intersect(reader, "body\0", automaton);
-
-        // Brute force
-        var expected = bareTerms.Where(t => t.StartsWith("term00")).ToList();
-        Assert.Equal(expected.Count, results.Count);
+        Assert.Equal(bareTerms.Where(t => t.StartsWith("term00", StringComparison.Ordinal)), Terms(reader, new PrefixAutomaton("term00")));
     }
 
-    /// <summary>
-    /// Verifies the Large Dictionary: Wildcard Intersect Matches Brute Force scenario.
-    /// </summary>
     [Fact(DisplayName = "Large Dictionary: Wildcard Intersect Matches Brute Force")]
     public void LargeDictionary_WildcardIntersect_MatchesBruteForce()
     {
@@ -331,11 +268,10 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(expected, terms);
     }
 
-    // ── Edge Cases ──────────────────────────────────────────────────────
+    #endregion
 
-    /// <summary>
-    /// Verifies the Empty Dictionary: Intersect Returns Empty scenario.
-    /// </summary>
+    #region Edge Cases
+
     [Fact(DisplayName = "Empty Dictionary: Intersect Returns Empty")]
     public void EmptyDictionary_IntersectReturnsEmpty()
     {
@@ -348,9 +284,6 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
         Assert.Empty(results);
     }
 
-    /// <summary>
-    /// Verifies the Prefix Automaton: No Matches Returns Empty scenario.
-    /// </summary>
     [Fact(DisplayName = "Prefix Automaton: No Matches Returns Empty")]
     public void PrefixAutomaton_NoMatches_ReturnsEmpty()
     {
@@ -361,7 +294,9 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
         Assert.Empty(results);
     }
 
-    // ── Phase 4: FstAutomaton edge cases ──────────────────────────────────
+    #endregion
+
+    #region FstAutomaton edge cases
 
     [Fact(DisplayName = "Levenshtein Automaton: Large Edit Distance Matches Brute Force")]
     public void LevenshteinAutomaton_LargeEditDistance_MatchesBruteForce()
@@ -410,61 +345,22 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(expected, matchedTerms);
     }
 
-    [Fact(DisplayName = "Wildcard Automaton: Complex Patterns Match Correctly")]
-    public void WildcardAutomaton_ComplexPatterns_MatchCorrectly()
+    [Theory(DisplayName = "Wildcard Automaton: Complex Patterns Match Correctly")]
+    [InlineData("a*b*c", "abbbc", "abbc", "abc", "axbyc")]
+    [InlineData("a*b*c*", "abbbc", "abbc", "abc", "alphabetical", "axbyc")]
+    [InlineData("?a?b?", "xaybz")]
+    [InlineData("a??b*", "aabb", "abbbc")]
+    [InlineData("c*t", "cart", "cast", "cat", "cost")]
+    [InlineData("caf*", "cafe", "cafeteria", "café")]
+    [InlineData("caf?", "cafe", "café")]
+    [InlineData("a??c*d")]
+    public void WildcardAutomaton_ComplexPatterns_MatchCorrectly(string pattern, params string[] expected)
     {
-        var bareTerms = new[]
-        {
-            "ab", "abc", "abbc", "abbbc", "axbyc", "ac",           // a*b*c patterns
-            "xaybz", "aabb", "cad", "bad", "apple", "banana",      // ?a?b? patterns
-            "alphabetical", "cat", "cart", "cast", "cost",          // a??c*d patterns
-            "café", "cafeteria", "cafe", "coffee",                 // unicode prefix
-        };
+        using var reader = BuildDictionary($"wc_complex_{Guid.NewGuid():N}",
+            "aabb", "ab", "abbbc", "abbc", "abc", "ac", "alphabetical", "apple", "axbyc", "bad", "banana", "cad",
+            "cafe", "cafeteria", "café", "cart", "cast", "cat", "coffee", "cost", "xaybz");
 
-        using var reader = BuildDictionary("wc_complex", bareTerms);
-
-        // "a*b*c" — any sequence with a-b-c in order
-        var w1 = new WildcardAutomaton("a*b*c");
-        var r1 = FSTAutomaton.Intersect(reader, "body\0", w1)
-            .Select(r => r.Term.Replace("body\0", "")).ToHashSet();
-        Assert.Contains("abc", r1);
-        Assert.Contains("abbc", r1);
-        Assert.Contains("abbbc", r1);
-        Assert.Contains("axbyc", r1);
-        Assert.DoesNotContain("ac", r1); // no 'b' between a and c
-
-        // "?a?b?" — any 5-char string with a at pos 1 and b at pos 3
-        var w2 = new WildcardAutomaton("?a?b?");
-        var r2 = FSTAutomaton.Intersect(reader, "body\0", w2)
-            .Select(r => r.Term.Replace("body\0", "")).ToHashSet();
-        Assert.Contains("xaybz", r2);
-
-        // "a??c*d" — a, then 2 chars, then c, then any, then d
-        var w3 = new WildcardAutomaton("a??c*d");
-        var r3 = FSTAutomaton.Intersect(reader, "body\0", w3)
-            .Select(r => r.Term.Replace("body\0", "")).ToHashSet();
-        // "alphabetical" — 'a', 'l', 'p', 'h', 'a', 'b', 'e', 't', 'i', 'c', 'a', 'l'
-        // After a??c — "alphabetic..." has a-l-p-h-a-b-e-t-i-c... matches "a??c" (a-l-p... but c is later)
-        // Actually "alphabetical": "alphabetical" - a(lp)habetical - wait, a??c needs pos after a, then 2 chars, then c.
-        // "alphabetical": a-l-p-h-a-b-e-t-i-c-a-l
-        // a = matches, l = char 1, p = char 2, h ≠ c. So no match.
-        // Let's verify with simpler test data:
-        Assert.DoesNotContain("cat", r3); // no d after c
-        Assert.DoesNotContain("cart", r3); // "cart": a-r-t, c not at position for a??c
-        Assert.DoesNotContain("cast", r3); // similarly
-        Assert.DoesNotContain("cost", r3); // doesn't start with 'a'
-
-        // Unicode pattern: "caf*" should match "café", "cafeteria", "cafe"
-        var w4 = new WildcardAutomaton("caf*");
-        var r4 = FSTAutomaton.Intersect(reader, "body\0", w4)
-            .Select(r => r.Term.Replace("body\0", "")).ToHashSet();
-        Assert.Contains("cafe", r4);
-
-        // Note: "caf\u00e9" contains a multi-byte UTF-8 char (é = 0xC3 0xA9).
-        // The WildcardAutomaton operates on bytes, so "caf*" matches "caf" + any bytes.
-        Assert.Contains("caf\u00e9", r4);
-        Assert.Contains("cafeteria", r4);
-        Assert.DoesNotContain("coffee", r4);
+        Assert.Equal(expected.Order(StringComparer.Ordinal), Terms(reader, new WildcardAutomaton(pattern)));
     }
 
     [Fact(DisplayName = "Prefix Automaton: Multi-byte UTF-8 Boundary")]
@@ -507,4 +403,15 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
 
         int Walk(string word) => System.Text.Encoding.UTF8.GetBytes(word).Aggregate(automaton.Start, automaton.Step);
     }
+
+    [Fact(DisplayName = "Wildcard: A pattern that would need millions of states is refused by the automaton")]
+    public void Wildcard_TooManyStates_IsRefused()
+    {
+        string pattern = "*a" + new string('?', 24);
+        Assert.Null(WildcardAutomaton.TryCreate(pattern, maxStates: 1024));
+        Assert.NotNull(WildcardAutomaton.TryCreate("*market*", maxStates: 1024));
+        Assert.Throws<ArgumentException>(() => new WildcardAutomaton(pattern));
+    }
+
+    #endregion
 }

@@ -32,6 +32,8 @@ public sealed class CodecCatalogTests
         Assert.Throws<NotSupportedException>(() =>
             ((IList<CodecFamilyDescriptor>)catalogue.Families).Add(family));
         Assert.Throws<NotSupportedException>(() =>
+            ((IList<CodecFileDescriptor>)catalogue.Files).Add(registered));
+        Assert.Throws<NotSupportedException>(() =>
             ((IList<CodecVersionDescriptor>)registered.SupportedVersions).Add(Version(2)));
     }
 
@@ -71,39 +73,71 @@ public sealed class CodecCatalogTests
         Assert.Contains("claim the same physical file role", exception.Message, StringComparison.Ordinal);
     }
 
-    [Fact(DisplayName = "Build rejects overlapping physical file claims")]
-    public void Build_OverlappingPhysicalClaim_Throws()
+    public static TheoryData<CodecFileMatcher, CodecFileMatcher, bool> MatcherPairs => new()
     {
-        var extensionFamily = Family("example.one", "example.one.data", ".data");
-        var exactFile = new CodecFileDescriptor(
-            "example.two.data",
-            "example.two",
-            "Exact data",
-            CodecFileMatcher.Exact("fixed.data"),
-            1,
-            [Version(1, writable: true)],
-            CodecAccessKind.Materialised,
-            CodecFramingPolicy.Canonical,
-            CodecChecksumPolicy.XxHash64,
-            CodecMigrationBehaviour.Reframe,
-            [CodecFileMatcher.Extension(".two.tmp")]);
-        var exactFamily = new CodecFamilyDescriptor("example.two", "Exact", [exactFile]);
+        { CodecFileMatcher.Extension(".data"), CodecFileMatcher.Exact("fixed.data"), true },
+        { CodecFileMatcher.Extension(".data"), CodecFileMatcher.Exact("fixed.other"), false },
+        { CodecFileMatcher.Extension(".data"), CodecFileMatcher.Extension(".more.data"), true },
+        { CodecFileMatcher.Extension(".data"), CodecFileMatcher.PrefixAndSuffix("one_", ".data"), true },
+        { CodecFileMatcher.Extension(".data"), CodecFileMatcher.Numbered("one_", ".data"), true },
+        { CodecFileMatcher.Extension(".data"), CodecFileMatcher.Numbered("one_", ".json"), false },
+        { CodecFileMatcher.Exact("one_12.json"), CodecFileMatcher.Numbered("one_", ".json"), true },
+        { CodecFileMatcher.Exact("one_x.json"), CodecFileMatcher.Numbered("one_", ".json"), false },
+        { CodecFileMatcher.Exact("one_x.json"), CodecFileMatcher.PrefixAndSuffix("one_", ".json"), true },
+        { CodecFileMatcher.Numbered("one_", ".json"), CodecFileMatcher.PrefixAndSuffix("one_", ".json"), true },
+        { CodecFileMatcher.Numbered("one_", ".json"), CodecFileMatcher.PrefixAndSuffix("two_", ".json"), false },
+        { CodecFileMatcher.Extension(".tmp"), CodecFileMatcher.ExtensionWithTrailingSuffix(".dic", ".tmp"), true },
+        { CodecFileMatcher.Extension(".dic"), CodecFileMatcher.ExtensionWithTrailingSuffix(".dic", ".tmp"), false },
+    };
 
-        var exception = Assert.Throws<InvalidOperationException>(() =>
-            new CodecCatalogBuilder().Add(extensionFamily).Add(exactFamily).Build());
+    [Theory(DisplayName = "Build rejects overlapping physical file claims")]
+    [MemberData(nameof(MatcherPairs), DisableDiscoveryEnumeration = true)]
+    public void Build_OverlappingPhysicalClaim_Throws(CodecFileMatcher first, CodecFileMatcher second, bool overlap)
+    {
+        AssertBuild(first, second);
+        AssertBuild(second, first);
 
-        Assert.Contains("overlapping physical file claims", exception.Message, StringComparison.Ordinal);
+        void AssertBuild(CodecFileMatcher one, CodecFileMatcher two)
+        {
+            var builder = new CodecCatalogBuilder().Add(Claim("example.one", one)).Add(Claim("example.two", two));
+            if (!overlap)
+            {
+                Assert.Equal(2, builder.Build().Files.Count);
+                return;
+            }
+
+            var exception = Assert.Throws<InvalidOperationException>(() => builder.Build());
+            Assert.Contains("overlapping physical file claims", exception.Message, StringComparison.Ordinal);
+        }
+
+        static CodecFamilyDescriptor Claim(string familyId, CodecFileMatcher matcher) => new(familyId, "Example",
+        [
+            new CodecFileDescriptor(
+                familyId + ".data",
+                familyId,
+                "Example data",
+                matcher,
+                1,
+                [Version(1, writable: true)],
+                CodecAccessKind.Materialised,
+                CodecFramingPolicy.Canonical,
+                CodecChecksumPolicy.XxHash64,
+                CodecMigrationBehaviour.Reframe,
+                [CodecFileMatcher.Exact(familyId + ".unfinished")]),
+        ]);
     }
 
-    [Fact(DisplayName = "Build rejects versions that are not strictly increasing")]
-    public void Build_UnorderedVersions_Throws()
+    [Theory(DisplayName = "Build rejects versions that are not strictly increasing")]
+    [InlineData(2, 1)]
+    [InlineData(2, 2)]
+    public void Build_UnorderedVersions_Throws(int first, int second)
     {
         var file = File(
             "example.format.data",
             "example.format",
             ".data",
             2,
-            [Version(2, writable: true), Version(1)]);
+            [Version(first, writable: true), Version(second)]);
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
             new CodecCatalogBuilder()
@@ -175,12 +209,17 @@ public sealed class CodecCatalogTests
     [InlineData("example.-format")]
     public void Build_InvalidIdentifier_Throws(string identifier)
     {
-        var family = new CodecFamilyDescriptor(
+        AssertRejected("FamilyId", new CodecFamilyDescriptor(
             identifier,
             "Example",
-            [File("example.format.data", identifier, ".data", 1, [Version(1, writable: true)])]);
+            [File("example.format.data", identifier, ".data", 1, [Version(1, writable: true)])]));
+        AssertRejected("FormatId", new CodecFamilyDescriptor(
+            "example.format",
+            "Example",
+            [File(identifier, "example.format", ".data", 1, [Version(1, writable: true)])]));
 
-        Assert.Throws<ArgumentException>(() => new CodecCatalogBuilder().Add(family).Build());
+        static void AssertRejected(string part, CodecFamilyDescriptor family)
+            => Assert.Equal(part, Assert.Throws<ArgumentException>(() => new CodecCatalogBuilder().Add(family).Build()).ParamName);
     }
 
     [Fact(DisplayName = "Build accepts a 64-byte format identifier")]
@@ -267,7 +306,9 @@ public sealed class CodecCatalogTests
     [Fact(DisplayName = "Every current built-in version is registered and newest writable")]
     public void Default_CurrentVersionsAreRegisteredAndNewestWritable()
     {
-        foreach (var file in CodecCatalog.Default.Files.Where(static file => file.CurrentFormatVersion.HasValue))
+        var versioned = CodecCatalog.Default.Files.Where(static file => file.CurrentFormatVersion.HasValue).ToArray();
+        Assert.Equal(27, versioned.Length);
+        foreach (var file in versioned)
         {
             var current = Assert.Single(
                 file.SupportedVersions,
@@ -288,33 +329,59 @@ public sealed class CodecCatalogTests
         }
     }
 
-    [Fact(DisplayName = "Every built-in declares complete storage policy metadata")]
+    [Fact(DisplayName = "Every built-in declares its storage policy")]
     public void Default_StoragePoliciesAreComplete()
     {
-        foreach (var file in CodecCatalog.Default.Files)
+        var expected = new (string, CodecAccessKind, CodecFramingPolicy, CodecChecksumPolicy, CodecMigrationBehaviour)[]
         {
-            Assert.True(Enum.IsDefined(file.AccessKind), file.FormatId);
-            Assert.True(Enum.IsDefined(file.CurrentFraming), file.FormatId);
-            Assert.True(Enum.IsDefined(file.ChecksumPolicy), file.FormatId);
-            Assert.True(Enum.IsDefined(file.MigrationBehaviour), file.FormatId);
-            Assert.NotEmpty(file.TemporaryFileMatchers);
+            ("term-dictionary.data", CodecAccessKind.Materialised, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("postings.data", CodecAccessKind.Streaming, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Rewrite),
+            ("norms.data", CodecAccessKind.Materialised, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("field-lengths.data", CodecAccessKind.Materialised, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("stored-fields.data", CodecAccessKind.Streaming, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.CoordinatedRewrite),
+            ("stored-fields.index", CodecAccessKind.RandomAccess, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.CoordinatedRewrite),
+            ("term-vectors.data", CodecAccessKind.Streaming, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.CoordinatedRewrite),
+            ("term-vectors.index", CodecAccessKind.RandomAccess, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.CoordinatedRewrite),
+            ("doc-values.numeric", CodecAccessKind.Streaming, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("doc-values.sorted", CodecAccessKind.Streaming, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("doc-values.sorted-set", CodecAccessKind.Streaming, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("doc-values.sorted-numeric", CodecAccessKind.Streaming, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("doc-values.binary", CodecAccessKind.Streaming, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("doc-values.int64", CodecAccessKind.Streaming, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("doc-values.int64-sorted-numeric", CodecAccessKind.Streaming, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("doc-values.shape", CodecAccessKind.RandomAccess, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.None),
+            ("numeric-structures.bkd", CodecAccessKind.RandomAccess, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("numeric-structures.int64-bkd", CodecAccessKind.RandomAccess, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("numeric-structures.packed-bkd", CodecAccessKind.RandomAccess, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.None),
+            ("numeric-structures.numeric-index", CodecAccessKind.RandomAccess, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("numeric-structures.int64-numeric-index", CodecAccessKind.RandomAccess, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("vectors.float32", CodecAccessKind.RandomAccess, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("vectors.quantised", CodecAccessKind.RandomAccess, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("vectors.hnsw", CodecAccessKind.RandomAccess, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("vectors.graph", CodecAccessKind.RandomAccess, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.None),
+            ("deletes.live-docs", CodecAccessKind.Materialised, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Rewrite),
+            ("deletes.parent-bitset", CodecAccessKind.Materialised, CodecFramingPolicy.Canonical, CodecChecksumPolicy.XxHash64, CodecMigrationBehaviour.Reframe),
+            ("segment-store.metadata", CodecAccessKind.External, CodecFramingPolicy.External, CodecChecksumPolicy.None, CodecMigrationBehaviour.None),
+            ("segment-store.statistics", CodecAccessKind.External, CodecFramingPolicy.External, CodecChecksumPolicy.None, CodecMigrationBehaviour.None),
+            ("segment-store.compound", CodecAccessKind.External, CodecFramingPolicy.Container, CodecChecksumPolicy.None, CodecMigrationBehaviour.None),
+            ("segment-store.commit", CodecAccessKind.External, CodecFramingPolicy.External, CodecChecksumPolicy.None, CodecMigrationBehaviour.None),
+            ("segment-store.commit-statistics", CodecAccessKind.External, CodecFramingPolicy.External, CodecChecksumPolicy.None, CodecMigrationBehaviour.None),
+            ("segment-store.migration-state", CodecAccessKind.External, CodecFramingPolicy.External, CodecChecksumPolicy.None, CodecMigrationBehaviour.None),
+        };
 
-            if (!file.CurrentFormatVersion.HasValue)
-            {
-                Assert.NotEqual(CodecFramingPolicy.Canonical, file.CurrentFraming);
-                Assert.Equal(CodecChecksumPolicy.None, file.ChecksumPolicy);
-                continue;
-            }
+        Assert.Equal(expected, CodecCatalog.Default.Files.Select(static file =>
+            (file.FormatId["leancorpus.".Length..], file.AccessKind, file.CurrentFraming, file.ChecksumPolicy, file.MigrationBehaviour)));
+        Assert.All(CodecCatalog.Default.Files, static file => Assert.NotEmpty(file.TemporaryFileMatchers));
 
-            foreach (var version in file.SupportedVersions)
+        // Formats that have been written without the common frame say how those files are read and brought up to date.
+        Assert.All(
+            CodecCatalog.Default.Files.Where(static file => file.CurrentFormatVersion.HasValue
+                && file.FormatId is not ("leancorpus.numeric-structures.packed-bkd" or "leancorpus.doc-values.shape" or "leancorpus.vectors.graph")),
+            static file => Assert.All(file.SupportedVersions, static version =>
             {
-                if (file.FormatId is not ("leancorpus.numeric-structures.packed-bkd" or "leancorpus.doc-values.shape" or "leancorpus.vectors.graph"))
-                {
-                    Assert.NotEqual(CodecLegacyFraming.None, version.LegacyFraming);
-                    Assert.NotEqual(CodecMigrationBehaviour.None, version.MigrationBehaviour);
-                }
-            }
-        }
+                Assert.NotEqual(CodecLegacyFraming.None, version.LegacyFraming);
+                Assert.NotEqual(CodecMigrationBehaviour.None, version.MigrationBehaviour);
+            }));
     }
 
     [Fact(DisplayName = "Shape DocValues descriptor declares its exact v1 storage contract")]
@@ -326,6 +393,9 @@ public sealed class CodecCatalogTests
         Assert.Equal("Shape DocValues", file.DisplayName);
         Assert.Equal(CodecConstants.ShapeDocValuesVersion, file.CurrentFormatVersion);
         Assert.True(file.FileMatcher.IsMatch("seg_1.dvg"));
+        Assert.All(CodecCatalog.Default.Files, other => Assert.Equal(ReferenceEquals(other, file), other.FileMatcher.IsMatch("seg_1.dvg")));
+        Assert.False(file.FileMatcher.IsMatch("seg_1.dvg.tmp"));
+        Assert.False(file.FileMatcher.IsMatch("seg_1.dvgx"));
         Assert.Equal(CodecAccessKind.RandomAccess, file.AccessKind);
         Assert.Equal(CodecFramingPolicy.Canonical, file.CurrentFraming);
         Assert.Equal(CodecChecksumPolicy.XxHash64, file.ChecksumPolicy);
@@ -386,6 +456,9 @@ public sealed class CodecCatalogTests
         Assert.True(CodecFileMatcher.Numbered("stats_", ".json").IsMatch("stats_12.json"));
         Assert.False(CodecFileMatcher.Numbered("segments_").IsMatch("segments_latest"));
         Assert.False(CodecFileMatcher.Numbered("stats_", ".json").IsMatch("stats_.json"));
+        Assert.False(CodecFileMatcher.Numbered("stats_", ".json").IsMatch("stats_12.txt"));
+        Assert.False(CodecFileMatcher.Numbered("stats_", ".json").IsMatch("stats_12"));
+        Assert.False(CodecFileMatcher.Numbered("stats_", ".json").IsMatch("other_12.json"));
         Assert.True(CodecFileMatcher.ExtensionWithTrailingSuffix(".dic", ".tmp").IsMatch("seg_1.dic.tmp"));
         Assert.True(CodecFileMatcher.ExtensionWithTrailingSuffix(".dic", ".tmp").IsMatch("seg_1.dic.body.tmp"));
         Assert.True(CodecFileMatcher.ExtensionWithTrailingSuffix(".dic", ".tmp").IsMatch("seg_1.dic.0123456789abcdef.tmp"));

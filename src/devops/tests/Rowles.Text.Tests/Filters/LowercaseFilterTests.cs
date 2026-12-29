@@ -59,6 +59,11 @@ public class LowercaseFilterTests
         _filter.Apply(buffer);
 
         Assert.Equal("čistý", new string(buffer));
+        // Every Latin letter with a mark, not only those of one word.
+        char[] letters = Enumerable.Range(0xC0, 0x250 - 0xC0).Select(static code => (char)code).ToArray();
+        char[] lowered = [.. letters];
+        _filter.Apply(lowered);
+        Assert.Equal(letters.Select(char.ToLowerInvariant), lowered);
     }
 
     /// <summary>

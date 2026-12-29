@@ -30,9 +30,7 @@ public sealed class CodecFileHeaderTrailerTests : IDisposable
 
     private string TempFile(string name) => Path.Combine(_tempDirectory, name);
 
-    // ═══════════════════════════════════════════════════
-    //  Round-trip tests
-    // ═══════════════════════════════════════════════════
+    #region Round-trip tests
 
     [Theory(DisplayName = "Trailer round-trip via BeginStreamingWrite + ReadBody")]
     [InlineData(0)]
@@ -83,9 +81,9 @@ public sealed class CodecFileHeaderTrailerTests : IDisposable
         Assert.Equal(original, result.Body);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Envelope fallback tests
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Envelope fallback tests
 
     [Fact(DisplayName = "ReadBody reads old envelope format correctly")]
     public void Trailer_EnvelopeFallback_ReadsOldFormatCorrectly()
@@ -107,7 +105,7 @@ public sealed class CodecFileHeaderTrailerTests : IDisposable
     [Fact(DisplayName = "ReadBody correctly detects trailer then envelope in same reader")]
     public void Trailer_DetectsTrailerThenEnvelope_InSameReader()
     {
-        var original = new byte[] { 9, 8, 7 };
+        byte[] original = [.. Enumerable.Range(0, 200).Select(static i => (byte)i)];
 
         // Write a trailer file
         var trailerPath = TempFile("detect_trailer.dat");
@@ -138,9 +136,9 @@ public sealed class CodecFileHeaderTrailerTests : IDisposable
         }
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Error / corruption tests
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Error / corruption tests
 
     [Fact(DisplayName = "ReadBody throws on truncated file")]
     public void Trailer_RejectsTruncatedFile()
@@ -210,9 +208,9 @@ public sealed class CodecFileHeaderTrailerTests : IDisposable
         Assert.Equal(9L, input.Length);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ReadVersionAndSkipHeader positioning tests
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ReadVersionAndSkipHeader positioning tests
 
     [Fact(DisplayName = "ReadVersionAndSkipHeader positions at body start for trailer format")]
     public void ReadVersionAndSkipHeader_PositionsAtBodyStart_Trailer()
@@ -237,7 +235,7 @@ public sealed class CodecFileHeaderTrailerTests : IDisposable
     [Fact(DisplayName = "ReadVersionAndSkipHeader positions at body start for envelope format")]
     public void ReadVersionAndSkipHeader_PositionsAtBodyStart_Envelope()
     {
-        var body = new byte[] { 0x11, 0x22, 0x33 };
+        byte[] body = [.. Enumerable.Range(0, 200).Select(static i => (byte)(i + 17))];
         var path = TempFile("skip_envelope.dat");
 
         using (var output = new IndexOutput(path, durable: false))
@@ -247,11 +245,12 @@ public sealed class CodecFileHeaderTrailerTests : IDisposable
         byte version = CodecFileHeader.ReadVersionAndSkipHeader(input);
 
         Assert.Equal(CodecConstants.BinaryDocValuesVersion, version);
-        // Body should start after version(1) + VarInt64 bodyLen
-        Assert.True(input.Position > 1L);
-        Assert.Equal(body[0], input.ReadByte());
+        Assert.Equal(3, input.Position); // the version, and a length of two bytes
+        Assert.Equal(body, input.ReadBytes(body.Length));
     }
 
     // BinaryReader ReadVersionAndSkipHeader omitted for Phase A —
     // the BinaryReader overload is envelope-only until Phase C.}
+
+    #endregion
 }

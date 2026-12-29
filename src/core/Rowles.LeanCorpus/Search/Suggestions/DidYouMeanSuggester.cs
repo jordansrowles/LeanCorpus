@@ -5,14 +5,14 @@ namespace Rowles.LeanCorpus.Search.Suggestions;
 
 /// <summary>
 /// "Did you mean?" spelling correction. Delegates to <see cref="SpellIndex"/>
-/// which uses a pre-built character-trigram inverted index for fast candidate
-/// filtering, then scores by docFreq / (1 + editDistance).
+/// which finds every term within the edit distance, then scores by
+/// docFreq / (1 + editDistance).
 /// The <see cref="SpellIndex"/> is cached per searcher/field pair and released
 /// when the <see cref="Searcher.IndexSearcher"/> is collected.
 /// </summary>
 public static class DidYouMeanSuggester
 {
-    private static readonly ConditionalWeakTable<Searcher.IndexSearcher, ConcurrentDictionary<string, SpellIndex>> _cache = new();
+    private static readonly ConditionalWeakTable<Searcher.IndexSearcher, ConcurrentDictionary<string, Lazy<SpellIndex>>> _cache = new();
 
     /// <summary>
     /// Suggests corrections for <paramref name="queryTerm"/> in the given <paramref name="field"/>.
@@ -33,14 +33,27 @@ public static class DidYouMeanSuggester
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(topN);
 
         var fieldCache = _cache.GetOrCreateValue(searcher);
-        var index = fieldCache.GetOrAdd(field, f => SpellIndex.Build(searcher, f));
+        // Searches that ask at the same time wait for one index instead of each building it.
+        var cached = fieldCache.GetOrAdd(field, static (name, source) => new Lazy<SpellIndex>(() => SpellIndex.Build(source, name)), searcher);
+        SpellIndex? index = null;
+        try
+        {
+            index = cached.Value;
+        }
+        finally
+        {
+            // Nothing is kept for a field without terms, whose name may come from outside, or after a failure.
+            if (index is null or { TermCount: 0 })
+                fieldCache.TryRemove(KeyValuePair.Create(field, cached));
+        }
+
         return index.Suggest(queryTerm, maxEdits, topN);
     }
 
     /// <summary>
     /// Suggests corrections using a pre-built <see cref="SpellIndex"/>.
     /// Use this overload when issuing multiple suggestions against the same index
-    /// to avoid rebuilding the trigram index on every call.
+    /// to avoid rebuilding it on every call.
     /// </summary>
     public static List<Suggestion> Suggest(
         SpellIndex index,
@@ -54,4 +67,8 @@ public static class DidYouMeanSuggester
 
         return index.Suggest(queryTerm, maxEdits, topN);
     }
+
+    /// <summary>How many fields of a searcher have their index kept.</summary>
+    internal static int CachedFieldCount(Searcher.IndexSearcher searcher)
+        => _cache.TryGetValue(searcher, out var fields) ? fields.Count : 0;
 }

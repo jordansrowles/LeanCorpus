@@ -41,7 +41,7 @@ public sealed class WikipediaPageIdValidatorTests
     }
 
     [Fact]
-    public void Accepts_reversed_ids_and_reports_bounded_external_sort_metrics()
+    public void Accepts_reversed_ids_and_reports_its_sorted_runs()
     {
         var lines = Enumerable.Range(1, 9).Reverse().Select((pageId, index) => $"{index}:{pageId}:Title:{pageId}").ToArray();
         WithIndex(lines, (root, index) =>

@@ -9,6 +9,23 @@ public sealed partial class IndexSearcher
     private void ValidateExpansionLimits(Query query, Action? checkResources = null)
         => query.Visit(new ExpansionLimitVisitor(this, checkResources));
 
+    /// <summary>
+    /// The query that runs in place of a leaf: what it rewrites to, or the approximation of the weight of a query
+    /// from outside the library (ADR013). Null when the leaf runs as it is.
+    /// </summary>
+    private Query? GetExecutedForm(Query query)
+    {
+        var rewritten = RewriteQuery(query);
+        if (!ReferenceEquals(rewritten, query))
+            return rewritten;
+
+        return query.GetType().Assembly != typeof(Query).Assembly
+            && query.CreateWeight(this) is { } weight
+            && !ReferenceEquals(weight.Approximation, query)
+                ? weight.Approximation
+                : null;
+    }
+
     private Dictionary<(string Field, string Term), int>? PrecomputeWithResourceChecks(
         Query query, SearchOptions options, System.Diagnostics.Stopwatch stopwatch,
         long? deadlineTicks, CancellationToken additionalCancellation = default)
@@ -63,7 +80,13 @@ public sealed partial class IndexSearcher
                 RegexpQuery regexp => regexp.MaximumExpansions,
                 _ => null
             };
-            if (maximum is not int limit || !_validated.Add(query)) return;
+            if (!_validated.Add(query)) return;
+            if (maximum is not int limit)
+            {
+                searcher.GetExecutedForm(query)?.Visit(this);
+                return;
+            }
+
             var budget = new MultiTermExpansionBudget(limit);
             var context = searcher.CurrentMultiTermExpansionContext;
             foreach (var reader in searcher._readers)

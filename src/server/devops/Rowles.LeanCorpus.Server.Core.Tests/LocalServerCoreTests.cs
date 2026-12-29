@@ -382,7 +382,13 @@ public sealed class LocalServerCoreTests
                 Consistency: RequestedConsistency.ReadYourWrites,
                 ReadToken: write.Value.WriteToken));
             Assert.True(search.IsSuccess);
-            Assert.Single(search.Value!.Hits);
+            Assert.Equal("one", Assert.Single(search.Value!.Hits).DocumentId);
+
+            // It is on the disk: a second server that starts there finds it.
+            await scope.DisposeAsync();
+            await using LocalServerCoreScope restarted = await LocalServerCoreScope.OpenAsync(new ServerCoreOptions { DataRoot = root });
+            ServiceResult<SearchResponse> after = await restarted.Server.SearchAsync("books", new SearchRequest(new TermQueryDefinition("content", "durable")));
+            Assert.Equal("one", Assert.Single(after.Value!.Hits).DocumentId);
         }
         finally
         {
@@ -403,6 +409,7 @@ public sealed class LocalServerCoreTests
                 "books", [new BulkDocumentOperation(DocumentOperationKind.Index, "one", document.RootElement.Clone())], Durability: RequestedWriteDurability.Quorum));
             Assert.False(write.IsSuccess);
             Assert.Equal("durability_not_supported", write.Failure?.Code);
+            Assert.Equal(0, Assert.Single((await scope.Server.ListAsync()).Value!).DocumentCount);
         }
         finally
         {
@@ -418,9 +425,14 @@ public sealed class LocalServerCoreTests
         {
             await using LocalServerCoreScope scope = await LocalServerCoreScope.OpenAsync(new ServerCoreOptions { DataRoot = root });
             Assert.True((await scope.Server.CreateAsync(CreateRequest("books"))).IsSuccess);
+            using JsonDocument document = JsonDocument.Parse("{\"content\":\"kept\"}");
+            Assert.True((await scope.Server.BulkAsync(new BulkDocumentsRequest(
+                "books", [new BulkDocumentOperation(DocumentOperationKind.Index, "one", document.RootElement.Clone())], Refresh: true))).IsSuccess);
             ServiceResult<BulkDocumentsResponse> write = await scope.Server.BulkAsync(new BulkDocumentsRequest(
-                "books", [new BulkDocumentOperation(DocumentOperationKind.Delete, "one")], Durability: (RequestedWriteDurability)99));
+                "books", [new BulkDocumentOperation(DocumentOperationKind.Delete, "one")], Refresh: true, Durability: (RequestedWriteDurability)99));
             Assert.Equal("invalid_durability", write.Failure?.Code);
+            var kept = await scope.Server.SearchAsync("books", new SearchRequest(new TermQueryDefinition("content", "kept")));
+            Assert.Equal("one", Assert.Single(kept.Value!.Hits).DocumentId);
         }
         finally
         {
@@ -501,8 +513,10 @@ public sealed class LocalServerCoreTests
         try
         {
             await using LocalServerCoreScope scope = await LocalServerCoreScope.OpenAsync(new ServerCoreOptions { DataRoot = root });
+            string[] before = Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories);
             var schema = await scope.Server.GetSchemaAsync("missing");
             Assert.False(schema.IsSuccess);
+            Assert.Equal(before, Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories));
             Assert.Empty((await scope.Server.ListAsync()).Value!);
         }
         finally
@@ -528,6 +542,11 @@ public sealed class LocalServerCoreTests
             Assert.True(search.IsSuccess);
             Assert.Single(search.Value!.Hits);
             Assert.Equal("one", search.Value.Hits[0].DocumentId);
+            foreach (string word in new[] { "practical", "search" })
+            {
+                var byContent = await scope.Server.SearchAsync("books", new SearchRequest(new TermQueryDefinition("content", word)));
+                Assert.Equal("one", Assert.Single(byContent.Value!.Hits).DocumentId);
+            }
         }
         finally
         {
@@ -566,7 +585,9 @@ public sealed class LocalServerCoreTests
 
             var search = await scope.Server.SearchAsync("typed", new SearchRequest(new TermQueryDefinition("tag", "animal")));
             Assert.True(search.IsSuccess);
-            Assert.Single(search.Value!.Hits);
+            JsonElement returned = Assert.Single(search.Value!.Hits).Document!.Value;
+            foreach (JsonProperty property in document.RootElement.EnumerateObject())
+                Assert.True(JsonElement.DeepEquals(property.Value, returned.GetProperty(property.Name)), $"{property.Name}: {returned}");
 
             using JsonDocument unknown = JsonDocument.Parse("{\"unknown\":true}");
             var invalid = await scope.Server.BulkAsync(new BulkDocumentsRequest("typed", [new BulkDocumentOperation(DocumentOperationKind.Index, "two", unknown.RootElement.Clone())]));
@@ -599,27 +620,30 @@ public sealed class LocalServerCoreTests
             Assert.True((await scope.Server.CreateAsync(request)).IsSuccess);
             using JsonDocument first = JsonDocument.Parse("{\"content\":\"quick brown fox\",\"embedding\":[1,0,0]}");
             using JsonDocument second = JsonDocument.Parse("{\"content\":\"slow red fox\",\"embedding\":[0,1,0]}");
+            // Holds the words of the phrase and the span, but in the other order.
+            using JsonDocument third = JsonDocument.Parse("{\"content\":\"brown and quick hare\",\"embedding\":[0,0,1]}");
             Assert.True((await scope.Server.BulkAsync(new BulkDocumentsRequest("queries", [
+                new BulkDocumentOperation(DocumentOperationKind.Index, "three", third.RootElement.Clone()),
                 new BulkDocumentOperation(DocumentOperationKind.Index, "one", first.RootElement.Clone()),
                 new BulkDocumentOperation(DocumentOperationKind.Index, "two", second.RootElement.Clone())], Refresh: true))).IsSuccess);
 
-            QueryDefinition[] definitions =
+            (QueryDefinition Definition, string[] Expected)[] definitions =
             [
-                new QueryStringDefinition("quick"),
-                new TermQueryDefinition("content", "quick"),
-                new BooleanQueryDefinition(Must: [new TermQueryDefinition("content", "fox")]),
-                new PhraseQueryDefinition("content", ["quick", "brown"]),
-                new PrefixQueryDefinition("content", "bro"),
-                new WildcardQueryDefinition("content", "qu*"),
-                new RegexpQueryDefinition("content", "q.*"),
-                new SpanNearQueryDefinition([new TermQueryDefinition("content", "quick"), new TermQueryDefinition("content", "brown")], 1, true),
-                new VectorQueryDefinition("embedding", [1, 0, 0], 1)
+                (new QueryStringDefinition("quick"), ["one", "three"]),
+                (new TermQueryDefinition("content", "quick"), ["one", "three"]),
+                (new BooleanQueryDefinition(Must: [new TermQueryDefinition("content", "fox")]), ["one", "two"]),
+                (new PhraseQueryDefinition("content", ["quick", "brown"]), ["one"]),
+                (new PrefixQueryDefinition("content", "bro"), ["one", "three"]),
+                (new WildcardQueryDefinition("content", "?low"), ["two"]),
+                (new RegexpQueryDefinition("content", "r.d"), ["two"]),
+                (new SpanNearQueryDefinition([new TermQueryDefinition("content", "quick"), new TermQueryDefinition("content", "brown")], 1, true), ["one"]),
+                (new VectorQueryDefinition("embedding", [0, 1, 0], 1), ["two"])
             ];
-            foreach (QueryDefinition definition in definitions)
+            foreach (var (definition, expected) in definitions)
             {
                 var search = await scope.Server.SearchAsync("queries", new SearchRequest(definition, IncludeDocuments: false));
                 Assert.True(search.IsSuccess, search.Failure?.Message);
-                Assert.NotEmpty(search.Value!.Hits);
+                Assert.Equal(expected, search.Value!.Hits.Select(static hit => hit.DocumentId).Order(StringComparer.Ordinal));
             }
         }
         finally
@@ -645,6 +669,14 @@ public sealed class LocalServerCoreTests
             Assert.True(first.IsSuccess);
             Assert.True(replay.IsSuccess);
             Assert.Equal(first.Value, replay.Value);
+
+            // The replay only gives the answer again. Another request in between shows that nothing was written twice.
+            using JsonDocument later = JsonDocument.Parse("{\"content\":\"later\"}");
+            Assert.True((await scope.Server.BulkAsync(new BulkDocumentsRequest("books",
+                [new BulkDocumentOperation(DocumentOperationKind.Index, "one", later.RootElement.Clone())], Refresh: true))).IsSuccess);
+            Assert.Equal(first.Value, (await scope.Server.BulkAsync(request)).Value);
+            ServiceResult<SearchResponse> kept = await scope.Server.SearchAsync("books", new SearchRequest(new TermQueryDefinition("content", "later")));
+            Assert.Equal("one", Assert.Single(kept.Value!.Hits).DocumentId);
 
             using JsonDocument changed = JsonDocument.Parse("{\"content\":\"different\"}");
             ServiceResult<BulkDocumentsResponse> conflict = await scope.Server.BulkAsync(request with
@@ -673,6 +705,9 @@ public sealed class LocalServerCoreTests
             ServiceResult<bool> missing = await scope.Server.DeleteAsync(new DeleteIndexRequest("books", string.Empty));
             Assert.False(missing.IsSuccess);
             Assert.Equal("confirmation_required", missing.Failure!.Code);
+            foreach (string wrong in new[] { ConfirmationTokens.Create("delete-index", "films"), ConfirmationTokens.Create("close-index", "books") })
+                Assert.Equal("confirmation_required", (await scope.Server.DeleteAsync(new DeleteIndexRequest("books", wrong))).Failure?.Code);
+            Assert.Single((await scope.Server.ListAsync()).Value!);
 
             ServiceResult<bool> deleted = await scope.Server.DeleteAsync(new DeleteIndexRequest("books", ConfirmationTokens.Create("delete-index", "books")));
             Assert.True(deleted.IsSuccess);
@@ -703,6 +738,7 @@ public sealed class LocalServerCoreTests
             ServiceResult<InspectionResponse> inspection = await scope.Server.InspectAsync("books", new InspectionRequest(InspectionResource.Documents, 1));
             Assert.True(inspection.IsSuccess);
             Assert.True(inspection.Value!.IsTruncated);
+            Assert.Equal(1, inspection.Value.Data.GetArrayLength());
         }
         finally
         {

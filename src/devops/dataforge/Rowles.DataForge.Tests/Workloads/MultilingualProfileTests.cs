@@ -69,6 +69,9 @@ public sealed class MultilingualProfileTests
         var profile = new RowlesTextMultilingualProfile();
         Assert.Throws<ArgumentOutOfRangeException>(() => profile.Generate(Options("sv", 1)).ToArray());
         Assert.Throws<ArgumentException>(() => profile.Generate(new DataForgeGenerationOptions(42, 1)).ToArray());
+        var unknown = new Dictionary<string, string>(StringComparer.Ordinal) { ["language"] = "de", ["dialect"] = "bavarian" };
+        Assert.Contains("dialect", Assert.Throws<ArgumentException>(() =>
+            profile.Generate(new DataForgeGenerationOptions(42, 1, unknown)).ToArray()).Message, StringComparison.Ordinal);
     }
 
     private static DataForgeGenerationOptions Options(string language, int count) =>

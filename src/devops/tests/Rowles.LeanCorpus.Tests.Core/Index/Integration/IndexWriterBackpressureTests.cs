@@ -118,6 +118,13 @@ public sealed class IndexWriterBackpressureTests : IClassFixture<TestDirectoryFi
         writer.AddDocument(MakeDoc("still usable"));
         writer.Commit();
         Assert.Equal(initial, sem.CurrentCount);
+        using var searcher = new IndexSearcher(dir);
+        Assert.Equal(2, searcher.Search(new TermQuery("body", "ok"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(1, searcher.Search(new TermQuery("body", "one"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(1, searcher.Search(new TermQuery("body", "two"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(0, searcher.Search(new TermQuery("body", "a"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(0, searcher.Search(new TermQuery("body", "never"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(1, searcher.Search(new TermQuery("body", "usable"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     /// <summary>
@@ -154,6 +161,11 @@ public sealed class IndexWriterBackpressureTests : IClassFixture<TestDirectoryFi
         writer.AddDocument(MakeDoc("still usable"));
         writer.Commit();
         Assert.Equal(initial, sem.CurrentCount);
+        using var searcher = new IndexSearcher(dir);
+        Assert.Equal(0, searcher.Search(new TermQuery("body", "child"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(0, searcher.Search(new TermQuery("body", "a"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(0, searcher.Search(new TermQuery("body", "parent"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(1, searcher.Search(new TermQuery("body", "usable"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     /// <summary>
@@ -189,6 +201,10 @@ public sealed class IndexWriterBackpressureTests : IClassFixture<TestDirectoryFi
         writer.AddDocument(MakeDoc("clean"));
         writer.Commit();
         Assert.Equal(initial, sem.CurrentCount);
+        using var searcher = new IndexSearcher(dir);
+        Assert.Equal(1, searcher.Search(new TermQuery("body", "ok"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(0, searcher.Search(new TermQuery("body", "b"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(1, searcher.Search(new TermQuery("body", "clean"), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
     [Fact(DisplayName = "Async Backpressure: Capacity One Completes And Commits Every Concurrent Caller", Timeout = 30_000)]

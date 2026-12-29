@@ -12,6 +12,8 @@ public sealed class CodecOptionsTests
         var opts = CodecOptions.Default;
 
         Assert.Equal(64 * 1024 * 1024, opts.MaxFrameBytes);
+        Assert.Equal(64 * 1024 * 1024, opts.MaxMaterialisedBodyBytes);
+        Assert.Equal(long.MaxValue, opts.MaxCodecFileBytes);
         Assert.Equal(1_000_000, opts.MaxSequenceElements);
         Assert.Equal(16 * 1024 * 1024, opts.MaxStringBytes);
         Assert.Equal(64 * 1024 * 1024, opts.MaxScratchBufferBytes);

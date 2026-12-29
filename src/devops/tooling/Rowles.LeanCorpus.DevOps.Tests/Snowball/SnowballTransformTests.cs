@@ -88,7 +88,7 @@ public sealed class SnowballTransformTests
     [InlineData("protected override bool stem()", "public bool stem()", "public member")]
     [InlineData("public partial class GermanStemmer : Stemmer", "public class GermanStemmer : Stemmer", "was not found")]
     [InlineData("// Generated from german.sbl", "// Generated from english.sbl", "first line")]
-    public void UnrecognisedConstructs_AreRejected(string original, string replacement, string reason)
+    public void ConstructsTheTransformCannotConvert_AreRejected(string original, string replacement, string reason)
     {
         string source = Minimal.Replace(original, replacement, StringComparison.Ordinal);
         Assert.NotEqual(Minimal, source);
@@ -108,11 +108,18 @@ public sealed class SnowballTransformTests
         File.Copy(source.VersionsPath, copy.VersionsPath);
         foreach (var runtime in SnowballWorkspace.RuntimeFiles)
             File.Copy(Path.Combine(source.SnowballSourceRoot, runtime), Path.Combine(copy.SnowballSourceRoot, runtime));
-        string german = Path.Combine(copy.FixtureRoot, "reference", "Algorithms", "germanStemmer.generated.cs");
-        File.AppendAllText(german, "// edited\n");
+        var algorithms = SnowballFixtureManifest.Load(copy.FixtureRoot).Algorithms;
+        Assert.True(algorithms.Count >= 9, $"Only {algorithms.Count} algorithms.");
+        foreach (string pinned in algorithms.SelectMany(static algorithm => new[] { algorithm.Reference, algorithm.Sbl }))
+        {
+            string path = Path.Combine(copy.FixtureRoot, pinned);
+            string original = File.ReadAllText(path);
+            File.AppendAllText(path, "// edited\n");
 
-        var exception = Assert.Throws<InvalidDataException>(() => copy.Plan(AnalysisVersionRequests.None));
-        Assert.Contains("germanStemmer.generated.cs", exception.Message, StringComparison.Ordinal);
+            var exception = Assert.Throws<InvalidDataException>(() => copy.Plan(AnalysisVersionRequests.None));
+            Assert.Contains(Path.GetFileName(pinned), exception.Message, StringComparison.Ordinal);
+            File.WriteAllText(path, original);
+        }
     }
 
     private static void CopyDirectory(string source, string destination)

@@ -139,18 +139,18 @@ public sealed class BbqOsqCodecTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
-    [Fact]
-    public void Writer_RejectsDimensionsBelowTheV3MinimumBeforeCreatingFiles()
+    [Theory]
+    [InlineData(127)]
+    [InlineData(128)]
+    public void Writer_IsRetiredAndCreatesNoFile(int dimension)
     {
-        const int dimension = 127;
         var vectors = new Dictionary<int, ReadOnlyMemory<float>> { [0] = NormalisedVector(dimension, 53) };
-        string path = TempFile("bbq_osq_unsupported_dimension.vq");
+        string path = TempFile($"bbq_osq_retired_{dimension}.vq");
 
         Assert.Throws<InvalidOperationException>(() => QuantisedVectorWriter.WriteBBQOsqCanonical(
             path, 1, dimension, new InMemoryVectorSource(vectors, dimension), [0]));
 
-        Assert.False(File.Exists(path));
-        Assert.Empty(Directory.EnumerateFiles(_fixture.Path, Path.GetFileName(path) + ".*"));
+        Assert.Empty(Directory.EnumerateFiles(_fixture.Path, Path.GetFileName(path) + "*"));
     }
 
     private string TempFile(string name) => Path.Combine(_fixture.Path, $"{Guid.NewGuid():N}_{name}");

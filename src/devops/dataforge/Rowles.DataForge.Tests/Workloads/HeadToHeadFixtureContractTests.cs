@@ -121,6 +121,9 @@ public sealed class HeadToHeadFixtureContractTests
         string areaRoot = RepositoryTemporaryStorage.GetAreaRoot("benchmarks");
         Assert.Equal(areaRoot, Path.GetDirectoryName(BenchmarkHelpers.TempRoot));
         Assert.NotEqual(areaRoot, BenchmarkHelpers.TempRoot);
+        string run = Path.GetFileName(BenchmarkHelpers.TempRoot);
+        Assert.Equal(Environment.GetEnvironmentVariable(BenchmarkHelpers.TempRunVariable), run);
+        Assert.Matches("^(run|local)-[A-Za-z0-9-]+$", run);
     }
 
     [Fact]
@@ -136,6 +139,8 @@ public sealed class HeadToHeadFixtureContractTests
 
             string path = Path.Combine(artifactDirectory, "topology", "range-as-shipped-100.Lucene.NET.json");
             using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+            Assert.Equal("range-as-shipped-100", document.RootElement.GetProperty("fixture").GetString());
+            Assert.Equal("Lucene.NET", document.RootElement.GetProperty("engine").GetString());
             Assert.Equal("MMapDirectory", document.RootElement.GetProperty("directoryType").GetString());
             Assert.Equal(3, document.RootElement.GetProperty("segmentCount").GetInt32());
             Assert.Equal(100, document.RootElement.GetProperty("documentCount").GetInt32());

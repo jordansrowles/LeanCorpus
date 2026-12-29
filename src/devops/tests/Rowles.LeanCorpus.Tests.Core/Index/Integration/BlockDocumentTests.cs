@@ -157,10 +157,17 @@ public sealed class BlockDocumentTests : IClassFixture<TestDirectoryFixture>
 
         using var searcher = new IndexSearcher(mmap);
 
-        // "science" appears in both blocks — should return both parents
-        var results = searcher.Search(new BlockJoinQuery(new TermQuery("body", "science")), 10, TestContext.Current.CancellationToken);
+        Assert.Equal([2], Parents("nature"));
+        Assert.Equal([5], Parents("technology"));
+        Assert.Equal([], Parents("absent"));
+        Assert.Equal([2, 5], Parents("science"));
 
-        Assert.Equal(2, results.TotalHits);
+        int[] Parents(string word)
+        {
+            var results = searcher.Search(new BlockJoinQuery(new TermQuery("body", word)), 10, TestContext.Current.CancellationToken);
+            Assert.Equal(results.ScoreDocs.Length, results.TotalHits);
+            return [.. results.ScoreDocs.Select(static hit => hit.DocId).Order()];
+        }
     }
 
     /// <summary>
@@ -179,6 +186,13 @@ public sealed class BlockDocumentTests : IClassFixture<TestDirectoryFixture>
             [
                 MakeChild("reply", "child text"),
                 MakeParent("parent-only token")
+            ]);
+
+            // The parent of this block comes after the match, and must not be found for it.
+            writer.AddDocumentBlock(
+            [
+                MakeChild("reply", "other child"),
+                MakeParent("another")
             ]);
 
             writer.Commit();
@@ -202,6 +216,11 @@ public sealed class BlockDocumentTests : IClassFixture<TestDirectoryFixture>
 
         using var writer = new IndexWriter(mmap, new IndexWriterConfig());
         Assert.Throws<ArgumentException>(() => writer.AddDocumentBlock([MakeParent("solo")]));
+        Assert.Throws<ArgumentException>(() => writer.AddDocumentBlock([]));
+        writer.AddDocumentBlock([MakeChild("reply", "one"), MakeParent("pair")]);
+        writer.Commit();
+        using var searcher = new IndexSearcher(mmap);
+        Assert.Equal(2, searcher.Stats.TotalDocCount);
     }
 
     /// <summary>
@@ -224,6 +243,11 @@ public sealed class BlockDocumentTests : IClassFixture<TestDirectoryFixture>
             MakeChild("reply", "child"),
             MakeParent("parent")
         ]));
+        // The writer still takes single documents, and nothing of the block is in the index.
+        writer.AddDocument(MakeParent("alone"));
+        writer.Commit();
+        using var searcher = new IndexSearcher(mmap);
+        Assert.Equal(1, searcher.Stats.TotalDocCount);
     }
 
     /// <summary>

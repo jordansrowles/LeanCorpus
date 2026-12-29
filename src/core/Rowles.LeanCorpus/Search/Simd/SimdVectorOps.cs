@@ -15,122 +15,104 @@ internal static class VectorMath
 {
     private const float MinNormalFloat = 1.17549435E-38f;
 
+    // A float cannot hold a small product next to a large sum, so sums are moved to a double after
+    // this many registers.
+    private const int BlockLength = 32;
+
+    // Below this, products that a float rounds to zero could matter to the result.
+    private const float SmallestReliableDot = 1e-30f;
+
     /// <summary>
     /// Computes cosine similarity between two vectors. Returns zero for empty or
     /// length-mismatched inputs; never throws.
     /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float CosineSimilarity(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
     {
         if (a.Length != b.Length || a.Length == 0)
             return 0f;
 
-        float dot = 0f, normA = 0f, normB = 0f;
-        int i = 0;
-
-        if (Vector.IsHardwareAccelerated && a.Length >= Vector<float>.Count)
+        double dot = 0d, normA = 0d, normB = 0d;
+        int simdEnd = SimdLength(a.Length);
+        var spanA = MemoryMarshal.Cast<float, Vector<float>>(a[..simdEnd]);
+        var spanB = MemoryMarshal.Cast<float, Vector<float>>(b[..simdEnd]);
+        for (int start = 0; start < spanA.Length; start += BlockLength)
         {
-            var vDot = Vector<float>.Zero;
-            var vNormA = Vector<float>.Zero;
-            var vNormB = Vector<float>.Zero;
-
-            int simdEnd = a.Length - (a.Length % Vector<float>.Count);
-            var spanA = MemoryMarshal.Cast<float, Vector<float>>(a[..simdEnd]);
-            var spanB = MemoryMarshal.Cast<float, Vector<float>>(b[..simdEnd]);
-
-            for (int j = 0; j < spanA.Length; j++)
+            var blockA = spanA.Slice(start, Math.Min(BlockLength, spanA.Length - start));
+            var blockB = spanB.Slice(start, blockA.Length);
+            Vector<float> vDot = Vector<float>.Zero, vNormA = Vector<float>.Zero, vNormB = Vector<float>.Zero;
+            for (int j = 0; j < blockA.Length; j++)
             {
-                vDot += spanA[j] * spanB[j];
-                vNormA += spanA[j] * spanA[j];
-                vNormB += spanB[j] * spanB[j];
+                vDot += blockA[j] * blockB[j];
+                vNormA += blockA[j] * blockA[j];
+                vNormB += blockB[j] * blockB[j];
             }
 
-            dot = Vector.Sum(vDot);
-            normA = Vector.Sum(vNormA);
-            normB = Vector.Sum(vNormB);
-            i = simdEnd;
+            dot += Vector.Sum(vDot);
+            normA += Vector.Sum(vNormA);
+            normB += Vector.Sum(vNormB);
         }
 
-        for (; i < a.Length; i++)
+        for (int i = simdEnd; i < a.Length; i++)
         {
-            dot += a[i] * b[i];
-            normA += a[i] * a[i];
-            normB += b[i] * b[i];
+            dot += (double)a[i] * b[i];
+            normA += (double)a[i] * a[i];
+            normB += (double)b[i] * b[i];
         }
 
-        float denom = MathF.Sqrt(normA) * MathF.Sqrt(normB);
-        if (normA < MinNormalFloat || normB < MinNormalFloat ||
-            (dot != 0f && MathF.Abs(dot) < MinNormalFloat) || denom < MinNormalFloat ||
-            !float.IsFinite(dot) || !float.IsFinite(denom))
+        // An overflow leaves an infinity or a NaN, and neither passes these comparisons.
+        if (!(normA >= MinNormalFloat && normB >= MinNormalFloat && normA <= double.MaxValue && normB <= double.MaxValue
+              && Math.Abs(dot) >= SmallestReliableDot && Math.Abs(dot) <= double.MaxValue))
         {
-            return CosineSimilarityScaled(a, b);
+            return CosineSimilarityWide(a, b);
         }
 
-        return denom > 0f ? dot / denom : 0f;
+        return (float)(dot / (Math.Sqrt(normA) * Math.Sqrt(normB)));
     }
 
     /// <summary>
     /// Computes the dot product of two equal-length vectors. For pre-normalised vectors
     /// this is equivalent to cosine similarity at roughly two thirds of the cost.
     /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float DotProduct(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
     {
         if (a.Length != b.Length || a.Length == 0)
             return 0f;
 
-        float dot = 0f;
-        int i = 0;
-
-        if (a.Length >= Vector<float>.Count)
+        double dot = 0d;
+        int simdEnd = SimdLength(a.Length);
+        var spanA = MemoryMarshal.Cast<float, Vector<float>>(a[..simdEnd]);
+        var spanB = MemoryMarshal.Cast<float, Vector<float>>(b[..simdEnd]);
+        for (int start = 0; start < spanA.Length; start += BlockLength)
         {
+            var blockA = spanA.Slice(start, Math.Min(BlockLength, spanA.Length - start));
+            var blockB = spanB.Slice(start, blockA.Length);
             var vDot = Vector<float>.Zero;
-            int simdEnd = a.Length - (a.Length % Vector<float>.Count);
-            var spanA = MemoryMarshal.Cast<float, Vector<float>>(a[..simdEnd]);
-            var spanB = MemoryMarshal.Cast<float, Vector<float>>(b[..simdEnd]);
-
-            for (int j = 0; j < spanA.Length; j++)
-                vDot += spanA[j] * spanB[j];
-
-            dot = Vector.Sum(vDot);
-            i = simdEnd;
+            for (int j = 0; j < blockA.Length; j++)
+                vDot += blockA[j] * blockB[j];
+            dot += Vector.Sum(vDot);
         }
 
-        for (; i < a.Length; i++)
-            dot += a[i] * b[i];
+        for (int i = simdEnd; i < a.Length; i++)
+            dot += (double)a[i] * b[i];
 
-        return dot;
+        return (float)dot;
+    }
+
+    /// <summary>
+    /// Computes the dot product of two equal-length vectors times <paramref name="scale"/>, including products that
+    /// are too small for a float.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float ScaledDotProduct(ReadOnlySpan<float> a, ReadOnlySpan<float> b, double scale)
+    {
+        float dot = DotProduct(a, b);
+        return MathF.Abs(dot) >= SmallestReliableDot ? (float)(dot * scale) : (float)(SumWide(a, b).Dot * scale);
     }
 
     /// <summary>
     /// Computes the squared L2 norm of a vector (sum of squared elements).
     /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static float SquaredNorm(ReadOnlySpan<float> a)
-    {
-        if (a.Length == 0) return 0f;
-
-        float norm = 0f;
-        int i = 0;
-
-        if (a.Length >= Vector<float>.Count)
-        {
-            var vNorm = Vector<float>.Zero;
-            int simdEnd = a.Length - (a.Length % Vector<float>.Count);
-            var spanA = MemoryMarshal.Cast<float, Vector<float>>(a[..simdEnd]);
-
-            for (int j = 0; j < spanA.Length; j++)
-                vNorm += spanA[j] * spanA[j];
-
-            norm = Vector.Sum(vNorm);
-            i = simdEnd;
-        }
-
-        for (; i < a.Length; i++)
-            norm += a[i] * a[i];
-
-        return norm;
-    }
+    public static float SquaredNorm(ReadOnlySpan<float> a) => DotProduct(a, a);
 
     /// <summary>
     /// L2-normalises a vector in place. Returns false when the input has zero norm
@@ -158,27 +140,49 @@ internal static class VectorMath
         return true;
     }
 
-    private static float CosineSimilarityScaled(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
+    // Without hardware support, a Vector is slower than plain floats.
+    private static int SimdLength(int length)
+        => Vector.IsHardwareAccelerated ? length - (length % Vector<float>.Count) : 0;
+
+    private static float CosineSimilarityWide(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
     {
-        double dot = 0d;
-        double normA = 0d;
-        double normB = 0d;
-        for (int i = 0; i < a.Length; i++)
-        {
-            double valueA = a[i];
-            double valueB = b[i];
-            if (!double.IsFinite(valueA) || !double.IsFinite(valueB))
-                return 0f;
-
-            dot += valueA * valueB;
-            normA += valueA * valueA;
-            normB += valueB * valueB;
-        }
-
-        if (normA <= 0d || normB <= 0d)
+        // The squares and products of any finite float fit in a double, so only a NaN or an infinity in the
+        // vectors can make a sum that is not finite.
+        var (dot, normA, normB) = SumWide(a, b);
+        if (!double.IsFinite(normA) || !double.IsFinite(normB) || normA <= 0d || normB <= 0d)
             return 0f;
 
         return (float)(dot / (Math.Sqrt(normA) * Math.Sqrt(normB)));
+    }
+
+    private static (double Dot, double NormA, double NormB) SumWide(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
+    {
+        int simdEnd = SimdLength(a.Length);
+        var spanA = MemoryMarshal.Cast<float, Vector<float>>(a[..simdEnd]);
+        var spanB = MemoryMarshal.Cast<float, Vector<float>>(b[..simdEnd]);
+        var vDot = Vector<double>.Zero;
+        var vNormA = Vector<double>.Zero;
+        var vNormB = Vector<double>.Zero;
+        for (int j = 0; j < spanA.Length; j++)
+        {
+            Vector.Widen(spanA[j], out var lowA, out var highA);
+            Vector.Widen(spanB[j], out var lowB, out var highB);
+            vDot += lowA * lowB + highA * highB;
+            vNormA += lowA * lowA + highA * highA;
+            vNormB += lowB * lowB + highB * highB;
+        }
+
+        double dot = Vector.Sum(vDot);
+        double normA = Vector.Sum(vNormA);
+        double normB = Vector.Sum(vNormB);
+        for (int i = simdEnd; i < a.Length; i++)
+        {
+            dot += (double)a[i] * b[i];
+            normA += (double)a[i] * a[i];
+            normB += (double)b[i] * b[i];
+        }
+
+        return (dot, normA, normB);
     }
 
     private static bool NormaliseInPlaceScaled(Span<float> vector)

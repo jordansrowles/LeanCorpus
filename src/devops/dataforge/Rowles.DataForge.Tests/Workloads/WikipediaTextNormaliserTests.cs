@@ -128,4 +128,28 @@ public sealed class WikipediaTextNormaliserTests
             Assert.Equal(normalised, utf8.GetString(utf8.GetBytes(normalised)));
         }
     }
+
+    [Theory]
+    [InlineData("a<ref name='x'>first line\n\nsecond <b>line</b>\n</ref>b", "ab")]
+    [InlineData("a<!---->b<!-- one --><!-- - -- > two -->c", "abc")]
+    [InlineData("a <references /> b", "a b")]
+    [InlineData("a {{one}}{{two|{{three|{{four}}}}|x}} b", "a b")]
+    [InlineData("a {{x|{| not a table |}}} b", "a b")]
+    [InlineData("{|\n|-\n{|\n{|\n|}\n|}\n|}after", "after")]
+    [InlineData("[[File:x.jpg|thumb|left|A caption]] [[image:y.png]] [[Page|]] [[A|b|c]] [[open", "A caption c [[open")]
+    [InlineData("[http://example.test two words] [ftp://example.test kept] [https://example.test", "two words [ftp://example.test kept] [https://example.test")]
+    [InlineData("''a'' '''b''' '''''c''''' 'd' ''''e''''", "a b c 'd' ''''e''''")]
+    [InlineData("<span title=\"a > b\">text</span><br/>next <3 1 < 2", "text\nnext <3 1 < 2")]
+    [InlineData("== One ==\n=== Two ===\n= Three =\n== Uneven =\n====", "One\nTwo\n= Three =\n== Uneven =\n====")]
+    [InlineData("  a \t\u00A0 b\u0001c  \n\n\n\n d ", "a b c\n\nd")]
+    public void Removes_the_markup_and_keeps_the_text(string input, string expected)
+        => Assert.Equal(expected, WikipediaTextNormaliserV1.Normalise(input));
+
+    [Fact]
+    public void Accepts_the_deepest_allowed_nesting()
+    {
+        var templates = string.Concat(Enumerable.Repeat("{{", 64)) + string.Concat(Enumerable.Repeat("}}", 64));
+        var tables = string.Concat(Enumerable.Repeat("{|", 16)) + string.Concat(Enumerable.Repeat("|}", 16));
+        Assert.Equal("a b c", WikipediaTextNormaliserV1.Normalise($"a {templates} b {tables} c"));
+    }
 }

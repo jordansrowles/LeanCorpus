@@ -93,6 +93,16 @@ public sealed class SpatialShapeQueryTests : IDisposable
         Assert.Equal(
             new[] { 1 },
             SearchIds(searcher, new GeoShapeQuery("geo", SpatialRelation.Intersects, new GeoPoint(0, -180))));
+        // Each of these circles has the shape in its bounding box, and a corner of the shape outside the circle.
+        Assert.Empty(SearchIds(searcher, new XYShapeQuery("xy", SpatialRelation.Within, new XYCircle(5, 5, 6.5f))));
+        Assert.Equal([0], SearchIds(searcher, new XYShapeQuery("xy", SpatialRelation.Within, new XYCircle(5, 5, 7.5f))));
+        Assert.Empty(SearchIds(searcher, new GeoShapeQuery("geo", SpatialRelation.Within, new GeoCircle(0, 180, 130_000))));
+        Assert.Equal([1], SearchIds(searcher, new GeoShapeQuery("geo", SpatialRelation.Within, new GeoCircle(0, -180, 170_000))));
+        Assert.Equal([1], SearchIds(searcher, new GeoShapeQuery("geo", SpatialRelation.Contains, new GeoCircle(0, 180, 50_000))));
+        Assert.Empty(SearchIds(searcher, new GeoShapeQuery("geo", SpatialRelation.Contains, new GeoCircle(0, 180, 130_000))));
+        // Its box touches the corner of the rectangle, and the circle does not.
+        Assert.Empty(SearchIds(searcher, new XYShapeQuery("xy", SpatialRelation.Intersects, new XYCircle(12, 12, 2.5f))));
+        Assert.Equal([0], SearchIds(searcher, new XYShapeQuery("xy", SpatialRelation.Intersects, new XYCircle(12, 12, 3))));
     }
 
     [Fact(DisplayName = "Shape relation matrix includes boundary contact, holes and collection value unions")]
@@ -207,6 +217,10 @@ public sealed class SpatialShapeQueryTests : IDisposable
         Assert.Equal(
             ["geo-line"],
             SearchNames(searcher, new GeoShapeQuery("geo", SpatialRelation.Within, new GeoCircle(0, 0, 500_000))));
+        // Slightly smaller circles still have the shape in their bounding boxes, and leave out its corners.
+        Assert.Empty(SearchNames(searcher, new XYShapeQuery("area", SpatialRelation.Within, new XYGeometryCollection([new XYCircle(2.5f, 5, 5.3f), new XYCircle(7.5f, 5, 5.3f)]))));
+        Assert.Equal(["geo-line"], SearchNames(searcher, new GeoShapeQuery("geo", SpatialRelation.Within,
+            new GeoGeometryCollection([new GeoCircle(0, 2.5, 590_000), new GeoCircle(0, 7.5, 590_000)]))));
     }
 
     [Fact(DisplayName = "Geo circle relations cross the Date Line and include pole distances")]
@@ -217,6 +231,8 @@ public sealed class SpatialShapeQueryTests : IDisposable
         using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
         {
             writer.AddDocument(CreateGeoShapeDocument("seam", new GeoPoint(0, -180)));
+            // About 102 km from the middle of the circle over the date line, in the corner of its bounding box.
+            writer.AddDocument(CreateGeoShapeDocument("seam-corner", new GeoPoint(0.7, -179.9)));
             writer.AddDocument(CreateGeoShapeDocument("greenwich", new GeoPoint(0, 0)));
             writer.AddDocument(CreateGeoShapeDocument("pole", new GeoPoint(90, -120)));
             writer.AddDocument(CreateGeoShapeDocument("near-pole", new GeoPoint(89.5, 30)));
@@ -232,8 +248,14 @@ public sealed class SpatialShapeQueryTests : IDisposable
             ["pole"],
             SearchNames(searcher, new GeoShapeQuery("geo", SpatialRelation.Intersects, new GeoCircle(90, 0, 1))));
         Assert.Equal(
-            ["greenwich", "near-pole", "pole"],
+            ["greenwich", "near-pole", "pole", "seam-corner"],
             SearchNames(searcher, new GeoShapeQuery("geo", SpatialRelation.Disjoint, new GeoCircle(0, 179.5, 100_000))));
+        Assert.Equal(
+            ["seam", "seam-corner"],
+            SearchNames(searcher, new GeoShapeQuery("geo", SpatialRelation.Intersects, new GeoCircle(0, 179.5, 104_000))));
+        Assert.Equal(
+            ["near-pole", "pole"],
+            SearchNames(searcher, new GeoShapeQuery("geo", SpatialRelation.Intersects, new GeoCircle(90, 0, 56_000))));
     }
 
     [Fact(DisplayName = "Geo shape traversal treats the positive and negative Date Line as one seam")]

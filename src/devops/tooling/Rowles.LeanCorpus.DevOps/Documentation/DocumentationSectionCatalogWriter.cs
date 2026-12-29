@@ -226,9 +226,11 @@ internal sealed class DocumentationSectionCatalogWriter
     private static readonly (string Folder, string Name)[] ChangelogStreams =
     [
         ("engine/", "LeanCorpus"),
+        ("sourcegen/", "LeanCorpus.SourceGen"),
         ("text/", "Rowles.Text"),
         ("di/", "LeanCorpus.DI"),
         ("options/", "LeanCorpus.Options"),
+        ("orchard/", "LeanCorpus.OrchardCore.Search"),
         ("server/", "Community Server"),
         ("devops/", "LeanCorpus DevOps"),
     ];
@@ -247,7 +249,7 @@ internal sealed class DocumentationSectionCatalogWriter
         if (orphaned.Length > 0)
         {
             throw new InvalidDataException(
-                "Changelog pages must belong to a release stream folder (engine, text, di, options, server or devops): " +
+                "Changelog pages must belong to a release stream folder (engine, sourcegen, text, di, options, orchard, server or devops): " +
                 string.Join(", ", orphaned));
         }
 

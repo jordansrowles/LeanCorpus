@@ -121,7 +121,7 @@ public sealed class PostingsStoreTests
     }
 
     [Fact]
-    public void AllocatedBytes_TracksTermStateHashArenaAndFieldPrefixCapacity()
+    public void AllocatedBytes_GrowsWithTermsFieldsAndPayloads()
     {
         using var store = new PostingsStore(storePayloads: true);
         long initial = store.AllocatedBytes;

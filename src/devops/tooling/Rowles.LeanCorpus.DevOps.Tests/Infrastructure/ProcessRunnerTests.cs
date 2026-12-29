@@ -20,8 +20,8 @@ public sealed class ProcessRunnerTests
         Assert.Equal(12_000, result.StandardErrorLineCount);
         Assert.Contains("out-11999", result.StandardOutputTail);
         Assert.Contains("err-11999", result.StandardErrorTail);
-        Assert.Equal(12_000, File.ReadLines(result.StandardOutputLogPath).Count());
-        Assert.Equal(12_000, File.ReadLines(result.StandardErrorLogPath).Count());
+        Assert.Equal(Enumerable.Range(0, 12_000).Select(static line => $"out-{line:D5}"), File.ReadLines(result.StandardOutputLogPath));
+        Assert.Equal(Enumerable.Range(0, 12_000).Select(static line => $"err-{line:D5}"), File.ReadLines(result.StandardErrorLogPath));
     }
 
     [Fact]
@@ -33,8 +33,10 @@ public sealed class ProcessRunnerTests
         var result = await new ProcessRunner().RunAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(OutcomeKind.Success, result.Outcome);
-        Assert.True(new FileInfo(result.StandardOutputLogPath).Length >= 131_072);
-        Assert.True(result.StandardOutputTail.Sum(line => line.Length) <= 1024);
+        Assert.Equal(new string('x', 131_072), Assert.Single(File.ReadLines(result.StandardOutputLogPath)));
+        string tail = Assert.Single(result.StandardOutputTail);
+        Assert.InRange(tail.Length, 512, 1024);
+        Assert.EndsWith(new string('x', 500), tail, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -50,10 +52,8 @@ public sealed class ProcessRunnerTests
         var echoed = JsonSerializer.Deserialize<string[]>(result.StandardOutputTail[0]);
         Assert.NotNull(echoed);
         Assert.Equal(["one argument", "path/with spaces", "λ-value"], echoed!);
-        var expectedWorkingDirectoryName = Path.GetFileName(Path.GetFullPath(directory.Path));
-        var childWorkingDirectory = result.StandardOutputTail[1];
-        Assert.True(Directory.Exists(childWorkingDirectory));
-        Assert.Equal(expectedWorkingDirectoryName, Path.GetFileName(childWorkingDirectory));
+        // macOS puts "/private" before the path of a temporary folder.
+        Assert.EndsWith(Path.GetFullPath(directory.Path), result.StandardOutputTail[1], StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -68,10 +68,21 @@ public sealed class ProcessRunnerTests
             }
         };
 
+        // While the child runs, this process does not have the value.
+        var observed = new ConcurrentQueue<string?>();
+        using var stop = new CancellationTokenSource();
+        var watch = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+                observed.Enqueue(Environment.GetEnvironmentVariable("LEANCORPUS_DEVOPS_PROCESS_TEST"));
+        }, TestContext.Current.CancellationToken);
         var result = await new ProcessRunner().RunAsync(request, TestContext.Current.CancellationToken);
+        await stop.CancelAsync();
+        await watch;
 
         Assert.Equal(OutcomeKind.Success, result.Outcome);
         Assert.Equal("scoped-value", Assert.Single(result.StandardOutputTail));
+        Assert.Equal([null], observed.Distinct());
     }
 
     [Fact]
@@ -88,7 +99,7 @@ public sealed class ProcessRunnerTests
             };
             var result = await new ProcessRunner().RunAsync(request, TestContext.Current.CancellationToken);
             Assert.Equal(OutcomeKind.Success, result.Outcome);
-            Assert.DoesNotContain("parent-value", result.StandardOutputTail);
+            Assert.Equal("<unset>", Assert.Single(result.StandardOutputTail));
             Assert.Equal("parent-value", Environment.GetEnvironmentVariable(key));
         }
         finally { Environment.SetEnvironmentVariable(key, null); }
@@ -104,6 +115,7 @@ public sealed class ProcessRunnerTests
 
         Assert.Equal(OutcomeKind.Success, result.Outcome);
         Assert.Equal(["remote script", "with exact lines"], result.StandardOutputTail);
+        Assert.Equal("remote script\nwith exact lines\n", await File.ReadAllTextAsync(result.StandardOutputLogPath, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -134,27 +146,33 @@ public sealed class ProcessRunnerTests
     public async Task ClassifiesTimeoutAndTerminatesTheChild()
     {
         using var directory = TemporaryDirectory.Create("DevOps child timeout ");
-        var request = CreateRequest(directory.Path, "sleep", "10000") with { Timeout = TimeSpan.FromMilliseconds(250) };
+        string processId = Path.Combine(directory.Path, "child.pid");
+        var request = CreateRequest(directory.Path, "wait-for-release", processId, Path.Combine(directory.Path, "never")) with { Timeout = TimeSpan.FromSeconds(2) };
 
         var result = await new ProcessRunner().RunAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(OutcomeKind.Timeout, result.Outcome);
         Assert.Null(result.RawExitCode);
-        Assert.True(result.Duration < TimeSpan.FromSeconds(5));
+        Assert.True(result.Duration < TimeSpan.FromSeconds(10));
+        await AssertChildEndedAsync(processId);
     }
 
     [Fact]
     public async Task ClassifiesCallerCancellationAndTerminatesTheChild()
     {
         using var directory = TemporaryDirectory.Create("DevOps child cancellation ");
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+        string processId = Path.Combine(directory.Path, "child.pid");
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken, cancellation.Token);
-        var result = await new ProcessRunner().RunAsync(CreateRequest(directory.Path, "sleep", "10000"), linked.Token);
+        var running = new ProcessRunner().RunAsync(CreateRequest(directory.Path, "wait-for-release", processId, Path.Combine(directory.Path, "never")), linked.Token);
+        while (!File.Exists(processId) && !running.IsCompleted)
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        await linked.CancelAsync();
+        var result = await running;
 
         Assert.Equal(OutcomeKind.Cancelled, result.Outcome);
         Assert.Null(result.RawExitCode);
-        Assert.True(result.Duration < TimeSpan.FromSeconds(5));
+        await AssertChildEndedAsync(processId);
     }
 
     [Fact]
@@ -190,7 +208,7 @@ public sealed class ProcessRunnerTests
     public async Task StopsReadinessProbeChildAsACompletedSmokeRun()
     {
         using var directory = TemporaryDirectory.Create("DevOps readiness child ");
-        var request = CreateRequest(directory.Path, "readiness", "10000") with
+        var request = CreateRequest(directory.Path, "readiness", "10000", Path.Combine(directory.Path, "child.pid")) with
         {
             Timeout = TimeSpan.FromSeconds(5),
             StopOnStandardOutputPrefix = "Now listening: http://127.0.0.1:"
@@ -200,6 +218,7 @@ public sealed class ProcessRunnerTests
 
         Assert.Equal(OutcomeKind.Success, result.Outcome);
         Assert.True(result.StoppedByCondition);
+        await AssertChildEndedAsync(Path.Combine(directory.Path, "child.pid"));
         Assert.Null(result.RawExitCode);
         Assert.Contains(result.StandardOutputTail, line => line.TrimStart().StartsWith("Now listening: http://127.0.0.1:", StringComparison.Ordinal));
         Assert.True(result.Duration < TimeSpan.FromSeconds(5));
@@ -210,7 +229,7 @@ public sealed class ProcessRunnerTests
     {
         using var directory = TemporaryDirectory.Create("DevOps child heartbeat ");
         var events = new ConcurrentQueue<ProcessProgressEvent>();
-        var request = CreateRequest(directory.Path, "silent", "700") with
+        var request = CreateRequest(directory.Path, "silent", "1000") with
         {
             ProgressInterval = TimeSpan.FromMilliseconds(100),
             Progress = events.Enqueue
@@ -220,7 +239,8 @@ public sealed class ProcessRunnerTests
 
         Assert.Equal(OutcomeKind.Success, result.Outcome);
         var progressEvents = events.ToArray();
-        Assert.NotEmpty(progressEvents);
+        // A slow computer may leave some out, but they do not stop after the first.
+        Assert.InRange(progressEvents.Length, 3, (int)(result.Duration / request.ProgressInterval));
         // Hosted timer resolution can round a nominal interval slightly early.
         var timerResolutionTolerance = TimeSpan.FromMilliseconds(5);
         for (var index = 0; index < progressEvents.Length; index++)
@@ -306,6 +326,29 @@ public sealed class ProcessRunnerTests
         Assert.Equal(OutcomeKind.InfrastructureFailure, result.Outcome);
         Assert.Equal(0, result.RawExitCode);
         Assert.Contains("progress sink failed", result.Failure, StringComparison.Ordinal);
+    }
+
+    private static async Task AssertChildEndedAsync(string processIdPath)
+    {
+        int id = int.Parse(await File.ReadAllTextAsync(processIdPath, TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (waited.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            try
+            {
+                using var child = System.Diagnostics.Process.GetProcessById(id);
+                if (child.HasExited)
+                    return;
+            }
+            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+            {
+                return;
+            }
+
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Fail($"The child process {id} still runs.");
     }
 
     private static ProcessRequest CreateRequest(string workingDirectory, params string[] arguments)

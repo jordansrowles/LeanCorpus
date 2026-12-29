@@ -33,7 +33,7 @@ public sealed class LargeScaleStressTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
-    // ── Index 100K documents ───────────────────────────────────────────────
+    #region Index 100K documents
 
     /// <summary>
     /// Verifies the Index 20 K Docs: All Searchable scenario.
@@ -69,19 +69,12 @@ public sealed class LargeScaleStressTests : IClassFixture<TestDirectoryFixture>
 
         _output.WriteLine($"Search returned {results.TotalHits:N0} hits");
         Assert.Equal(totalDocs, results.TotalHits);
-        Assert.NotEmpty(results.ScoreDocs);
-
-        var firstDoc = searcher.GetStoredFields(results.ScoreDocs[0].DocId);
-        var lastDoc = searcher.GetStoredFields(results.ScoreDocs[^1].DocId);
-        Assert.NotNull(firstDoc);
-        Assert.NotNull(lastDoc);
-        Assert.Contains("id", firstDoc.Keys);
-        Assert.Contains("id", lastDoc.Keys);
-
-        _output.WriteLine($"First doc ID={firstDoc["id"][0]}, Last doc ID={lastDoc["id"][0]}");
+        Assert.Equal(Enumerable.Range(0, totalDocs), results.ScoreDocs.Select(hit => int.Parse(searcher.GetStoredFields(hit.DocId)["id"][0], System.Globalization.CultureInfo.InvariantCulture)).Order());
     }
 
-    // ── Merge after many small segments ────────────────────────────────────
+    #endregion
+
+    #region Merge after many small segments
 
     /// <summary>
     /// Verifies the Merge After Many Small Segments: Preserves All Docs scenario.
@@ -107,6 +100,8 @@ public sealed class LargeScaleStressTests : IClassFixture<TestDirectoryFixture>
                 writer.AddDocument(doc);
             }
             writer.Commit();
+            Assert.True(writer.CommittedSegments.Count >= 4);
+            writer.ForceMerge(1);
         }
 
         stopwatch.Stop();
@@ -121,10 +116,12 @@ public sealed class LargeScaleStressTests : IClassFixture<TestDirectoryFixture>
         var allDocsResults = searcher.Search(new TermQuery("body", "segment"), topN: totalDocs + 1, cancellationToken: TestContext.Current.CancellationToken);
         _output.WriteLine($"Search for 'segment' returned {allDocsResults.TotalHits:N0} hits");
         Assert.Equal(totalDocs, allDocsResults.TotalHits);
+        Assert.Single(searcher.GetSegmentReaders());
+        Assert.Equal(Enumerable.Range(0, totalDocs), allDocsResults.ScoreDocs.Select(hit => int.Parse(searcher.GetStoredFields(hit.DocId)["id"][0], System.Globalization.CultureInfo.InvariantCulture)).Order());
 
         var specificResults = searcher.Search(new TermQuery("body", "1500"), topN: 10, cancellationToken: TestContext.Current.CancellationToken);
         _output.WriteLine($"Search for '1500' returned {specificResults.TotalHits:N0} hits");
-        Assert.True(specificResults.TotalHits > 0, "Should find document 1500");
+        Assert.Equal("1500", searcher.GetStoredFields(Assert.Single(specificResults.ScoreDocs).DocId)["id"][0]);
 
         var rangeResults = searcher.Search(new RangeQuery("sequence", 0, totalDocs - 1), topN: totalDocs + 1, cancellationToken: TestContext.Current.CancellationToken);
         _output.WriteLine($"Range query [0, {totalDocs - 1}] returned {rangeResults.TotalHits:N0} hits");
@@ -136,4 +133,6 @@ public sealed class LargeScaleStressTests : IClassFixture<TestDirectoryFixture>
         _output.WriteLine($"Sample doc id={sampleDoc["id"][0]}, sequence={sampleDoc["sequence"][0]}");
         _output.WriteLine("✓ All documents searchable after merge policy applied");
     }
+
+    #endregion
 }

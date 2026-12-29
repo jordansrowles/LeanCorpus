@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Search.Scoring;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index;
@@ -51,12 +52,12 @@ public sealed class IndexSearcherThreadSafetyTests : IDisposable
         using var searcher = new IndexSearcher(directory);
 
         // Establish single-threaded reference results for each distinct term
-        var referenceResults = new Dictionary<string, int[]>();
+        var referenceResults = new Dictionary<string, ScoreDoc[]>();
         for (int t = 0; t < 20; t++)
         {
             string term = $"word{t}";
             var hits = searcher.Search(new TermQuery("body", term), docCount, TestContext.Current.CancellationToken);
-            referenceResults[term] = hits.ScoreDocs.Select(sd => sd.DocId).OrderBy(id => id).ToArray();
+            referenceResults[term] = hits.ScoreDocs;
         }
 
         var errors = new System.Collections.Concurrent.ConcurrentBag<string>();
@@ -69,7 +70,7 @@ public sealed class IndexSearcherThreadSafetyTests : IDisposable
                 {
                     string term = $"word{rng.Next(20)}";
                     var hits = searcher.Search(new TermQuery("body", term), docCount);
-                    var actual = hits.ScoreDocs.Select(sd => sd.DocId).OrderBy(id => id).ToArray();
+                    var actual = hits.ScoreDocs;
                     var expected = referenceResults[term];
 
                     if (!actual.SequenceEqual(expected))
@@ -116,7 +117,7 @@ public sealed class IndexSearcherThreadSafetyTests : IDisposable
         using var searcher = new IndexSearcher(directory);
 
         var reference = searcher.Search(new PhraseQuery("body", ["quick", "brown"]), docCount, TestContext.Current.CancellationToken);
-        var expectedIds = reference.ScoreDocs.Select(sd => sd.DocId).OrderBy(id => id).ToArray();
+        var expectedHits = reference.ScoreDocs;
 
         var errors = new System.Collections.Concurrent.ConcurrentBag<string>();
 
@@ -126,9 +127,9 @@ public sealed class IndexSearcherThreadSafetyTests : IDisposable
                 for (int q = 0; q < queriesPerThread; q++)
                 {
                     var hits = searcher.Search(new PhraseQuery("body", ["quick", "brown"]), docCount);
-                    var actual = hits.ScoreDocs.Select(sd => sd.DocId).OrderBy(id => id).ToArray();
-                    if (!actual.SequenceEqual(expectedIds))
-                        errors.Add($"Thread {threadIdx}, query {q}: expected {expectedIds.Length}, got {actual.Length}");
+                    var actual = hits.ScoreDocs;
+                    if (!actual.SequenceEqual(expectedHits))
+                        errors.Add($"Thread {threadIdx}, query {q}: expected {expectedHits.Length}, got {actual.Length}");
                 }
             }) { IsBackground = true })
             .ToList();

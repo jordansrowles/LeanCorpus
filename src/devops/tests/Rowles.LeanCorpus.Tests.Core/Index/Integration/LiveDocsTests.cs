@@ -176,6 +176,9 @@ public sealed class LiveDocsTests : IClassFixture<TestDirectoryFixture>
         using var searcher = new IndexSearcher(dir);
         var results = searcher.Search(new TermQuery("body", "alpha"), 10, TestContext.Current.CancellationToken);
         Assert.Equal(0, results.TotalHits);
+        Assert.Equal(1, Assert.Single(searcher.Search(new TermQuery("body", "content"), 10, TestContext.Current.CancellationToken).ScoreDocs).DocId);
+        Assert.Equal(1, searcher.Search(new TermQuery("body", "beta"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal((2, 1), (searcher.Stats.TotalDocCount, searcher.Stats.LiveDocCount));
     }
 
     /// <summary>
@@ -242,8 +245,10 @@ public sealed class LiveDocsTests : IClassFixture<TestDirectoryFixture>
         System.IO.Directory.CreateDirectory(subDir);
 
         var dir = new MMapDirectory(subDir);
+        var metrics = new Rowles.LeanCorpus.Diagnostics.DefaultMetricsCollector();
         using (var writer = new IndexWriter(dir, new IndexWriterConfig
         {
+            Metrics = metrics,
             MaxBufferedDocs = 1,
             MergeThreshold = 2,
         }))
@@ -259,7 +264,10 @@ public sealed class LiveDocsTests : IClassFixture<TestDirectoryFixture>
 
             writer.DeleteDocuments(new TermQuery("id", "victim"));
             writer.Commit();
+            writer.WaitForMerges(TestContext.Current.CancellationToken);
+            writer.Commit();
         }
+        Assert.True(metrics.GetSnapshot().MergeCount > 0);
 
         using var searcher = new IndexSearcher(dir);
 
@@ -376,12 +384,24 @@ public sealed class LiveDocsTests : IClassFixture<TestDirectoryFixture>
             writer.SoftDeleteDocuments(new TermQuery("id", "doc-1"));
             writer.SoftDeleteDocuments(new TermQuery("id", "doc-3"));
             writer.SoftDeleteDocuments(new TermQuery("id", "doc-5"));
+            Assert.Equal(3, writer.PendingDeletes.Count);
             writer.Commit();
+            Assert.Empty(writer.PendingDeletes);
+
+            // Nothing is left to apply: another commit writes no list of deleted documents.
+            string[] applied = DeletedDocumentFiles();
+            Assert.NotEmpty(applied);
+            writer.AddDocument(new LeanDocument());
+            writer.Commit();
+            Assert.Equal(applied, DeletedDocumentFiles());
+
+            string[] DeletedDocumentFiles() => [.. System.IO.Directory.GetFiles(subDir, "*.del").Order(StringComparer.Ordinal)
+                .Select(static file => $"{file} {System.IO.File.GetLastWriteTimeUtc(file).Ticks}")];
         }
 
         using var searcher = new IndexSearcher(dir);
 
-        Assert.Equal(3, searcher.Stats.LiveDocCount);
+        Assert.Equal(4, searcher.Stats.LiveDocCount);
         Assert.Equal(0, searcher.Search(new TermQuery("id", "doc-1"), 10, TestContext.Current.CancellationToken).TotalHits);
         Assert.Equal(0, searcher.Search(new TermQuery("id", "doc-3"), 10, TestContext.Current.CancellationToken).TotalHits);
         Assert.Equal(0, searcher.Search(new TermQuery("id", "doc-5"), 10, TestContext.Current.CancellationToken).TotalHits);

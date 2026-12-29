@@ -19,32 +19,20 @@ public sealed class CompressionIntegrationTests : IClassFixture<TestDirectoryFix
     [Fact(DisplayName = "VersionEnvelope → WithCompression → body: decompressed matches original")]
     public void VersionEnvelope_WithCompression_RoundTrip()
     {
-        var path = TempFile("compress_roundtrip.dat");
-        byte[] body = new byte[2048];
-        Random.Shared.NextBytes(body);
-
+        byte[] body = [.. Enumerable.Range(0, 2048).Select(static i => (byte)(i / 100))];
         var inner = Codec.WithCompression(Codec.BytesOwned(2048));
+        var codec = Codec.VersionEnvelope<byte[], byte>(
+            Codec.UInt8,
+            Codec.VarInt64,
+            unknown: static (version, _) => throw new InvalidDataException($"Version {version} is unknown."),
+            Codec.VersionCase<byte[], byte[]>((byte)3, "compressed", inner));
+
+        byte[] encoded = Codec.EncodeToArray(codec, body);
+
         byte[] compressed = Codec.EncodeToArray(inner, body);
-
-        // Write with header
-        using (var output = new IndexOutput(path))
-        {
-            output.WriteByte(1);
-            output.WriteVarInt(compressed.Length);
-            output.WriteBytes(compressed);
-            output.Flush();
-        }
-
-        // Read back
-        using var input = new IndexInput(path);
-        input.ReadByte();
-        int bodyLen = input.ReadVarInt();
-        byte[] rawBody = new byte[bodyLen];
-        for (long i = 0; i < bodyLen; i++)
-            rawBody[i] = input.ReadByte();
-
-        byte[] decompressed = Codec.Decode(inner, rawBody);
-        Assert.Equal(body, decompressed);
+        Assert.InRange(compressed.Length, 1, 500);
+        Assert.Equal([3, .. Codec.EncodeToArray(Codec.VarInt64, (long)compressed.Length), .. compressed], encoded);
+        Assert.Equal(body, Codec.Decode(codec, encoded));
     }
 
     [Fact(DisplayName = "Large body (>64KB) compresses and decompresses correctly")]
@@ -76,6 +64,8 @@ public sealed class CompressionIntegrationTests : IClassFixture<TestDirectoryFix
         byte[] decompressed = Codec.Decode(inner, compressed);
 
         Assert.Equal(body, decompressed);
+        Assert.NotEqual(body, compressed);
+        Assert.InRange(compressed.Length, body.Length, body.Length + 100);
     }
 
     [Fact(DisplayName = "Decompressed size exceeding limit throws")]
@@ -104,5 +94,6 @@ public sealed class CompressionIntegrationTests : IClassFixture<TestDirectoryFix
         byte[] decompressed = Codec.Decode(inner, compressed);
 
         Assert.Empty(decompressed);
+        Assert.NotEmpty(compressed); // it is marked as compressed all the same
     }
 }

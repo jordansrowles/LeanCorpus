@@ -1,7 +1,4 @@
-﻿using Rowles.LeanCorpus.Codecs.CodecKit.Enums;
-using System;
-
-namespace Rowles.LeanCorpus.Codecs.CodecKit.Exceptions;
+﻿namespace Rowles.LeanCorpus.Codecs.CodecKit.Exceptions;
 
 /// <summary>A configured limit was exceeded (e.g., MaxFrameBytes, MaxSequenceElements).</summary>
 public sealed class LimitExceededException : CodecResourceException

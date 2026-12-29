@@ -8,7 +8,7 @@ public sealed class VectorFilePathsTests
     [Fact]
     public void Sanitise_AllSafeChars_ReturnsIdentical()
     {
-        const string name = "field_name123";
+        const string name = "ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz0123456789";
 
         var result = VectorFilePaths.Sanitise(name);
 
@@ -31,47 +31,34 @@ public sealed class VectorFilePathsTests
     [InlineData("field name", "field_name")]
     [InlineData("field.name", "field_name")]
     [InlineData("field-name", "field_name")]
+    [InlineData("abc@def", "abc_def")]
+    [InlineData("a/b\\c", "a_b_c")]
+    [InlineData("caf\u00E9", "caf_")]
     public void Sanitise_UnsafeChar_ReplacesWithUnderscoreAndAppendsHash(string input, string expectedSafePrefix)
-    {
-        var result = VectorFilePaths.Sanitise(input);
+        => Assert.Equal($"{expectedSafePrefix}_{Hash(input)}", VectorFilePaths.Sanitise(input));
 
-        Assert.StartsWith(expectedSafePrefix + "_", result);
-        // 16 hex chars for 8 bytes of SHA-256
-        Assert.Matches(@"^[A-Za-z0-9_]+_[0-9A-F]{16}$", result);
+    [Theory]
+    [InlineData(255)]
+    [InlineData(256)]
+    [InlineData(257)]
+    [InlineData(5000)]
+    public void Sanitise_LongSafeName_IsKept(int length)
+    {
+        var name = string.Concat(Enumerable.Range(0, length).Select(static i => (char)('a' + i % 26)));
+
+        Assert.Equal(name, VectorFilePaths.Sanitise(name));
     }
 
-    [Fact]
-    public void Sanitise_MixedSafeAndUnsafe_ReplacesAndAppendsHash()
+    [Theory]
+    [InlineData(255)]
+    [InlineData(256)]
+    [InlineData(257)]
+    [InlineData(5000)]
+    public void Sanitise_LongUnsafeName_IsReplacedAndGetsHash(int length)
     {
-        const string input = "abc@def";
+        var name = new string('a', length - 1) + "@";
 
-        var result = VectorFilePaths.Sanitise(input);
-
-        Assert.StartsWith("abc_def_", result);
-        Assert.Equal("abc_def".Length + 1 + 16, result.Length);
-    }
-
-    [Fact]
-    public void Sanitise_LongName_OverTwoFiftySix_UsesHeapAllocation()
-    {
-        // Length > 256 forces the heap branch at line 28
-        var name = new string('a', 257);
-
-        var result = VectorFilePaths.Sanitise(name);
-
-        // All safe chars, no hash suffix
-        Assert.Equal(name, result);
-    }
-
-    [Fact]
-    public void Sanitise_LongNameWithUnsafeChar_HeapAllocationAndHash()
-    {
-        var name = new string('a', 255) + "@";
-
-        var result = VectorFilePaths.Sanitise(name);
-
-        Assert.StartsWith(new string('a', 255) + "_", result);
-        Assert.EndsWith("_" + result[^16..], result);
+        Assert.Equal($"{new string('a', length - 1)}__{Hash(name)}", VectorFilePaths.Sanitise(name));
     }
 
     [Theory]
@@ -81,4 +68,8 @@ public sealed class VectorFilePathsTests
     {
         Assert.ThrowsAny<ArgumentException>(() => VectorFilePaths.Sanitise(input!));
     }
+
+    /// <summary>The first eight bytes of the name's SHA-256.</summary>
+    private static string Hash(string name)
+        => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(name)))[..16];
 }

@@ -1,7 +1,4 @@
-﻿using Rowles.LeanCorpus.Codecs.CodecKit.Enums;
-using System;
-
-namespace Rowles.LeanCorpus.Codecs.CodecKit.Exceptions;
+﻿namespace Rowles.LeanCorpus.Codecs.CodecKit.Exceptions;
 
 /// <summary>A magic byte pattern did not match.</summary>
 public sealed class MagicMismatchException : CodecValidationException

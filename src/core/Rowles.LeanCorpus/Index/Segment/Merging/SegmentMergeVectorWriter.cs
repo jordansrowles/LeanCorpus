@@ -65,10 +65,10 @@ internal sealed class SegmentMergeVectorWriter
         }
     }
 
-    internal List<VectorFieldInfo> Write(SegmentMergePlan plan, State ctx, GraphSettings? graphs = null)
+    internal List<VectorFieldInfo> Write(SegmentMergePlan plan, State ctx, GraphSettings? graphs = null, Action? checkpoint = null)
     {
         VectorCodecFiles.EnsureCanCreate(plan.VectorQuantisation);
-        return MergeVectors(ctx, plan.DocumentMap.Documents, plan.BasePath, plan.VectorContracts, graphs);
+        return MergeVectors(ctx, plan.DocumentMap.Documents, plan.BasePath, plan.VectorContracts, graphs, checkpoint);
     }
 
     private List<VectorFieldInfo> MergeVectors(
@@ -76,7 +76,8 @@ internal sealed class SegmentMergeVectorWriter
         IReadOnlyList<MergeDocument> documentOrder,
         string basePath,
         IReadOnlyDictionary<string, VectorFieldContract> vectorContracts,
-        GraphSettings? graphs)
+        GraphSettings? graphs,
+        Action? checkpoint)
     {
         var merged = new List<VectorFieldInfo>();
         var vectorFieldNames = ctx.VectorFieldDocIds.Keys.ToArray();
@@ -92,7 +93,7 @@ internal sealed class SegmentMergeVectorWriter
             int dimension = contract.Dimension;
             bool normalised = contract.Normalised;
             string vecPath = Codecs.Vectors.VectorFilePaths.ForStem(basePath, stem, "vec");
-            var mergedSource = new MergedDocumentVectorSource(documentOrder, fieldName, dimension);
+            var mergedSource = new MergedDocumentVectorSource(documentOrder, fieldName, dimension, checkpoint);
             VectorWriter.WriteField(vecPath, ctx.TotalDocs, dimension, mergedSource, vectorDocIds);
             bool hasGraph = false;
             if (graphs is not null && vectorDocIds.Count >= 2)
@@ -144,14 +145,20 @@ internal sealed class SegmentMergeVectorWriter
 
     private sealed class MergedDocumentVectorSource : IVectorSource
     {
+        /// <summary>Vectors read between cancellation checkpoints.</summary>
+        private const int CheckpointInterval = 1024;
+
+        private readonly Action? _checkpoint;
+        private int _untilCheckpoint = CheckpointInterval;
         private readonly IReadOnlyList<MergeDocument> _documents;
         private readonly string _fieldName;
         private float[]? _zeroVector;
 
-        internal MergedDocumentVectorSource(IReadOnlyList<MergeDocument> documents, string fieldName, int dimension)
+        internal MergedDocumentVectorSource(IReadOnlyList<MergeDocument> documents, string fieldName, int dimension, Action? checkpoint)
         {
             _documents = documents;
             _fieldName = fieldName;
+            _checkpoint = checkpoint;
             Dimension = dimension;
         }
 
@@ -177,6 +184,11 @@ internal sealed class SegmentMergeVectorWriter
         {
             if ((uint)docId >= (uint)_documents.Count)
                 throw new ArgumentOutOfRangeException(nameof(docId));
+            if (_checkpoint is not null && --_untilCheckpoint == 0)
+            {
+                _untilCheckpoint = CheckpointInterval;
+                _checkpoint();
+            }
             return _documents[docId];
         }
     }

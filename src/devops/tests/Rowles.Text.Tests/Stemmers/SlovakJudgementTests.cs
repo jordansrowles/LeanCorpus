@@ -41,7 +41,7 @@ public sealed class SlovakJudgementTests
     {
         var terms = Fixture.Value.Families[family].Forms.GroupBy(Term).ToArray();
 
-        Assert.True(terms.Length == 1,
+        Assert.True(terms.Length == 1 && terms[0].Key.Length > 0,
             $"{family}: " + string.Join(" | ", terms.Select(static group => $"{group.Key} <- {string.Join(", ", group)}")));
     }
 

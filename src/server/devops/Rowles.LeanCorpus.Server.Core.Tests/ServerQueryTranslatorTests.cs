@@ -206,7 +206,8 @@ public sealed class ServerQueryTranslatorTests
         BooleanQueryDefinition definition = new(Should:
         [
             new TermQueryDefinition("title", "guide"),
-            new TermQueryDefinition("title", "search")
+            // Beyond the budget, so nobody finds out that its field does not exist.
+            new TermQueryDefinition("no-such-field", "search")
         ]);
 
         bool translated = ServerQueryTranslator.TryTranslate(
@@ -221,6 +222,9 @@ public sealed class ServerQueryTranslatorTests
         Assert.False(translated);
         Assert.Null(query);
         Assert.Equal("query_too_complex", failure?.Code);
+        Assert.False(ServerQueryTranslator.TryTranslate(definition, CreateSchema(), new ServerCoreOptions(), defaultField: "title",
+            maximumBooleanClauses: null, out _, out var withinBudget));
+        Assert.NotEqual("query_too_complex", withinBudget?.Code);
     }
 
     [Fact]
@@ -295,13 +299,14 @@ public sealed class ServerQueryTranslatorTests
             maximumBooleanClauses: null,
             out var definitionQuery,
             out var failure);
-        var queryStringQuery = TranslateQueryString($"title:/{pattern}/");
+        var queryStringQuery = TranslateQueryString($"exactText:/{pattern}/", CreateSchemaWithDifferentTextAnalysers(), "body");
 
         Assert.True(translated, failure?.Message);
         var fromDefinition = Assert.IsType<Rowles.LeanCorpus.Search.Queries.RegexpQuery>(definitionQuery);
         var fromQueryString = Assert.IsType<Rowles.LeanCorpus.Search.Queries.RegexpQuery>(queryStringQuery);
         Assert.Equal("title", fromDefinition.Field);
         Assert.Equal(pattern, fromDefinition.Pattern);
+        Assert.Equal("exactText", fromQueryString.Field);
         Assert.Equal(pattern, fromQueryString.Pattern);
     }
 
@@ -323,13 +328,13 @@ public sealed class ServerQueryTranslatorTests
             out failure);
     }
 
-    private static Rowles.LeanCorpus.Search.Query TranslateQueryString(string text)
+    private static Rowles.LeanCorpus.Search.Query TranslateQueryString(string text, CompiledIndexSchema? schema = null, string defaultField = "title")
     {
         bool translated = ServerQueryTranslator.TryTranslate(
             new QueryStringDefinition(text),
-            CreateSchema(),
+            schema ?? CreateSchema(),
             new ServerCoreOptions(),
-            defaultField: "title",
+            defaultField,
             maximumBooleanClauses: null,
             out var query,
             out var failure);

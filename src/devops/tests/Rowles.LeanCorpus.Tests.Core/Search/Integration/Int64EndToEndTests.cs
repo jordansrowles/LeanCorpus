@@ -85,6 +85,8 @@ public sealed class Int64EndToEndTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(3_000_000_000_000L, stats.Max);
         Assert.Equal(6_000_000_000_000L, stats.Sum);
         Assert.Equal(2_000_000_000_000L, stats.Avg);
+        Assert.Equal(["3000000000000", "2000000000000", "1000000000000"],
+            sorted.ScoreDocs.Select(hit => Assert.Single(searcher.GetStoredFields(hit.DocId)["value"])));
     }
 
     [Fact(DisplayName = "JsonDocumentMapper: Large Integer Round Trips Through Index")]

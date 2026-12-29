@@ -105,6 +105,6 @@ public class PatternTokeniserTests
 
         tokeniser.Tokenise("a,b,c", sink);
 
-        Assert.All(sink.Tokens, t => Assert.Equal(1, t.PositionIncrement));
+        Assert.Equal([("a", 1), ("b", 1), ("c", 1)], sink.Tokens.Select(static t => (t.Text, t.PositionIncrement)));
     }
 }

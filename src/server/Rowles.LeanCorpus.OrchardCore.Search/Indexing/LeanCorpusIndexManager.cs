@@ -88,7 +88,7 @@ public sealed class LeanCorpusIndexManager : IIndexManager
         {
             return await _handles.WithExclusiveAsync(paths, async entry =>
             {
-                if (!HasCommit(paths.IndexDirectory) || !File.Exists(paths.SchemaPath))
+                if (!LeanCorpusIndexHandleCache.Entry.HasCommit(paths.IndexDirectory) || !File.Exists(paths.SchemaPath))
                     return false;
 
                 var schema = await _schemas.ReadAsync(paths.SchemaPath).ConfigureAwait(false);
@@ -203,6 +203,20 @@ public sealed class LeanCorpusIndexManager : IIndexManager
 
                 _failures.Check(LeanCorpusFailurePoint.ReplacementInstalled);
                 DirectoryFsync.Sync(Path.GetDirectoryName(paths.IndexDirectory)!, strict: true);
+                try
+                {
+                    // The previous index is only given up for one that opens.
+                    using (entry.Open(createIfMissing: false, replacementSchema).AcquireSearcher()) { }
+                    entry.Close();
+                }
+                catch
+                {
+                    entry.Close();
+                    if (Directory.Exists(previousPath))
+                        entry.RestorePrevious();
+                    throw;
+                }
+
                 LeanCorpusSchemaStore.PublishReplacement(paths);
                 _failures.Check(LeanCorpusFailurePoint.ReplacementSchemaPublished);
                 DeleteIfPresent(previousPath);
@@ -218,9 +232,6 @@ public sealed class LeanCorpusIndexManager : IIndexManager
             }
         }, recover: false).ConfigureAwait(false);
     }
-
-    private static bool HasCommit(string path)
-        => Directory.Exists(path) && Directory.EnumerateFiles(path, "segments_*").Any();
 
     private static void DeleteIfPresent(string path)
     {

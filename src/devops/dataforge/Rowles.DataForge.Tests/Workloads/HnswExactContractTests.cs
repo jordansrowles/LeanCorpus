@@ -25,6 +25,16 @@ public sealed class ExactFloat32ContractTests
         Assert.True(result.Passed);
         Assert.Equal(0, result.RequiredHigherRankCount);
         Assert.Equal(1, result.ReturnedBoundaryTieCount);
+        // The tolerance is one millionth: a neighbour just inside it ties, one just outside does not.
+        foreach (var (offset, ties) in new[] { (0.0013f, true), (0.0016f, false) })
+        {
+            VectorRecord[] near = [records[0], records[1] with { Vector = [1f, offset] }];
+            float score = (float)(1 / Math.Sqrt(1 + ((double)offset * offset)));
+            var bounded = BenchmarkExactFloat32Quality.Evaluate(near,
+                new VectorQueryCase("query", 0, [1f, 0f]), [new ScoreDoc(1, score)], topK: 1);
+            Assert.Equal(ties, bounded.Passed);
+            Assert.Equal(ties ? 1 : 0, bounded.ReturnedBoundaryTieCount);
+        }
     }
 
     [Theory]
@@ -59,6 +69,8 @@ public sealed class ExactFloat32ContractTests
             new VectorQueryCase("query", 0, [1f, 0f]), returned, topK: 2);
 
         Assert.False(result.Passed);
+        Assert.True(BenchmarkExactFloat32Quality.Evaluate(records,
+            new VectorQueryCase("query", 0, [1f, 0f]), [new(0, 1), new(1, boundary)], topK: 2).Passed);
     }
 
     [Theory]
@@ -88,7 +100,8 @@ public sealed class ExactFloat32ContractTests
             _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
         };
 
-        Assert.Throws<InvalidOperationException>(() => BenchmarkVectorData.WriteVectorQualityGroup(
+        var refused = Assert.Throws<InvalidOperationException>(() => BenchmarkVectorData.WriteVectorQualityGroup(
             dataset, "exact-evidence", scenario, new { }, queryResults, incomplete));
+        Assert.Contains("must cover each query and K exactly once", refused.Message, StringComparison.Ordinal);
     }
 }

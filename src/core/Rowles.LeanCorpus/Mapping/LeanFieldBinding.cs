@@ -44,4 +44,7 @@ public sealed class LeanFieldBinding<TDocument> : IFieldDescriptor
 
     /// <summary>Whether the field is required by the generated schema.</summary>
     public bool IsRequired { get; }
+
+    /// <inheritdoc/>
+    public LeanNumericEncoding NumericEncoding { get; init; }
 }

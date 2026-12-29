@@ -45,6 +45,7 @@ public sealed class CodecResultAndFailureTests
         Assert.Equal(CodecErrorCode.Truncated, result.Failure.Code);
         Assert.Equal(5, result.Failure.ByteOffset);
         Assert.Equal("path", result.Failure.Path);
+        Assert.Equal(ex.Message, result.Failure.Message);
         Assert.Same(ex, result.Failure.InnerException);
     }
 
@@ -64,15 +65,18 @@ public sealed class CodecResultAndFailureTests
         Assert.Throws<InvalidOperationException>(() => result.Failure);
     }
 
-    [Fact(DisplayName = "CodecFailure is immutable record")]
-    public void CodecFailure_IsRecord()
+    [Fact(DisplayName = "CodecFailure: Two failures are equal when every part is")]
+    public void CodecFailure_ComparesByValue()
     {
-        var a = new CodecFailure(CodecErrorCode.Truncated, 0, "", "msg");
-        var b = new CodecFailure(CodecErrorCode.Truncated, 0, "", "msg");
-        var c = new CodecFailure(CodecErrorCode.Truncated, 1, "", "msg");
+        var inner = new InvalidOperationException();
+        var failure = new CodecFailure(CodecErrorCode.Truncated, 3, "record.name", "message", inner);
 
-        Assert.Equal(a, b);
-        Assert.NotEqual(a, c);
+        Assert.Equal(failure, new CodecFailure(CodecErrorCode.Truncated, 3, "record.name", "message", inner));
+        Assert.NotEqual(failure, failure with { Code = CodecErrorCode.TrailingData });
+        Assert.NotEqual(failure, failure with { ByteOffset = 4 });
+        Assert.NotEqual(failure, failure with { Path = "record" });
+        Assert.NotEqual(failure, failure with { Message = "another" });
+        Assert.NotEqual(failure, failure with { InnerException = null });
     }
 
     [Fact(DisplayName = "CodecFailure carries InnerException")]

@@ -122,6 +122,7 @@ public sealed class SearchProfileQualificationTests
         int minimumExpected)
     {
         var counts = records.GroupBy(selector, StringComparer.Ordinal).ToDictionary(static group => group.Key, static group => group.Count(), StringComparer.Ordinal);
+        Assert.Empty(counts.Keys.Except(weights.Keys, StringComparer.Ordinal));
         foreach (var pair in weights)
         {
             var expected = records.Count * pair.Value / 10_000d;

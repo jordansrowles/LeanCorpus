@@ -34,6 +34,14 @@ public class LanguagePackSmokeTests
         => Assert.Equal(["ภาษา", "ไทย", "เป็น", "ภาษา", "ราชการ"],
             Analyse(LanguageLexicon.FromStream("th", () => SouthEastAsianLexiconPack.Open("th"), SouthEastAsianLexiconPack.ThaiIdentity), "th", "ภาษาไทยเป็นภาษาราชการ"));
 
+    [Theory]
+    [InlineData("lo", "ໝາຈອກທີ່ວ່ອງໄວ", "ໝາຈອກ|ທີ່|ວ່ອງໄວ")]
+    [InlineData("my", "ကလေးများကြည့်နေကြသည်", "ကလေး|များ|ကြည့်|နေ|ကြ|သည်")]
+    [InlineData("km", "ក្មេងមើលបង្អួច", "ក្មេង|មើល|បង្អួច")]
+    public void SouthEastAsianPack_SegmentsItsOtherLanguages(string code, string text, string expected)
+        => Assert.Equal(expected, string.Join('|',
+            Analyse(LanguageLexicon.FromStream(code, () => SouthEastAsianLexiconPack.Open(code), SouthEastAsianLexiconPack.GetIdentity(code)), code, text)));
+
     [Fact]
     public void LexiconIdentity_IsPartOfTheAnalysisIdentity()
     {

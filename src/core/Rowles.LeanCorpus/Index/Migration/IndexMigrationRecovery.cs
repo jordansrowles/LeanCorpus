@@ -40,8 +40,11 @@ public static class IndexMigrationRecovery
         try
         {
             var json = FileOpenRetry.ReadAllText(markerPath);
-            return JsonSerializer.Deserialize(json, LeanCorpusJsonContext.Default.IndexMigrationMarker)
+            var marker = JsonSerializer.Deserialize(json, LeanCorpusJsonContext.Default.IndexMigrationMarker)
                 ?? throw new InvalidDataException($"Migration marker '{markerPath}' deserialised to null.");
+            return Enum.IsDefined(marker.State)
+                ? marker
+                : throw new InvalidDataException($"Migration marker '{markerPath}' has the unknown state {(int)marker.State}.");
         }
         catch (JsonException ex)
         {

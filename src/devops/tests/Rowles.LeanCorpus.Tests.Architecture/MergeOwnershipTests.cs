@@ -23,8 +23,9 @@ public sealed class MergeOwnershipTests
             Type? type = typeof(SegmentMerger).Assembly.GetType(MergeNamespace + component);
             Assert.NotNull(type);
             Assert.False(type.IsPublic);
-            Assert.True(File.Exists(RepositoryPaths.FromRoot("src", "core", "Rowles.LeanCorpus",
-                "Index", "Segment", "Merging", component + ".cs")));
+            string source = File.ReadAllText(RepositoryPaths.FromRoot("src", "core", "Rowles.LeanCorpus",
+                "Index", "Segment", "Merging", component + ".cs"));
+            Assert.Matches($@"\binternal (static |sealed |readonly |ref )*(partial )?(class|struct|record)( struct)? {component}\b", source);
         }
     }
 
@@ -41,6 +42,13 @@ public sealed class MergeOwnershipTests
         foreach (string writer in new[] { "StoredFieldsStreamWriter", "TermVectorsStreamWriter", "CodecFileWriter",
             "NormsWriter", "FieldLengthWriter", "VectorWriter.Write", "HnswWriter", "BKDWriter.Write", "LiveDocs.Serialise" })
             Assert.DoesNotContain(writer, source, StringComparison.Ordinal);
+
+        // Nor any other writer: it only hands the work to the merge components.
+        string[] writers = System.Text.RegularExpressions.Regex.Matches(source, @"(?<=\bnew |^[^/]*?)\b[A-Z]\w*Writer(?=[(.])(?!\.DefaultMaxLeafSize)",
+                System.Text.RegularExpressions.RegexOptions.Multiline, TimeSpan.FromSeconds(10))
+            .Select(static match => match.Value).Distinct(StringComparer.Ordinal).ToArray();
+        Assert.NotEmpty(writers);
+        Assert.All(writers, static writer => Assert.Contains(writer, Components));
     }
 
     [Fact]
@@ -49,6 +57,7 @@ public sealed class MergeOwnershipTests
         Type? plan = typeof(SegmentMerger).Assembly.GetType(MergeNamespace + "SegmentMergePlan");
         Assert.NotNull(plan);
         Assert.False(typeof(IDisposable).IsAssignableFrom(plan));
+        Assert.False(typeof(IAsyncDisposable).IsAssignableFrom(plan));
         Assert.DoesNotContain(plan.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic),
             static property => property.SetMethod is not null);
     }

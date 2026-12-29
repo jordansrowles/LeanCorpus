@@ -48,172 +48,141 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
-    /// <summary>
-    /// Verifies the Index Writer: Flush On Ram Threshold Produces Segment File scenario.
-    /// </summary>
-    [Fact(DisplayName = "Index Writer: Flush On Ram Threshold Produces Segment File")]
-    public void IndexWriter_FlushOnRamThreshold_ProducesSegmentFile()
+    [Theory(DisplayName = "Index Writer: Buffered documents are flushed before the commit when a limit is reached")]
+    [InlineData("documents")]
+    [InlineData("memory")]
+    public void IndexWriter_FlushesBeforeCommit_WhenALimitIsReached(string limit)
     {
-        var dir = new MMapDirectory(SubDir("ram_flush"));
-        var config = new IndexWriterConfig { RamBufferSizeMB = 0.001 }; // ~1 KB
-        using var writer = new IndexWriter(dir, config);
+        string path = SubDir($"limit_flush_{limit}");
+        var dir = new MMapDirectory(path);
+        using var writer = new IndexWriter(dir, new IndexWriterConfig
+        {
+            IndexingConcurrency = 1,
+            MergePolicy = NoMergePolicy.Instance,
+            MaxBufferedDocs = limit == "documents" ? 5 : 100_000,
+            RamBufferSizeMB = limit == "documents" ? 64 : 0.5,
+        });
+        int added = 0;
 
-        for (int i = 0; i < 50; i++)
+        do
+            Add();
+        while (FlushedSegments(writer, path) == 0 && added < 5_000);
+
+        Assert.InRange(added, limit == "documents" ? 5 : 100, limit == "documents" ? 5 : 4_999);
+        writer.Commit();
+        using var searcher = new IndexSearcher(dir);
+        Assert.Equal(Enumerable.Range(0, added).Select(static i => $"{i:D5}"), searcher.Stored(new MatchAllDocsQuery(), "id"));
+
+        void Add()
         {
             var doc = new LeanDocument();
-            doc.Add(new TextField("body", new string('x', 100)));
+            doc.Add(new StringField("id", $"{added:D5}"));
+            doc.Add(new TextField("body", $"document {added} with text to fill the buffer"));
             writer.AddDocument(doc);
+            added++;
         }
-        writer.Commit();
-
-        var segFiles = System.IO.Directory.GetFiles(SubDir("ram_flush"), "*.seg");
-        Assert.NotEmpty(segFiles);
     }
 
-    /// <summary>
-    /// Verifies the Index Writer: Flush On Doc Count Ceiling Produces Segment File scenario.
-    /// </summary>
-    [Fact(DisplayName = "Index Writer: Flush On Doc Count Ceiling Produces Segment File")]
-    public void IndexWriter_FlushOnDocCountCeiling_ProducesSegmentFile()
-    {
-        var dir = new MMapDirectory(SubDir("doc_flush"));
-        var config = new IndexWriterConfig { MaxBufferedDocs = 5 };
-        using var writer = new IndexWriter(dir, config);
-
-        for (int i = 0; i < 6; i++)
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", $"document number {i}"));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
-
-        var segFiles = System.IO.Directory.GetFiles(SubDir("doc_flush"), "*.seg");
-        Assert.NotEmpty(segFiles);
-    }
-
-    /// <summary>
-    /// Verifies the Index Writer: Commit Writes Segments N File scenario.
-    /// </summary>
     [Fact(DisplayName = "Index Writer: Commit Writes Segments N File")]
     public void IndexWriter_CommitWritesSegmentsNFile()
     {
-        var dir = new MMapDirectory(SubDir("commit_test"));
+        string path = SubDir("commit_test");
+        var dir = new MMapDirectory(path);
         using var writer = new IndexWriter(dir, new IndexWriterConfig());
 
         var doc = new LeanDocument();
         doc.Add(new TextField("body", "hello world"));
         writer.AddDocument(doc);
+        Assert.Empty(System.IO.Directory.GetFiles(path, "segments_*"));
+
         writer.Commit();
 
-        var segNFiles = System.IO.Directory.GetFiles(SubDir("commit_test"), "segments_*");
-        Assert.NotEmpty(segNFiles);
+        Assert.Equal(["segments_1"], System.IO.Directory.GetFiles(path, "segments_*").Select(static file => System.IO.Path.GetFileName(file)));
     }
 
-    /// <summary>
-    /// Verifies the Index Writer: Crash Before Commit Segment Not Visible scenario.
-    /// </summary>
-    [Fact(DisplayName = "Index Writer: Crash Before Commit Segment Not Visible")]
+    [Fact(DisplayName = "Index Writer: Documents that were not committed are gone after closing")]
     public void IndexWriter_CrashBeforeCommit_SegmentNotVisible()
     {
-        var subDir = SubDir("crash_test");
-        var dir = new MMapDirectory(subDir);
+        var dir = new MMapDirectory(SubDir("crash_test"));
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { MaxBufferedDocs = 2 }))
+        {
+            Add(writer, "committed");
+            writer.Commit();
+            for (int i = 0; i < 5; i++)
+                Add(writer, $"uncommitted {i}");
+        }
 
+        using (var searcher = new IndexSearcher(dir))
+            Assert.Equal(["committed"], searcher.Stored(new MatchAllDocsQuery(), "id"));
         using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
         {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", "uncommitted data"));
-            writer.AddDocument(doc);
-            // No commit — dispose discards uncommitted work
+            Add(writer, "later");
+            writer.Commit();
         }
+        using (var searcher = new IndexSearcher(dir))
+            Assert.Equal(["committed", "later"], searcher.Stored(new MatchAllDocsQuery(), "id"));
 
-        var segNFiles = System.IO.Directory.GetFiles(subDir, "segments_*");
-        if (segNFiles.Length == 0)
+        static void Add(IndexWriter writer, string id)
         {
-            Assert.Empty(segNFiles);
-        }
-        else
-        {
-            var commitContent = File.ReadAllText(segNFiles[^1]);
-            Assert.DoesNotContain("uncommitted", commitContent);
+            var doc = new LeanDocument();
+            doc.Add(new StringField("id", id));
+            writer.AddDocument(doc);
         }
     }
 
-    /// <summary>
-    /// Verifies the Flush Triggers At Accurate Ram Threshold scenario.
-    /// </summary>
-    [Fact(DisplayName = "Flush Triggers At Accurate Ram Threshold")]
+    [Fact(DisplayName = "Flush: Twice the memory limit holds about twice as many documents")]
     public void FlushTriggersAtAccurateRamThreshold()
     {
-        // With RamBufferSizeMB = 1 MB and accurate tracking via PostingsStore.AllocatedBytes,
-        // the flush should happen close to 1 MB (not 5× overshoot from old heuristic).
-        var dir = new MMapDirectory(SubDir("accurate_flush"));
-        var config = new IndexWriterConfig
-        {
-            IndexingConcurrency = 1,
-            RamBufferSizeMB = 1.0,
-            MaxBufferedDocs = 100_000
-        };
-        using var writer = new IndexWriter(dir, config);
+        int one = DocumentsBeforeFlush(1.0), two = DocumentsBeforeFlush(2.0);
 
-        for (int i = 0; i < 5000; i++)
+        // Part of the memory does not grow with the documents, so it is a little more than twice.
+        Assert.InRange((double)two / one, 1.6, 3.0);
+
+        int DocumentsBeforeFlush(double megabytes)
         {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", $"document number {i} with some text to consume memory"));
-            writer.AddDocument(doc);
+            string path = SubDir($"accurate_flush_{megabytes}");
+            using var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig
+            {
+                IndexingConcurrency = 1,
+                RamBufferSizeMB = megabytes,
+                MaxBufferedDocs = 100_000,
+            });
+            int added = 0;
+            while (FlushedSegments(writer, path) == 0 && added < 50_000)
+            {
+                var doc = new LeanDocument();
+                doc.Add(new TextField("body", $"document number {added++} with some text to consume memory"));
+                writer.AddDocument(doc);
+            }
+            Assert.InRange(added, 10, 49_999);
+            return added;
         }
-        writer.Commit();
-
-        // With accurate tracking, we should get at least one flush (segment files exist)
-        var segFiles = System.IO.Directory.GetFiles(SubDir("accurate_flush"), "*.seg");
-        Assert.NotEmpty(segFiles);
     }
 
-    /// <summary>
-    /// Verifies the Ram Threshold: Forces Flush When Exceeded scenario.
-    /// </summary>
-    [Fact(DisplayName = "Ram Threshold: Forces Flush When Exceeded")]
-    public void RamThreshold_ForcesFlush_WhenExceeded()
+    [Fact(DisplayName = "Garbage collection: The engine never asks for one")]
+    public void Engine_NeverForcesGarbageCollection()
     {
-        var dir = new MMapDirectory(SubDir("hard_ceiling"));
-        var config = new IndexWriterConfig
-        {
-            IndexingConcurrency = 1,
-            RamBufferSizeMB = 0.5, // Above the fresh DWPT baseline, but tight enough to force RAM flushing.
-            MaxBufferedDocs = 100_000
-        };
-        using var writer = new IndexWriter(dir, config);
+        const BindingFlags all = BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        MethodBase[] methods =
+        [
+            .. typeof(IndexWriter).Assembly.GetTypes()
+                .SelectMany(static type => type.GetMethods(all).Concat<MethodBase>(type.GetConstructors(all)))
+        ];
+        // The scan has to find a call that is there.
+        Assert.Contains(methods, static method => CallsMethod(method, typeof(GC), nameof(GC.SuppressFinalize)));
 
-        for (int i = 0; i < 2000; i++)
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", $"document {i} with text to fill buffer past ceiling"));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
-
-        // RAM threshold should have forced at least one flush, creating segment files
-        var segFiles = System.IO.Directory.GetFiles(SubDir("hard_ceiling"), "*.seg");
-        Assert.NotEmpty(segFiles);
+        Assert.DoesNotContain(methods, static method => CallsMethod(method, typeof(GC), nameof(GC.Collect)));
     }
 
-    /// <summary>
-    /// Verifies the High Ram Pressure: Does Not Force Full GC scenario.
-    /// </summary>
-    [Fact(DisplayName = "High Ram Pressure: Does Not Force Full GC")]
-    public void HighRamPressure_DoesNotForceFullGC()
+    /// <summary>The segments on disk, once the flushes that have started are finished.</summary>
+    private static int FlushedSegments(IndexWriter writer, string path)
     {
-        var automaticFlush = typeof(IndexWriter).Assembly
-            .GetType("Rowles.LeanCorpus.Index.Indexer.DwptManager")?
-            .GetMethod("EvaluateAutomaticFlush", BindingFlags.Static | BindingFlags.NonPublic);
-        Assert.NotNull(automaticFlush);
-
-        Assert.False(
-            CallsMethod(automaticFlush!, typeof(GC), nameof(GC.Collect)),
-            "The automatic flush policy must not induce a full GC; natural gen-2 collections make runtime counter assertions flaky.");
+        lock (writer.WriteLock)
+            DwptManager.WaitForPendingFlushes(writer);
+        return System.IO.Directory.GetFiles(path, "*.seg").Length;
     }
 
-    private static bool CallsMethod(MethodInfo source, Type declaringType, string methodName)
+    private static bool CallsMethod(MethodBase source, Type declaringType, string methodName)
     {
         var body = source.GetMethodBody();
         var il = body?.GetILAsByteArray();
@@ -275,68 +244,32 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
             _ => throw new InvalidOperationException($"Unsupported IL operand type: {operandType}")
         };
 
-    /// <summary>
-    /// Verifies the Merge Backpressure: Pauses Indexing When Too Many Segments scenario.
-    /// </summary>
-    [Fact(DisplayName = "Merge Backpressure: Pauses Indexing When Too Many Segments")]
-    public void MergeBackpressure_PausesIndexing_WhenTooManySegments()
+    [Theory(DisplayName = "Merge throttle: Indexing waits for merges once there are too many segments")]
+    [InlineData(5)]
+    [InlineData(0)]
+    public void MergeThrottle_KeepsSegmentsBelowTheLimitWhileIndexing(int limit)
     {
-        var dir = new MMapDirectory(SubDir("merge_bp"));
-        var config = new IndexWriterConfig
+        var dir = new MMapDirectory(SubDir($"merge_throttle_{limit}"));
+        using var writer = new IndexWriter(dir, new IndexWriterConfig
         {
-            MaxBufferedDocs = 2,        // flush every 2 docs → lots of segments
-            MergeThrottleSegments = 5   // throttle at 5 segments
-        };
-        using var writer = new IndexWriter(dir, config);
+            IndexingConcurrency = 1,
+            MaxBufferedDocs = 2,
+            MergeThrottleSegments = limit,
+            MergePolicy = new TieredMergePolicy(2),
+        });
 
-        // Index enough docs to exceed 5 segments, then commit
-        for (int i = 0; i < 20; i++)
+        for (int i = 0; i < 40; i++)
         {
             var doc = new LeanDocument();
-            doc.Add(new TextField("body", $"doc {i}"));
-            writer.AddDocument(doc);
-        }
-        writer.Commit();
-
-        // Should complete without hanging (backpressure triggers flush, not deadlock)
-        var segFiles = System.IO.Directory.GetFiles(SubDir("merge_bp"), "*.seg");
-        Assert.NotEmpty(segFiles);
-    }
-
-    /// <summary>
-    /// Verifies that merge throttling reduces segment count when the threshold is exceeded.
-    /// </summary>
-    [Fact(DisplayName = "Merge Throttle: Reduces Segment Count After Threshold")]
-    public async Task MergeThrottle_ReducesSegmentCount_AfterThreshold()
-    {
-        var dir = new MMapDirectory(SubDir("merge_throttle_count"));
-        // TieredMergePolicy(2): merge when 2+ segments exist in the same tier.
-        var config = new IndexWriterConfig
-        {
-            MaxBufferedDocs = 2,        // flush every 2 docs
-            MergeThrottleSegments = 3,  // throttle at 3 segments
-            MergePolicy = new TieredMergePolicy(2)
-        };
-        using var writer = new IndexWriter(dir, config);
-
-        // Index 12 docs → 6 flushes → 6 segments. Throttle fires at 3, so merges
-        // should reduce the count before we finish.
-        for (int i = 0; i < 12; i++)
-        {
-            var doc = new LeanDocument();
-            doc.Add(new TextField("body", $"doc {i}"));
+            doc.Add(new StringField("id", $"{i:D2}"));
             writer.AddDocument(doc);
         }
 
+        // Nothing was committed yet, so only the limit can have started a merge.
+        Assert.InRange(writer.GetNrtSegments().Count, limit == 0 ? 20 : 1, limit == 0 ? 20 : limit + 1);
         writer.Commit();
-
-        var merge = writer.MergeTask;
-        if (merge is not null)
-            await merge.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-
-        int segmentCount = System.IO.Directory.GetFiles(SubDir("merge_throttle_count"), "*.seg").Length;
-        // With throttle+merge, should be fewer than the 6 unmerged segments.
-        Assert.True(segmentCount < 6, $"Expected fewer than 6 segments, got {segmentCount}");
+        using var searcher = new IndexSearcher(dir);
+        Assert.Equal(Enumerable.Range(0, 40).Select(static i => $"{i:D2}"), searcher.Stored(new MatchAllDocsQuery(), "id"));
     }
 
     /// <summary>
@@ -392,6 +325,8 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(6, finalInfo.LiveDocCount);
         using var reader = new Rowles.LeanCorpus.Index.Segment.SegmentReader(dir, finalInfo);
         Assert.Equal(6, reader.MaxDoc);
+        using var searcher = new IndexSearcher(dir);
+        Assert.Equal(["doc-10", "doc-11", "doc-12", "doc-7", "doc-8", "doc-9"], searcher.Stored(new MatchAllDocsQuery(), "id"));
     }
     /// <summary>
     /// Verifies that soft-deleted documents still within the retention window
@@ -446,8 +381,10 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(6, Enumerable.Range(0, reader.MaxDoc).Count(reader.IsLive));
 
         using var searcher = new IndexSearcher(dir);
-        Assert.Equal(0, searcher.Search(new TermQuery("id", "doc-1"), 10, TestContext.Current.CancellationToken).TotalHits);
-        Assert.Equal(1, searcher.Search(new TermQuery("id", "doc-4"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(["doc-4", "doc-5", "doc-6", "doc-7", "doc-8", "doc-9"], searcher.Stored(new MatchAllDocsQuery(), "id"));
+        Assert.Equal(
+            Enumerable.Range(1, 9).Select(static i => $"doc-{i}"),
+            Enumerable.Range(0, reader.MaxDoc).Select(document => reader.GetStoredFields(document)["id"][0]).Order(StringComparer.Ordinal));
     }
 
     [Fact(DisplayName = "NRT Searcher: Retains Its Captured Deletion Generation")]
@@ -561,9 +498,14 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
         }
         writer.Commit();
 
-        // Should be a single segment after explicit commit + flush
-        int merged = writer.Compact();
-        Assert.Equal(0, merged);
+        string[] files = Files();
+
+        Assert.Equal(0, writer.Compact());
+
+        Assert.Equal(files, Files());
+
+        string[] Files() => [.. System.IO.Directory.GetFiles(SubDir("compact_one")).Order(StringComparer.Ordinal)
+            .Select(static file => $"{file} {new FileInfo(file).LastWriteTimeUtc.Ticks}")];
     }
 
     /// <summary>
@@ -730,6 +672,7 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
         for (int i = 0; i < docCount; i++)
         {
             var doc = new LeanDocument();
+            doc.Add(new StringField("id", $"{i:D4}"));
             doc.Add(new TextField("body",
                 $"Document number {i} with some padding text here. {new string('x', 100)}"));
             writer.AddDocument(doc);
@@ -745,11 +688,8 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
         using var searcher = new IndexSearcher(dir);
 
         var results = searcher.Search(new TermQuery("body", "500"), 10, TestContext.Current.CancellationToken);
-        Assert.True(results.TotalHits > 0, "Should find documents containing '500'");
-
-        // Verify total document count via MatchAllDocs
-        var all = searcher.Search(new MatchAllDocsQuery(), docCount + 100, TestContext.Current.CancellationToken);
-        Assert.Equal(docCount, all.TotalHits);
+        Assert.Equal("0500", searcher.GetStoredFields(Assert.Single(results.ScoreDocs).DocId)["id"][0]);
+        Assert.Equal(Enumerable.Range(0, docCount).Select(static i => $"{i:D4}"), searcher.Stored(new MatchAllDocsQuery(), "id"));
     }
 
     /// <summary>
@@ -757,8 +697,8 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
     /// threshold flushes, while a third thread periodically commits.
     /// Verifies no document loss or duplication across commits.
     /// </summary>
-    [Fact(DisplayName = "Detached flush: Concurrent threshold flushes and commits are correct")]
-    public void DetachedFlush_ConcurrentFlushAndCommit_NoDocumentLoss()
+    [Fact(DisplayName = "Detached flush: Threshold flushes between commits lose nothing")]
+    public void DetachedFlush_FlushesBetweenCommits_NoDocumentLoss()
     {
         var dir = new MMapDirectory(SubDir("detached_concurrent"));
         var config = new IndexWriterConfig
@@ -779,6 +719,7 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
             for (int i = 0; i < docsPerBatch; i++)
             {
                 var doc = new LeanDocument();
+                doc.Add(new StringField("id", $"{batch}-{i:D3}"));
                 doc.Add(new TextField("body",
                     $"batch{batch} doc{i} {new string('x', 80)}"));
                 writer.AddDocument(doc);
@@ -788,8 +729,9 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
 
         // Verify total document count
         using var searcher = new IndexSearcher(dir);
-        var all = searcher.Search(new MatchAllDocsQuery(), batchCount * docsPerBatch + 100, TestContext.Current.CancellationToken);
-        Assert.Equal(batchCount * docsPerBatch, all.TotalHits);
+        Assert.Equal(
+            Enumerable.Range(0, batchCount * docsPerBatch).Select(i => $"{i / docsPerBatch}-{i % docsPerBatch:D3}"),
+            searcher.Stored(new MatchAllDocsQuery(), "id"));
 
         // Verify documents from first and last batches are searchable
         var first = searcher.Search(new TermQuery("body", "batch0"), docsPerBatch + 10, TestContext.Current.CancellationToken);
@@ -838,7 +780,7 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
         using var snapshotSearcher = new IndexSearcher(dir, snapshot.Segments);
         var initial = snapshotSearcher.Search(new TermQuery("body", "initial"), 1000, TestContext.Current.CancellationToken);
         var later = snapshotSearcher.Search(new TermQuery("body", "later"), 1000, TestContext.Current.CancellationToken);
-        Assert.True(initial.TotalHits > 0, "Snapshot should contain initial documents");
+        Assert.Equal(500, initial.TotalHits);
         Assert.Equal(0, later.TotalHits); // Snapshot should not see later documents
 
         writer.Commit();
@@ -871,7 +813,7 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
         for (int i = 0; i < 500; i++)
         {
             var doc = new LeanDocument();
-            doc.Add(new StringField("id", $"target-{i}", stored: false));
+            doc.Add(new StringField("id", $"target-{i}", stored: true));
             doc.Add(new TextField("body", $"target doc {i} {new string('x', 80)}"));
             writer.AddDocument(doc);
         }
@@ -881,15 +823,17 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
         for (int i = 0; i < 100; i++)
         {
             var replacement = new LeanDocument();
-            replacement.Add(new StringField("id", $"replacement-{i}", stored: false));
+            replacement.Add(new StringField("id", $"replacement-{i}", stored: true));
             replacement.Add(new TextField("body", $"replacement doc {i} {new string('x', 80)}"));
             writer.UpdateDocument("id", $"target-{i}", replacement);
         }
         writer.Commit();
 
         using var searcher = new IndexSearcher(dir);
-        var all = searcher.Search(new MatchAllDocsQuery(), 1000, TestContext.Current.CancellationToken);
-        Assert.Equal(500, all.TotalHits); // 500 docs: 400 original + 100 replacements
+        Assert.Equal(
+            Enumerable.Range(100, 400).Select(static i => $"target-{i}")
+                .Concat(Enumerable.Range(0, 100).Select(static i => $"replacement-{i}")).Order(StringComparer.Ordinal),
+            searcher.Stored(new MatchAllDocsQuery(), "id"));
 
         // Originals that were not deleted should still be there
         var remaining = searcher.Search(new TermQuery("body", "target"), 500, TestContext.Current.CancellationToken);
@@ -904,8 +848,8 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
     /// Rollback after documents have been flushed via threshold detach.
     /// The writer must remain usable afterward.
     /// </summary>
-    [Fact(DisplayName = "Detached flush: Rollback after threshold flushes leaves writer usable")]
-    public void DetachedFlush_RollbackAfterFlushes_WriterUsable()
+    [Fact(DisplayName = "Detached flush: Rollback without a prepared commit keeps every document")]
+    public void DetachedFlush_RollbackWithoutPreparedCommit_KeepsDocuments()
     {
         var dir = new MMapDirectory(SubDir("detached_rollback"));
         var config = new IndexWriterConfig
@@ -925,10 +869,9 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
             writer.AddDocument(doc);
         }
 
-        // Rollback should not throw
+        // It only abandons a prepared commit, and there is none.
         writer.Rollback();
 
-        // Writer should still be usable
         for (int i = 0; i < 100; i++)
         {
             var doc = new LeanDocument();
@@ -940,6 +883,7 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
         using var searcher = new IndexSearcher(dir);
         var postRollback = searcher.Search(new TermQuery("body", "postrollback"), 200, TestContext.Current.CancellationToken);
         Assert.Equal(100, postRollback.TotalHits);
+        Assert.Equal(600, searcher.Search(new MatchAllDocsQuery(), 1_000, TestContext.Current.CancellationToken).TotalHits);
     }
 
     /// <summary>
@@ -962,6 +906,7 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
             for (int i = 0; i < 500; i++)
             {
                 var doc = new LeanDocument();
+                doc.Add(new StringField("id", $"{i:D3}"));
                 doc.Add(new TextField("body", $"Disposable doc {i} {new string('x', 80)}"));
                 writer.AddDocument(doc);
             }
@@ -975,7 +920,6 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
         // Verify documents survive reopen
         using var reopenDir = new MMapDirectory(subDirPath);
         using var searcher = new IndexSearcher(reopenDir);
-        var all = searcher.Search(new MatchAllDocsQuery(), 600, TestContext.Current.CancellationToken);
-        Assert.Equal(500, all.TotalHits);
+        Assert.Equal(Enumerable.Range(0, 500).Select(static i => $"{i:D3}"), searcher.Stored(new MatchAllDocsQuery(), "id"));
     }
 }

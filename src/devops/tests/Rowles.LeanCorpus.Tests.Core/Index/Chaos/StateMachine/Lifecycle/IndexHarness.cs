@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.StateMachine;
 using Rowles.LeanCorpus.Diagnostics;
 using System.Globalization;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
@@ -21,6 +22,7 @@ internal sealed class IndexHarness : IDisposable
     private IndexSearcher? _checkedSearcher;
     private string[] _checkedIds = [];
     private int _damagedCopies;
+    private IndexModel? _last;
     private bool _disposed;
 
     public IndexHarness()
@@ -130,9 +132,9 @@ internal sealed class IndexHarness : IDisposable
         // Only the latest commit's files: a background flush may still be writing others.
         string commit = IndexFileInspector.FindCommitFiles(_indexPath)[0].FilePath;
         File.Copy(commit, Path.Combine(copy, Path.GetFileName(commit)));
-        foreach (var segment in Writer.CommittedSegments)
+        foreach (string segment in IndexRecovery.RecoverLatestCommit(_indexPath, cleanupOrphans: false)?.SegmentIds ?? [])
         {
-            foreach (string file in Directory.GetFiles(_indexPath, segment.SegmentId + ".*"))
+            foreach (string file in Directory.GetFiles(_indexPath, segment + ".*"))
                 File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
         }
 
@@ -180,7 +182,19 @@ internal sealed class IndexHarness : IDisposable
         => AssertCommittedDocuments(expected);
 
     public void AssertCommitted(IndexModel model)
-        => AssertCommittedDocuments(model.Committed);
+    {
+        _last = model;
+        AssertCommittedDocuments(model.Committed);
+    }
+
+    /// <summary>Commits what the last steps left, so that a wrong change shows even when no later step commits it.</summary>
+    public void CommitTheRest()
+    {
+        if (_last is null)
+            return;
+        Commit();
+        AssertCommittedDocuments(_last.Commit().Committed);
+    }
 
     private void AssertCommittedDocuments(IReadOnlyDictionary<string, ModelDocument> expected)
     {
@@ -205,6 +219,20 @@ internal sealed class IndexHarness : IDisposable
 
         var actualIds = ReadSearchIds(search.ToQuery(), expectedIds.Length);
         Assert.Equal(expectedIds, actualIds);
+    }
+
+    public void AssertLinq(LinqSpec query, IReadOnlyDictionary<string, ModelDocument> committed)
+    {
+        using var directory = new MMapDirectory(_indexPath);
+        using var searcher = new IndexSearcher(directory);
+        query.AssertSameAnswers(ModelDocumentMap.Open(searcher), committed.Values.AsQueryable());
+    }
+
+    public void AssertQuery(QuerySpec query, IReadOnlyDictionary<string, ModelDocument> committed)
+    {
+        using var directory = new MMapDirectory(_indexPath);
+        using var searcher = new IndexSearcher(directory);
+        query.AssertSameAnswers(searcher, [.. committed.Values]);
     }
 
     public void Dispose()

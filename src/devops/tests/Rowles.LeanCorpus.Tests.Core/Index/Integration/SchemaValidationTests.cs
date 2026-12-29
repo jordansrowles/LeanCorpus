@@ -112,6 +112,7 @@ public sealed class SchemaValidationTests
     public async Task IndexWriter_BatchPaths_ValidateSchemaBeforeIndexing()
     {
         using var directory = new Rowles.LeanCorpus.Store.MMapDirectory(RepositoryTemporaryStorage.NewPath("tests"));
+        var ct = TestContext.Current.CancellationToken;
         var schema = new IndexSchema()
             .Add(new FieldMapping("title", FieldType.Text) { IsRequired = true });
         using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = schema });
@@ -126,5 +127,12 @@ public sealed class SchemaValidationTests
         Assert.Throws<SchemaValidationException>(() => writer.AddDocumentBlock([valid, invalid]));
         await Assert.ThrowsAsync<SchemaValidationException>(() => writer.AddDocumentBlockAsync([valid, invalid], TestContext.Current.CancellationToken).AsTask());
         Assert.Throws<SchemaValidationException>(() => writer.UpdateDocument("id", "1", invalid));
+        // AddDocuments keeps the valid document before the refused one; the other ways keep nothing.
+        var later = new LeanDocument();
+        later.Add(new TextField("title", "later"));
+        await writer.AddDocumentAsync(later, ct);
+        await writer.CommitAsync(ct);
+        using var searcher = new Rowles.LeanCorpus.Search.Searcher.IndexSearcher(directory);
+        Assert.Equal((2, 1, 1), (searcher.Count(new MatchAllDocsQuery()), searcher.Count(new TermQuery("title", "valid")), searcher.Count(new TermQuery("title", "later"))));
     }
 }

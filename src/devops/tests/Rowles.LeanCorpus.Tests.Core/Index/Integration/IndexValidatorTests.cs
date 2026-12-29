@@ -39,6 +39,7 @@ public sealed class IndexValidatorTests : IClassFixture<TestDirectoryFixture>
         var result = IndexValidator.Validate(dir);
         Assert.False(result.IsHealthy);
         Assert.Single(result.Issues);
+        Assert.Equal(IndexCheckIssueCodes.NoCommitFile, Assert.Single(result.DetailedIssues).Code);
     }
 
     /// <summary>
@@ -80,6 +81,17 @@ public sealed class IndexValidatorTests : IClassFixture<TestDirectoryFixture>
 
         var result = IndexValidator.Validate(dir);
         Assert.True(result.IsHealthy, string.Join(", ", result.Issues));
+        Assert.Equal((3, 3), (result.SegmentsChecked, result.DocumentsChecked));
+
+        // Damage in each of them is found.
+        foreach (string file in Directory.GetFiles(dir.DirectoryPath, "*.dic"))
+        {
+            byte[] content = File.ReadAllBytes(file);
+            File.WriteAllBytes(file, []);
+            Assert.Contains(IndexValidator.Validate(dir).DetailedIssues, issue =>
+                issue.Code == IndexCheckIssueCodes.RequiredFileEmpty && issue.SegmentId == Path.GetFileNameWithoutExtension(file));
+            File.WriteAllBytes(file, content);
+        }
     }
 
     /// <summary>
@@ -96,12 +108,12 @@ public sealed class IndexValidatorTests : IClassFixture<TestDirectoryFixture>
         writer.Commit();
 
         // Delete one of the required segment files
-        var dicFiles = Directory.GetFiles(dir.DirectoryPath, "*.dic");
-        if (dicFiles.Length > 0)
-            File.Delete(dicFiles[0]);
+        string dictionary = Assert.Single(Directory.GetFiles(dir.DirectoryPath, "*.dic"));
+        File.Delete(dictionary);
 
         var result = IndexValidator.Validate(dir);
         Assert.False(result.IsHealthy);
+        Assert.Contains(result.DetailedIssues, issue => issue.Code == IndexCheckIssueCodes.RequiredFileMissing && issue.FileName == Path.GetFileName(dictionary));
     }
 
     /// <summary>
@@ -144,20 +156,23 @@ public sealed class IndexValidatorTests : IClassFixture<TestDirectoryFixture>
     [Fact(DisplayName = "Validate: Empty Fdx Reported As Issue")]
     public void Validate_EmptyFdx_ReportsIssue()
     {
-        var path = SubDir("val_fdx");
-        const string segId = "seg_fdxtest";
-        var segJson = $"{{\"Segments\":[\"{segId}\"],\"Generation\":1}}";
-        File.WriteAllText(System.IO.Path.Combine(path, "segments_1"), CommitFileFormat.Wrap(segJson));
+        var dir = new MMapDirectory(SubDir("val_fdx"));
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        {
+            var doc = new LeanDocument();
+            doc.Add(new TextField("body", "hello"));
+            writer.AddDocument(doc);
+            writer.Commit();
+        }
 
-        foreach (var ext in new[] { ".seg", ".dic", ".pos", ".fdt", ".fdx", ".nrm" })
-            File.WriteAllBytes(System.IO.Path.Combine(path, segId + ext), []);
+        Assert.True(IndexValidator.Validate(dir).IsHealthy);
+        string index = Assert.Single(Directory.GetFiles(dir.DirectoryPath, "*.fdx"));
+        File.WriteAllBytes(index, []);
 
-        var dir = new MMapDirectory(path);
         var result = IndexValidator.Validate(dir);
         Assert.False(result.IsHealthy);
-        Assert.Contains(result.Issues, issue =>
-            issue.Contains(".fdx", StringComparison.Ordinal) ||
-            issue.Contains(".seg", StringComparison.Ordinal));
+        Assert.Contains(result.DetailedIssues, issue =>
+            issue.Code == IndexCheckIssueCodes.RequiredFileEmpty && issue.FileName == Path.GetFileName(index));
     }
 
     /// <summary>
@@ -344,12 +359,18 @@ public sealed class IndexValidatorTests : IClassFixture<TestDirectoryFixture>
 
         var vecFile = Directory.GetFiles(dir.DirectoryPath, "*.vec").Single();
         var hnswFile = Directory.GetFiles(dir.DirectoryPath, "*.hnsw").Single();
-        File.Delete(vecFile);
+        Assert.True(IndexValidator.Check(dir).IsHealthy);
+
         File.Delete(hnswFile);
+        Assert.Equal([(IndexCheckIssueCodes.HnswFileMissing, Path.GetFileName(hnswFile))], VectorIssues());
 
-        var result = IndexValidator.Check(dir);
+        // Without the vectors themselves, the graph is not looked at.
+        File.Delete(vecFile);
+        Assert.Equal([(IndexCheckIssueCodes.VectorFileMissing, Path.GetFileName(vecFile))], VectorIssues());
 
-        Assert.Contains(result.DetailedIssues, i => i.Code == IndexCheckIssueCodes.VectorFileMissing);
+        IEnumerable<(string, string?)> VectorIssues() => IndexValidator.Check(dir).DetailedIssues
+            .Where(static issue => issue.Code is IndexCheckIssueCodes.VectorFileMissing or IndexCheckIssueCodes.HnswFileMissing)
+            .Select(static issue => (issue.Code, issue.FileName));
     }
 
     [Fact(DisplayName = "Check: Deep DocValues Catches Corrupt Offsets")]

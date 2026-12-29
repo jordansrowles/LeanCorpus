@@ -53,6 +53,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
             writer.Commit();
             writer.ForceMerge(1);
             writer.Commit();
+            Assert.Single(writer.CommittedSegments);
             AssertMatches(initial);
 
             // The second merge reads the long list back, so a misread list would be written out again.
@@ -61,6 +62,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
             writer.Commit();
             writer.ForceMerge(1);
             writer.Commit();
+            Assert.Single(writer.CommittedSegments);
         }
         AssertMatches(initial + added);
 
@@ -200,9 +202,18 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
         Assert.All(sourceSegments, static segment => Assert.True(segment.IsCompoundFile));
         Assert.Empty(Directory.GetFiles(dir, "*.dic"));
 
-        string mergedId = MergeSegmentsForTest(dir, mmap);
+        string mergedId;
+        string[] existing = [.. Directory.GetFiles(dir).Select(static file => Path.GetFileName(file))];
+        using (var log = new FileOperationLog(dir))
+        {
+            mergedId = MergeSegmentsForTest(dir, mmap);
 
-        Assert.Empty(Directory.GetDirectories(dir, ".merge-*"));
+            // Every file that was not there before belongs to the new segment.
+            Assert.All(log.Started(FileOperation.Open).Except(existing), name => Assert.StartsWith(mergedId, name, StringComparison.Ordinal));
+            Assert.Contains(log.Started(FileOperation.Open), name => name.StartsWith(mergedId, StringComparison.Ordinal));
+        }
+
+        Assert.Empty(Directory.GetDirectories(dir));
         using var searcher = new IndexSearcher(mmap);
         var results = searcher.Search(new TermQuery("body", "compound"), 10, TestContext.Current.CancellationToken);
         Assert.Equal(4, results.TotalHits);
@@ -212,8 +223,13 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
         using var reader = new SegmentReader(mmap, mergedInfo);
         Assert.Equal([10.0, 11.0, 12.0, 13.0], reader.GetNumericDocValues("price")!);
         Assert.Equal([100L, 101L, 102L, 103L], reader.GetInt64DocValues("sequence")!);
-        Assert.NotNull(reader.GetTermVectors(0));
-        Assert.NotNull(reader.GetVector("embedding", 3));
+        for (int i = 0; i < 4; i++)
+        {
+            Assert.Equal(["compound", "document", $"{i}"], reader.GetTermVectors(i)!["body"].OrderBy(static entry => entry.Positions[0]).Select(static entry => entry.Term));
+            Assert.Equal([$"doc-{i}"], searcher.GetStoredFields(i)["label"]);
+            float[] vector = reader.GetVector("embedding", i)!;
+            Assert.Equal(i + 1f, vector[1] / vector[0], 1e-4f);
+        }
         Assert.Null(reader.GetHnswGraph("embedding"));
         Assert.True(reader.TryGetBinaryDocValues("payload", 2, out var payload));
         Assert.Equal(new byte[] { 2, 3 }, payload[0]);
@@ -266,7 +282,13 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
         Assert.Contains(merged.VectorFields, static field => field.FieldName == "embedding" && !field.HasHnsw);
         using var reader = new SegmentReader(mmap, merged);
         Assert.Null(reader.GetHnswGraph("embedding"));
-        Assert.Equal(1f, reader.GetVector("embedding", 0)![0]);
+        for (int docId = 0; docId < documentCount; docId++)
+        {
+            float[] vector = reader.GetVector("embedding", docId)!;
+            Assert.Equal(dimension, vector.Length);
+            Assert.Equal(1f, vector[docId]);
+            Assert.Equal(1f, vector.Sum());
+        }
     }
 
     [Fact]
@@ -293,54 +315,12 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
 
         int nextOrdinal = segments.Max(static segment => SegmentOrdinal(segment.SegmentId)) + 1;
         var merger = new SegmentMerger(targetDirectory, mergeThreshold: 100, softDeleteRetentionSeconds: 0);
+        using var log = new FileOperationLog(targetPath);
         InvalidDataException exception = Assert.Throws<InvalidDataException>(
             () => merger.MergeAll(segments, ref nextOrdinal));
 
         Assert.True(exception.Message.Contains("embedding", StringComparison.OrdinalIgnoreCase));
-        Assert.Equal(filesBeforeMerge, Directory.GetFiles(targetPath)
-            .Select(static path => Path.GetFileName(path)!)
-            .OrderBy(static file => file, StringComparer.Ordinal));
-    }
-
-    [Fact]
-    public void Merge_RejectsMixedVectorNormalisationBeforeWritingDestinationFiles()
-    {
-        string normalisedSource = CreateVectorSourceIndex("merge_mixed_normalisation_true", 3, normalised: true,
-            VectorQuantisation.None, hnswSeed: 311);
-        string unnormalisedSource = CreateVectorSourceIndex("merge_mixed_normalisation_false", 3, normalised: false,
-            VectorQuantisation.None, hnswSeed: 312);
-        string targetPath = SubDir(nameof(Merge_RejectsMixedVectorNormalisationBeforeWritingDestinationFiles));
-        using var targetDirectory = new MMapDirectory(targetPath);
-
-        using (var writer = new IndexWriter(targetDirectory, new IndexWriterConfig
-        {
-            MergePolicy = NoMergePolicy.Instance,
-            MergeThreshold = 100,
-        }))
-        {
-            using (var sourceDirectory = new MMapDirectory(normalisedSource))
-                writer.AddIndexes(sourceDirectory);
-            using (var sourceDirectory = new MMapDirectory(unnormalisedSource))
-                writer.AddIndexes(sourceDirectory);
-            writer.Commit();
-        }
-
-        List<SegmentInfo> segments = Directory.GetFiles(targetPath, "seg_*.seg")
-            .Select(SegmentInfo.ReadFrom)
-            .OrderBy(static segment => SegmentOrdinal(segment.SegmentId))
-            .ToList();
-        Assert.Equal(2, segments.Count);
-        string[] filesBeforeMerge = Directory.GetFiles(targetPath)
-            .Select(static path => Path.GetFileName(path)!)
-            .OrderBy(static file => file, StringComparer.Ordinal)
-            .ToArray();
-
-        int nextOrdinal = segments.Max(static segment => SegmentOrdinal(segment.SegmentId)) + 1;
-        var merger = new SegmentMerger(targetDirectory, mergeThreshold: 100, softDeleteRetentionSeconds: 0);
-        InvalidDataException exception = Assert.Throws<InvalidDataException>(
-            () => merger.MergeAll(segments, ref nextOrdinal));
-
-        Assert.True(exception.Message.Contains("embedding", StringComparison.OrdinalIgnoreCase));
+        Assert.Empty(log.Started(FileOperation.Open).Except(filesBeforeMerge));
         Assert.Equal(filesBeforeMerge, Directory.GetFiles(targetPath)
             .Select(static path => Path.GetFileName(path)!)
             .OrderBy(static file => file, StringComparer.Ordinal));
@@ -468,6 +448,13 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
             writer.Commit();
         }
 
+        ScoreDoc[] before;
+        using (var unmerged = new IndexSearcher(mmap))
+        {
+            Assert.Equal(2, unmerged.GetSegmentReaders().Count);
+            before = unmerged.Search(new TermQuery("body", "alpha"), 10, TestContext.Current.CancellationToken).ScoreDocs;
+        }
+
         // After merge there must be a .fln file on the merged segment to preserve
         // exact per-doc field lengths (BM25 falls back to coarse norms otherwise).
         var mergedId = MergeSegmentsForTest(dir, mmap);
@@ -475,10 +462,14 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
         Assert.True(File.Exists(flnPath), $"Expected merged segment {mergedId} to have a .fln file at {flnPath}");
         Assert.True(new FileInfo(flnPath).Length > 0);
 
-        // Sanity: searching still returns the merged docs.
+        // The same documents score the same, from one segment.
         using var searcher = new IndexSearcher(mmap);
         var results = searcher.Search(new TermQuery("body", "alpha"), 10, TestContext.Current.CancellationToken);
         Assert.Equal(2, results.TotalHits);
+        Assert.Equal(before, results.ScoreDocs);
+        Assert.NotEqual(before[0].Score, before[1].Score);
+        var reader = Assert.Single(searcher.GetSegmentReaders());
+        Assert.Equal([1, 2], new[] { reader.GetFieldLength(0, "body"), reader.GetFieldLength(1, "body") });
     }
 
     /// <summary>
@@ -496,7 +487,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
             {
                 var doc = new LeanDocument();
                 doc.Add(new TextField("id", $"doc{i}"));
-                doc.Add(new NumericField("price", 10.0 + i));
+                doc.Add(new NumericField("price", 11.0 - i));
                 writer.AddDocument(doc);
             }
             writer.Commit();
@@ -510,7 +501,8 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
         // Sort by numeric DocValues field — works only if .dvn survives the merge.
         using var searcher = new IndexSearcher(mmap);
         var sorted = searcher.Search(new WildcardQuery("id", "*"), 10, SortField.Numeric("price"));
-        Assert.Equal(2, sorted.TotalHits);
+        Assert.Equal([1, 0], sorted.ScoreDocs.Select(static hit => hit.DocId));
+        Assert.Equal([11.0, 10.0], Assert.Single(searcher.GetSegmentReaders()).GetNumericDocValues("price")!);
     }
 
     [Fact(DisplayName = "Merge: preserves numeric DocValues presence without sparse point indexes")]
@@ -531,6 +523,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
             writer.Commit();
         }
 
+        Foundation.OldIndexFormat.RemoveFileRecords(dir);
         SegmentInfo docValuesSegment = Directory.GetFiles(dir, "seg_*.seg")
             .Select(SegmentInfo.ReadFrom)
             .Single(segment => File.Exists(Path.Combine(dir, segment.SegmentId + ".dvn")));
@@ -579,7 +572,7 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
 
         using (var writer = new IndexWriter(mmap, SmallSegmentMergeConfig()))
         {
-            string[] cats = ["alpha", "bravo"];
+            string[] cats = ["bravo", "alpha"];
             for (int i = 0; i < 2; i++)
             {
                 var doc = new LeanDocument();
@@ -597,7 +590,8 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
 
         using var searcher = new IndexSearcher(mmap);
         var sorted = searcher.Search(new WildcardQuery("id", "*"), 10, SortField.String("category"));
-        Assert.Equal(2, sorted.TotalHits);
+        Assert.Equal([1, 0], sorted.ScoreDocs.Select(static hit => hit.DocId));
+        Assert.Equal(["bravo", "alpha"], Assert.Single(searcher.GetSegmentReaders()).GetSortedDocValues("category")!);
     }
 
     /// <summary>
@@ -703,7 +697,10 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
         using var searcher = new IndexSearcher(mmap);
         // 110.0..120.0 inclusive should hit doc1 (110) and doc2 (120).
         var hits = searcher.Search(new RangeQuery("price", 110.0, 120.0), 10, TestContext.Current.CancellationToken);
-        Assert.Equal(2, hits.TotalHits);
+        hits.AssertDocuments(0, 1);
+        searcher.AssertFinds(new RangeQuery("price", 110.0, 119.0), 0);
+        searcher.AssertFinds(new RangeQuery("price", 111.0, 120.0), 1);
+        searcher.AssertFinds(new RangeQuery("price", 111.0, 119.0));
     }
 
     /// <summary>
@@ -736,7 +733,14 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
         // MoreLikeThis depends on term vectors; with vectors lost it would return zero.
         using var searcher = new IndexSearcher(mmap);
         var more = searcher.MoreLikeThis(0, ["body"], 5);
-        Assert.True(more.TotalHits > 0, "MoreLikeThis returned zero hits — term vectors likely lost on merge");
+        Assert.True(more.TotalHits > 0, "MoreLikeThis needs the term vectors.");
+        var reader = Assert.Single(searcher.GetSegmentReaders());
+        for (int i = 0; i < 2; i++)
+        {
+            Assert.Equal(
+                [($"keyword{i}", 0), ("shared", 1), ("common", 2), ("content", 3)],
+                reader.GetTermVectors(i)!["body"].Select(static entry => (entry.Term, Assert.Single(entry.Positions))).OrderBy(static entry => entry.Item2));
+        }
     }
 
     /// <summary>

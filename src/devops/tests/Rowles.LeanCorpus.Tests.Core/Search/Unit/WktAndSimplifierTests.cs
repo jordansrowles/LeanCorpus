@@ -21,16 +21,15 @@ public sealed class WktAndSimplifierTests
         IGeoGeometry nested = WktReader.ParseGeo(
             "GEOMETRYCOLLECTION (POINT (1 2), GEOMETRYCOLLECTION (LINESTRING (0 0, 1 1), MULTIPOINT (3 4, 5 6)))");
         GeoGeometryCollection flat = Assert.IsType<GeoGeometryCollection>(nested);
-        Assert.Equal(4, flat.Geometries.Count);
-        Assert.IsType<GeoPoint>(flat.Geometries[0]);
-        Assert.IsType<GeoLineString>(flat.Geometries[1]);
-        Assert.IsType<GeoPoint>(flat.Geometries[2]);
-        Assert.IsType<GeoPoint>(flat.Geometries[3]);
+        Assert.Equal(
+            [new GeoPoint(2, 1), new GeoLineString([new GeoPoint(0, 0), new GeoPoint(1, 1)]), new GeoPoint(4, 3), new GeoPoint(6, 5)],
+            flat.Geometries);
 
         IXYGeometry xyMultiLine = WktReader.ParseXY("MULTILINESTRING ((0 0, 1 1), (2 2, 3 3))");
         XYGeometryCollection xyLines = Assert.IsType<XYGeometryCollection>(xyMultiLine);
-        Assert.Equal(2, xyLines.Geometries.Count);
-        Assert.All(xyLines.Geometries, static geometry => Assert.IsType<XYLineString>(geometry));
+        Assert.Equal(
+            [new XYLineString([new XYPoint(0, 0), new XYPoint(1, 1)]), new XYLineString([new XYPoint(2, 2), new XYPoint(3, 3)])],
+            xyLines.Geometries);
     }
 
     [Fact(DisplayName = "WKT supports every multi geometry, exponent numbers and ASCII whitespace")]
@@ -41,23 +40,24 @@ public sealed class WktAndSimplifierTests
 
         GeoGeometryCollection geoLines = Assert.IsType<GeoGeometryCollection>(WktReader.ParseGeo(
             "MULTILINESTRING ((0 0, 1 0), (2 2, 3 3))"));
-        Assert.Equal(2, geoLines.Geometries.Count);
-        Assert.All(geoLines.Geometries, static geometry => Assert.IsType<GeoLineString>(geometry));
+        Assert.Equal(
+            [new GeoLineString([new GeoPoint(0, 0), new GeoPoint(0, 1)]), new GeoLineString([new GeoPoint(2, 2), new GeoPoint(3, 3)])],
+            geoLines.Geometries);
 
         GeoGeometryCollection geoPolygons = Assert.IsType<GeoGeometryCollection>(WktReader.ParseGeo(
             "MULTIPOLYGON (((0 0, 2 0, 2 2, 0 2, 0 0)), ((10 10, 12 10, 12 12, 10 12, 10 10)))"));
-        Assert.Equal(2, geoPolygons.Geometries.Count);
-        Assert.All(geoPolygons.Geometries, static geometry => Assert.IsType<GeoPolygon>(geometry));
+        Assert.Equal([GeoSquare(0), GeoSquare(10)], geoPolygons.Geometries);
 
         XYGeometryCollection xyPoints = Assert.IsType<XYGeometryCollection>(WktReader.ParseXY(
             "MULTIPOINT (1 2, (3 4))"));
-        Assert.Equal(2, xyPoints.Geometries.Count);
-        Assert.All(xyPoints.Geometries, static geometry => Assert.IsType<XYPoint>(geometry));
+        Assert.Equal([new XYPoint(1, 2), new XYPoint(3, 4)], xyPoints.Geometries);
 
         XYGeometryCollection xyPolygons = Assert.IsType<XYGeometryCollection>(WktReader.ParseXY(
             "MULTIPOLYGON (((0 0, 2 0, 2 2, 0 2, 0 0)), ((10 10, 12 10, 12 12, 10 12, 10 10)))"));
-        Assert.Equal(2, xyPolygons.Geometries.Count);
-        Assert.All(xyPolygons.Geometries, static geometry => Assert.IsType<XYPolygon>(geometry));
+        Assert.Equal([XYSquare(0), XYSquare(10)], xyPolygons.Geometries);
+
+        static GeoPolygon GeoSquare(int from) => new([new(from, from), new(from, from + 2), new(from + 2, from + 2), new(from + 2, from)]);
+        static XYPolygon XYSquare(int from) => new([new(from, from), new(from + 2, from), new(from + 2, from + 2), new(from, from + 2)]);
     }
 
     [Fact(DisplayName = "WKT writer emits deterministic round-trip text and dimension-specific rectangles")]
@@ -97,7 +97,9 @@ public sealed class WktAndSimplifierTests
             WktReader.ParseGeo(WktWriter.Write(new GeoRectangle(-10, -180, 10, 180))));
         Assert.True(fullWorld.Shell.Count >= 10);
 
-        Assert.IsType<GeoPoint>(WktReader.ParseGeo(WktWriter.Write(new GeoRectangle(0, 180, 0, -180))));
+        // The meridian of 180 degrees has two names.
+        var onTheDateline = Assert.IsType<GeoPoint>(WktReader.ParseGeo(WktWriter.Write(new GeoRectangle(0, 180, 0, -180))));
+        Assert.Equal((0, 180), (onTheDateline.Latitude, Math.Abs(onTheDateline.Longitude)));
         Assert.IsType<GeoLineString>(WktReader.ParseGeo(WktWriter.Write(new GeoRectangle(0, -180, 0, 180))));
 
         Assert.IsType<XYPoint>(WktReader.ParseXY(WktWriter.Write(new XYRectangle(2, 3, 2, 3))));
@@ -220,20 +222,24 @@ public sealed class WktAndSimplifierTests
     [InlineData("CIRCLE (0 0, 1)")]
     [InlineData("ENVELOPE (0, 1, 1, 0)")]
     public void WktReader_RejectsUnsupportedInput(string text)
-        => Assert.Throws<FormatException>(() => WktReader.ParseGeo(text));
+    {
+        Assert.Throws<FormatException>(() => WktReader.ParseGeo(text));
+        Assert.Throws<FormatException>(() => WktReader.ParseXY(text));
+    }
 
     [Fact(DisplayName = "WKT parser applies collection nesting and coordinate position bounds")]
     public void WktReader_RejectsInputsOverConfiguredBounds()
     {
-        const int nestedCollections = 33;
-        string nested = string.Concat(Enumerable.Repeat("GEOMETRYCOLLECTION (", nestedCollections))
+        static string Nested(int collections) => string.Concat(Enumerable.Repeat("GEOMETRYCOLLECTION (", collections))
             + "POINT (0 0)"
-            + new string(')', nestedCollections);
-        Assert.Throws<FormatException>(() => WktReader.ParseGeo(nested));
+            + new string(')', collections);
+        Assert.Equal(new GeoGeometryCollection([new GeoPoint(0, 0)]), WktReader.ParseGeo(Nested(32)));
+        Assert.Throws<FormatException>(() => WktReader.ParseGeo(Nested(33)));
 
         const int coordinateLimit = 1_000_000;
-        string positions = string.Join(",", Enumerable.Repeat("0 0", coordinateLimit + 1));
-        Assert.Throws<FormatException>(() => WktReader.ParseXY($"LINESTRING ({positions})"));
+        string positions = string.Join(",", Enumerable.Range(0, coordinateLimit).Select(static i => i % 2 == 0 ? "0 0" : "1 1"));
+        Assert.Equal(coordinateLimit, Assert.IsType<XYLineString>(WktReader.ParseXY($"LINESTRING ({positions})")).Points.Count);
+        Assert.Throws<FormatException>(() => WktReader.ParseXY($"LINESTRING ({positions},0 0)"));
 
         Assert.Throws<FormatException>(() => WktReader.ParseXY("POINT (1\u00a02)"));
         Assert.Throws<FormatException>(() => WktReader.ParseXY("POINT (1e100 0)"));
@@ -270,6 +276,13 @@ public sealed class WktAndSimplifierTests
         GeoLineString geoReduced = GeoSimplifier.Simplify(geoLine, 2_000);
         Assert.Equal(geoLine.Points[0], geoReduced.Points[0]);
         Assert.Equal(geoLine.Points[^1], geoReduced.Points[^1]);
+
+        // Only where the line crosses the dateline does it get points of its own.
+        Assert.DoesNotContain(new GeoPoint(0.01, 180), geoReduced.Points);
+        Assert.All(geoReduced.Points, static point => Assert.Equal(0, point.Latitude, 1e-6));
+
+        var inland = new GeoLineString([new GeoPoint(0, 10), new GeoPoint(0.01, 11), new GeoPoint(0, 12)]);
+        Assert.Equal([inland.Points[0], inland.Points[2]], GeoSimplifier.Simplify(inland, 2_000).Points);
     }
 
     [Fact(DisplayName = "Simplifiers use known XY and Geo distances with deterministic tie-breaking")]
@@ -293,6 +306,19 @@ public sealed class WktAndSimplifierTests
         XYLineString repeatedTie = XYSimplifier.Simplify(tiedLine, 0.95f);
         Assert.Equal(firstTie, repeatedTie);
         Assert.Equal(new XYPoint(1, 1), firstTie.Points[1]);
+
+        GeoLineString tiedGeoLine = new([
+            new GeoPoint(0, 0),
+            new GeoPoint(1, 1),
+            new GeoPoint(1, 2),
+            new GeoPoint(0, 3),
+        ]);
+
+        // On a sphere the two are equally far only up to rounding, so either may stay, but always the same one.
+        GeoLineString oneStays = GeoSimplifier.Simplify(tiedGeoLine, 105_000);
+        Assert.Equal(3, oneStays.Points.Count);
+        Assert.Contains(oneStays.Points[1], tiedGeoLine.Points.Skip(1).Take(2));
+        Assert.Equal(oneStays, GeoSimplifier.Simplify(tiedGeoLine, 105_000));
 
         GeoLineString geoLine = new([
             new GeoPoint(0, 0),
@@ -319,16 +345,22 @@ public sealed class WktAndSimplifierTests
     public void Simplifiers_RevalidateShellAndHoleRings()
     {
         GeoPolygon polygon = Assert.IsType<GeoPolygon>(WktReader.ParseGeo(
-            "POLYGON ((0 0, 4 0, 4 4, 0 4, 0 0), (0.5 0.5, 0.5 1.5, 1.5 1.5, 1.5 0.5, 0.5 0.5))"));
+            "POLYGON ((0 0, 2 0, 4 0, 4 4, 0 4, 0 0), (0.5 0.5, 0.5 1, 0.5 1.5, 1.5 1.5, 1.5 0.5, 0.5 0.5))"));
         GeoPolygon simplified = GeoSimplifier.Simplify(polygon, 1);
         Assert.Single(simplified.Holes);
+
+        // One point of the equator and one of a meridian lay between two others.
+        Assert.Equal((6, 5), (polygon.Shell.Count, simplified.Shell.Count));
+        Assert.Equal((6, 5), (polygon.Holes[0].Count, simplified.Holes[0].Count));
+        Assert.DoesNotContain(new GeoPoint(0, 2), simplified.Shell);
+        Assert.DoesNotContain(new GeoPoint(1, 0.5), simplified.Holes[0]);
         Assert.Equal(simplified.Shell[0], simplified.Shell[^1]);
         Assert.Equal(simplified.Holes[0][0], simplified.Holes[0][^1]);
         _ = new GeoPolygon(simplified.Shell, simplified.Holes);
 
         XYPolygon xyPolygon = new(
         [
-            new XYPoint(0, 0), new XYPoint(4, 0), new XYPoint(4, 4), new XYPoint(0, 4),
+            new XYPoint(0, 0), new XYPoint(2, 0), new XYPoint(4, 0), new XYPoint(4, 4), new XYPoint(0, 4),
         ],
         [
             [
@@ -338,6 +370,8 @@ public sealed class WktAndSimplifierTests
         ]);
         XYPolygon xySimplified = XYSimplifier.Simplify(xyPolygon, 0.01f);
         Assert.Single(xySimplified.Holes);
+        Assert.Equal((6, 5), (xyPolygon.Shell.Count, xySimplified.Shell.Count));
+        Assert.DoesNotContain(new XYPoint(2, 0), xySimplified.Shell);
         Assert.Equal(xySimplified.Shell[0], xySimplified.Shell[^1]);
         Assert.Equal(xySimplified.Holes[0][0], xySimplified.Holes[0][^1]);
         _ = new XYPolygon(xySimplified.Shell, xySimplified.Holes);
@@ -393,7 +427,7 @@ public sealed class WktAndSimplifierTests
         XYGeometryCollection reduced = XYSimplifier.Simplify(collection, 0.2f);
         Assert.Equal(point, reduced.Geometries[0]);
         Assert.Equal(rectangle, reduced.Geometries[1]);
-        Assert.IsType<XYLineString>(reduced.Geometries[2]);
+        Assert.Equal(new XYLineString([new XYPoint(0, 0), new XYPoint(2, 0)]), reduced.Geometries[2]);
     }
 
     [Theory(DisplayName = "Simplifiers reject non-finite and negative tolerances")]

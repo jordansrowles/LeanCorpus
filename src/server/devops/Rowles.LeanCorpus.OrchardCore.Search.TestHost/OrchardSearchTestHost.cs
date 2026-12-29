@@ -163,7 +163,7 @@ public static class OrchardSearchTestHost
             {
                 var hits = searcher.Search(new Rowles.LeanCorpus.Search.Queries.MatchAllDocsQuery(), 100);
                 return hits.ScoreDocs.Select(hit => searcher.GetStoredFields(hit.DocId)[LeanCorpusDocumentMapper.ContentItemIdField].Single()).ToArray();
-            }, _ => schemas.ReadAsync(files.SchemaPath));
+            }, () => schemas.ReadAsync(files.SchemaPath));
             return Results.Ok(ids);
         });
 

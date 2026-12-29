@@ -123,18 +123,33 @@ public sealed class IndexInputRangeValidationTests : IDisposable
         Assert.Throws<EndOfStreamException>(() => input.ReadVarInt(ref position));
         position = long.MaxValue;
         Assert.Throws<EndOfStreamException>(() => input.ReadVarIntFast(ref position));
+        position = long.MaxValue;
+        Assert.Throws<EndOfStreamException>(() => input.ReadLengthPrefixedString(ref position));
+        position = long.MaxValue;
+        Assert.Throws<EndOfStreamException>(() => input.ReadBoolean(ref position));
     }
 
     [Fact(DisplayName = "IndexInput: Readers Throw ObjectDisposedException After Dispose")]
     public void Readers_AfterDispose_ThrowObjectDisposedException()
     {
-        var input = OpenInput([1, 2, 3]);
+        var input = OpenInput(new byte[64]);
         input.Dispose();
 
-        Assert.Throws<ObjectDisposedException>(() => input.Seek(0));
-        Assert.Throws<ObjectDisposedException>(() => input.ReadByte());
-        Assert.Throws<ObjectDisposedException>(() => input.ReadBytes(1));
-        Assert.Throws<ObjectDisposedException>(() => input.Prefetch());
+        long position = 0;
+        Assert.All(new Action[]
+        {
+            () => input.Seek(0), () => input.Prefetch(), () => input.ReadByte(), () => input.ReadBoolean(), () => input.ReadBytes(1),
+            () => input.ReadBytes(new byte[1]), () => input.ReadBytesAt(0, 1), () => input.ReadSpan(1), () => input.BorrowSpan(1),
+            () => input.ReadInt32(), () => input.ReadInt32Array(new int[1], 1), () => input.ReadInt64(), () => input.ReadSingle(),
+            () => input.ReadDouble(), () => input.ReadLengthPrefixedString(), () => input.ReadUtf8String(1), () => input.ReadVarInt(),
+            () => input.ReadVarIntFast(), () => input.CompareUtf8BytesAndAdvance(1, "a"u8), () => input.CompareCharsAndAdvance(1, "a"),
+            () => input.ReadPackedUnsigned(0, 0, 8), () => input.OpenSlice(0, 1), () => input.OpenSharedSlice(0, 1),
+            () => input.ReadByte(ref position), () => input.ReadBoolean(ref position), () => input.ReadSpan(1, ref position),
+            () => input.ReadInt32(ref position), () => input.ReadInt32Array(new int[1], 1, ref position), () => input.ReadInt64(ref position),
+            () => input.ReadSingle(ref position), () => input.ReadSingleArray(new float[1], 1, ref position),
+            () => input.ReadLengthPrefixedString(ref position), () => input.ReadVarInt(ref position), () => input.ReadVarIntFast(ref position),
+        }, static read => Assert.Throws<ObjectDisposedException>(read));
+        Assert.Equal(0, position);
     }
 
     private IndexInput OpenInput(byte[] bytes)

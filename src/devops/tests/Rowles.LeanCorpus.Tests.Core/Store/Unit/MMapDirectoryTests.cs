@@ -42,8 +42,9 @@ public sealed class MMapDirectoryTests : IClassFixture<TestDirectoryFixture>
         }
 
         using var input = dir.OpenInput(fileName);
-        var actual = input.ReadBytes(expected.Length);
-        Assert.Equal(expected, actual);
+        Assert.Equal(expected, input.ReadSpan(expected.Length).ToArray());
+        input.Seek(0);
+        Assert.Equal(expected, input.ReadBytes(expected.Length));
     }
 
     /// <summary>
@@ -78,11 +79,9 @@ public sealed class MMapDirectoryTests : IClassFixture<TestDirectoryFixture>
     /// <summary>
     /// Verifies the Index Output: Write And Flush Produces Durable File scenario.
     /// </summary>
-    [Fact(DisplayName = "Index Output: Write And Flush Produces Durable File")]
-    public void IndexOutput_WriteAndFlush_ProducesDurableFile()
+    [Fact(DisplayName = "Index Output: Dispose Leaves Every Byte In The File")]
+    public void IndexOutput_Dispose_LeavesEveryByteInTheFile()
     {
-        // Write a sequence of bytes via IndexOutput, dispose, read back raw,
-        // assert byte-for-byte equality.
         var dir = new MMapDirectory(_fixture.Path);
         var fileName = "test_durable.bin";
         var expected = new byte[256];
@@ -99,8 +98,8 @@ public sealed class MMapDirectoryTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(expected, actual);
     }
 
-    [Fact(DisplayName = "Index Output: Preallocation Preserves Logical Length")]
-    public void IndexOutput_Preallocation_PreservesLogicalLength()
+    [Fact(DisplayName = "Index Output: A Preallocated File Holds Only What Was Written")]
+    public void IndexOutput_Preallocated_HoldsOnlyWhatWasWritten()
     {
         string filePath = Path.Combine(_fixture.Path, "test_preallocation.bin");
         using (var output = new IndexOutput(filePath, preallocationSize: 1024 * 1024))
@@ -274,23 +273,15 @@ public sealed class MMapDirectoryTests : IClassFixture<TestDirectoryFixture>
     }
 
     /// <summary>
-    /// Verifies FileExists returns false for a missing file.
-    /// </summary>
-    [Fact(DisplayName = "MMap Directory: FileExists Returns False For Missing File")]
-    public void MMapDirectory_FileExists_ReturnsFalse()
-    {
-        var dir = new MMapDirectory(_fixture.Path);
-        Assert.False(dir.FileExists("definitely_missing_xyz.bin"));
-    }
-
-    /// <summary>
     /// Verifies FileExists returns true for an existing file.
     /// </summary>
-    [Fact(DisplayName = "MMap Directory: FileExists Returns True For Existing File")]
-    public void MMapDirectory_FileExists_ReturnsTrue()
+    [Fact(DisplayName = "MMap Directory: FileExists Tells A File From A Missing One")]
+    public void MMapDirectory_FileExists_TellsAFileFromAMissingOne()
     {
         var dir = new MMapDirectory(_fixture.Path);
         var name = "present_" + Guid.NewGuid().ToString("N")[..6] + ".bin";
+        Assert.False(dir.FileExists(name));
+
         File.WriteAllText(Path.Combine(_fixture.Path, name), "x");
         Assert.True(dir.FileExists(name));
     }
@@ -357,6 +348,15 @@ public sealed class MMapDirectoryTests : IClassFixture<TestDirectoryFixture>
         using var first = new MMapDirectory(sub);
         using var second = new MMapDirectory(sub);
 
+        // A snapshot alone keeps the file.
+        var alone = first.AcquireSnapshot(["segment.pos"]);
+        second.DeleteFile("segment.pos");
+        Assert.True(File.Exists(filePath));
+        alone.Dispose();
+        Assert.False(File.Exists(filePath));
+
+        // With an open input beside it, the last of the two decides.
+        File.WriteAllBytes(filePath, [1]);
         var snapshot = first.AcquireSnapshot(["segment.pos"]);
         var input = second.OpenInput("segment.pos");
         second.DeleteFile("segment.pos");
@@ -428,6 +428,9 @@ public sealed class MMapDirectoryTests : IClassFixture<TestDirectoryFixture>
 
         Assert.Throws<FileNotFoundException>(() =>
             directory.AcquireSnapshot(["present.bin", "missing.bin"]));
+        Assert.True(File.Exists(filePath));
+
+        // Nothing holds it either.
         directory.DeleteFile("present.bin");
         Assert.False(File.Exists(filePath));
     }
@@ -460,9 +463,9 @@ public sealed class MMapDirectoryTests : IClassFixture<TestDirectoryFixture>
             }, TestContext.Current.CancellationToken);
             gate.Set();
             await Task.WhenAll(acquire, delete);
+            // The snapshot either came first and keeps the file, or found it gone.
+            Assert.Equal(lease is not null, File.Exists(path));
             lease?.Dispose();
-            if (File.Exists(path))
-                second.DeleteFile(name);
             Assert.False(File.Exists(path));
         }
     }
@@ -484,7 +487,11 @@ public sealed class MMapDirectoryTests : IClassFixture<TestDirectoryFixture>
 
         var mmap = new MMapDirectory(sub);
         var input = mmap.OpenInput("tracked.bin");
+        if (OperatingSystem.IsLinux())
+            Assert.Contains(filePath, File.ReadAllText("/proc/self/maps"), StringComparison.Ordinal);
         mmap.Dispose();
+        if (OperatingSystem.IsLinux())
+            Assert.DoesNotContain(filePath, File.ReadAllText("/proc/self/maps"), StringComparison.Ordinal);
 
         var disposedField = typeof(IndexInput).GetField("_disposed",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
@@ -536,6 +543,9 @@ public sealed class MMapDirectoryTests : IClassFixture<TestDirectoryFixture>
         long after = GC.GetAllocatedBytesForCurrentThread();
         long allocated = after - before;
 
+        byte[] written = File.ReadAllBytes(Path.Combine(_fixture.Path, fileName));
+        Assert.Equal(10_240 * data.Length, written.Length);
+        Assert.Equal(-1, written.AsSpan().IndexOfAnyExcept((byte)0xAB));
         Assert.True(allocated < 100_000,
             $"Expected fewer than 100 KB allocated, but got {allocated / 1024.0:F1} KB");
     }

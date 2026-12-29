@@ -35,7 +35,7 @@ public sealed class IndexStatsTests : IDisposable
             fieldDocCounts: docCounts ?? new(StringComparer.Ordinal) { ["body"] = 85 },
             fieldLengthSums: lengthSums ?? new(StringComparer.Ordinal) { ["body"] = 12_500 });
 
-    // ── Accessors ─────────────────────────────────────────────────────────────
+    #region Accessors
 
     [Fact(DisplayName = "IndexStats: GetAvgFieldLength Returns Stored Value")]
     public void GetAvgFieldLength_ReturnsStoredValue()
@@ -93,7 +93,9 @@ public sealed class IndexStatsTests : IDisposable
         Assert.Equal(0L, stats.GetFieldLengthSum("missing"));
     }
 
-    // ── Internal copies ───────────────────────────────────────────────────────
+    #endregion
+
+    #region Internal copies
 
     [Fact(DisplayName = "IndexStats: GetAvgFieldLengths Returns Independent Copy")]
     public void GetAvgFieldLengths_ReturnsIndependentCopy()
@@ -115,7 +117,9 @@ public sealed class IndexStatsTests : IDisposable
         Assert.Equal(85, stats.GetFieldDocCount("body"));
     }
 
-    // ── Empty ─────────────────────────────────────────────────────────────────
+    #endregion
+
+    #region Empty
 
     [Fact(DisplayName = "IndexStats: Empty Has Zero Counts And Empty Dictionaries")]
     public void Empty_HasZeroCountsAndEmptyDicts()
@@ -126,9 +130,14 @@ public sealed class IndexStatsTests : IDisposable
         Assert.Equal(1.0f, e.GetAvgFieldLength("any"));
         Assert.Equal(0, e.GetFieldDocCount("any"));
         Assert.Equal(0L, e.GetFieldLengthSum("any"));
+        Assert.Empty(e.GetAvgFieldLengths());
+        Assert.Empty(e.GetFieldDocCounts());
+        Assert.Empty(e.GetFieldLengthSums());
     }
 
-    // ── WriteTo / TryLoadFrom ─────────────────────────────────────────────────
+    #endregion
+
+    #region WriteTo / TryLoadFrom
 
     [Fact(DisplayName = "IndexStats: WriteTo Then TryLoadFrom Round-Trips")]
     public void WriteTo_ThenTryLoadFrom_RoundTrips()
@@ -171,7 +180,9 @@ public sealed class IndexStatsTests : IDisposable
         var path = Path.Combine(_dir, "stats_over.json");
         File.WriteAllText(path, "old content");
         Build().WriteTo(path);
-        Assert.NotNull(IndexStats.TryLoadFrom(path));
+        IndexStats loaded = Assert.IsType<IndexStats>(IndexStats.TryLoadFrom(path));
+        Assert.Equal((100, 90, 12.5f, 85, 12_500L),
+            (loaded.TotalDocCount, loaded.LiveDocCount, loaded.GetAvgFieldLength("body"), loaded.GetFieldDocCount("body"), loaded.GetFieldLengthSum("body")));
     }
 
     [Fact(DisplayName = "IndexStats: TryLoadFrom Returns Null For JSON Null Literal")]
@@ -182,8 +193,9 @@ public sealed class IndexStatsTests : IDisposable
         Assert.Null(IndexStats.TryLoadFrom(path));
     }
 
-    // ── GetStatsPath ──────────────────────────────────────────────────────────
+    #endregion
 
+    // GetStatsPath
     [Fact(DisplayName = "IndexStats: GetStatsPath Returns Correct Path")]
     public void GetStatsPath_ReturnsCorrectPath()
     {

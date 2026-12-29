@@ -66,6 +66,9 @@ public sealed class PerfSmokeTests : IClassFixture<TestDirectoryFixture>
         using var searcher = new IndexSearcher(dir);
         var query = new TermQuery("body", queryTerm);
 
+        // Ten of ten words: about two documents in three have this one.
+        Assert.InRange(searcher.Search(query, topN, TestContext.Current.CancellationToken).TotalHits, docCount / 2, docCount * 4 / 5);
+
         // Warmup
         for (int i = 0; i < warmup; i++)
             searcher.Search(query, topN, TestContext.Current.CancellationToken);

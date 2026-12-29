@@ -39,6 +39,10 @@ public sealed class PlatformFilesystemSmokeTests
 
             File.Delete(renamedPath);
             Assert.False(File.Exists(renamedPath));
+
+            // Linux lets a mapped file be deleted, so look for the mapping itself.
+            if (OperatingSystem.IsLinux())
+                Assert.DoesNotContain(Path.GetFileName(root), File.ReadAllText("/proc/self/maps"), StringComparison.Ordinal);
         }
         finally
         {

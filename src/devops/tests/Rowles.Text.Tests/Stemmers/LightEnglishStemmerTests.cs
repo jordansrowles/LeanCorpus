@@ -25,6 +25,9 @@ public sealed class LightEnglishStemmerTests
     [InlineData("dishes", "dish")]
     [InlineData("glasses", "glass")]
     [InlineData("buses", "bus")]
+    [InlineData("ties", "tie")]
+    [InlineData("dies", "die")]
+    [InlineData("skies", "sky")]
     public void Stem_PluralForms_ReturnsBase(string input, string expected)
         => Assert.Equal(expected, _stemmer.Stem(input));
 
@@ -32,6 +35,9 @@ public sealed class LightEnglishStemmerTests
     [InlineData("news")]
     [InlineData("innings")]
     [InlineData("status")]
+    [InlineData("pass")]
+    [InlineData("across")]
+    [InlineData("octopus")]
     public void Stem_NonPluralS_ReturnsSelf(string word)
         => Assert.Equal(word, _stemmer.Stem(word));
 
@@ -39,6 +45,8 @@ public sealed class LightEnglishStemmerTests
     [InlineData("jumped", "jump")]
     [InlineData("stopped", "stop")]
     [InlineData("planned", "plan")]
+    [InlineData("shred", "shred")]
+    [InlineData("sled", "sled")]
     public void Stem_PastTense_ReturnsBase(string input, string expected)
         => Assert.Equal(expected, _stemmer.Stem(input));
 
@@ -51,6 +59,8 @@ public sealed class LightEnglishStemmerTests
 
     [Theory(DisplayName = "LightEnglish: Past Tense No Vowel Returns Self")]
     [InlineData("psst")]
+    [InlineData("nymphed")]
+    [InlineData("tsked")]
     public void Stem_NoVowelPastTense_ReturnsSelf(string word)
         => Assert.Equal(word, _stemmer.Stem(word));
 
@@ -97,17 +107,25 @@ public sealed class LightEnglishStemmerTests
         Assert.Equal("in", _stemmer.Stem("in"));
         Assert.Equal("at", _stemmer.Stem("at"));
         Assert.Equal("be", _stemmer.Stem("be"));
+        Assert.Equal("as", _stemmer.Stem("as"));
+        Assert.Equal("s", _stemmer.Stem("s"));
+        Assert.Equal("", _stemmer.Stem(""));
     }
 
     [Fact(DisplayName = "LightEnglish: Mixed Case Normalises To Lower")]
     public void Stem_MixedCase_NormalisesToLower()
-        => Assert.Equal("cat", _stemmer.Stem("CATS"));
+    {
+        Assert.Equal("cat", _stemmer.Stem("CATS"));
+        Assert.Equal("cat", _stemmer.Stem("CaTs"));
+    }
 
     [Fact(DisplayName = "LightEnglish: Words Ending With 'ss' Not Stripped")]
     public void Stem_SsEnding_NotStripped()
     {
         Assert.Equal("pass", _stemmer.Stem("pass"));
         Assert.Equal("kiss", _stemmer.Stem("kiss"));
+        Assert.Equal("grass", _stemmer.Stem("grass"));
+        Assert.Equal("compass", _stemmer.Stem("compass"));
     }
 
     [Fact(DisplayName = "LightEnglish: Words Ending With 'us' Not Stripped")]
@@ -115,12 +133,16 @@ public sealed class LightEnglishStemmerTests
     {
         Assert.Equal("bonus", _stemmer.Stem("bonus"));
         Assert.Equal("virus", _stemmer.Stem("virus"));
+        Assert.Equal("campus", _stemmer.Stem("campus"));
+        Assert.Equal("abacus", _stemmer.Stem("abacus"));
+        Assert.Equal("plus", _stemmer.Stem("plus"));
     }
 
     [Fact(DisplayName = "LightEnglish: Progressive With E-Restoration For at/bl/iz")]
     public void Stem_Progressive_ERestoration()
     {
         Assert.Equal("create", _stemmer.Stem("creating"));
+        Assert.Equal("enable", _stemmer.Stem("enabling"));
         Assert.Equal("recognize", _stemmer.Stem("recognizing"));
     }
 }

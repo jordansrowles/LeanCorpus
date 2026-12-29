@@ -161,18 +161,28 @@ public class FieldLengthTests : IDisposable
     /// <summary>
     /// Verifies the Index Writer: Writes Fln File scenario.
     /// </summary>
-    [Fact(DisplayName = "Index Writer: Writes Fln File")]
+    [Fact(DisplayName = "Index Writer: The .fln file holds the length of every document in the segment, and no more")]
     public void IndexWriter_Writes_FlnFile()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
-        var doc = new LeanDocument();
-        doc.Add(new TextField("body", "the quick brown fox jumps"));
-        writer.AddDocument(doc);
-        writer.Commit();
-        writer.Dispose();
+        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig()))
+        {
+            foreach (int words in new[] { 5, 300, 0, 2 })
+            {
+                var doc = new LeanDocument();
+                if (words > 0)
+                    doc.Add(new TextField("body", string.Join(' ', Enumerable.Range(0, words).Select(static i => $"word{i}"))));
+                doc.Add(new TextField("title", "two words"));
+                writer.AddDocument(doc);
+            }
 
-        var flnFiles = Directory.GetFiles(_dir, "*.fln");
-        Assert.NotEmpty(flnFiles);
+            writer.Commit();
+        }
+
+        string file = Assert.Single(Directory.GetFiles(_dir, "*.fln"));
+        var lengths = FieldLengthReader.TryRead(file, 4);
+        Assert.NotNull(lengths);
+        Assert.Equal([5, 300, 0, 2], lengths["body"]);
+        Assert.Equal([2, 2, 2, 2], lengths["title"]);
     }
 
     /// <summary>
@@ -202,6 +212,7 @@ public class FieldLengthTests : IDisposable
         IndexRepeatedWord(20, 3, 9);
         string[] lengthFiles = Directory.GetFiles(_dir, "*.fln");
         Assert.NotEmpty(lengthFiles);
+        Foundation.OldIndexFormat.RemoveFileRecords(_dir);
         foreach (var f in lengthFiles)
             File.Delete(f);
 

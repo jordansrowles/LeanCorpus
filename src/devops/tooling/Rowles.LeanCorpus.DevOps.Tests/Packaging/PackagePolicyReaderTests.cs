@@ -26,6 +26,14 @@ public sealed class PackagePolicyReaderTests
         Assert.Equal("2.0.0", policy.Packages.Single(package => package.PackageId == "Rowles.Text").BaselineVersion);
         Assert.All(policy.Packages.Where(package => package.ConsumerScenario.StartsWith("lexicon-", StringComparison.Ordinal)),
             package => Assert.Equal(["licences"], package.AllowedAssetCategories));
+        // Each entry names the project that really makes that package.
+        Assert.Distinct(policy.Packages.Select(static package => package.ProjectPath));
+        Assert.All(policy.Packages, package =>
+        {
+            var project = System.Xml.Linq.XDocument.Load(Path.Combine(repositoryRoot, package.ProjectPath));
+            Assert.Equal(package.PackageId, project.Descendants("PackageId").Single().Value);
+            Assert.NotEmpty(package.ConsumerScenario);
+        });
     }
 
     [Fact]
@@ -59,13 +67,20 @@ public sealed class PackagePolicyReaderTests
     public void RejectsCompressionGroupMembershipThatDiffersFromTheVersionedContract()
     {
         var repositoryRoot = FindRepositoryRoot();
-        var document = ReadPolicyDocument(repositoryRoot);
-        var codec = document["packages"]!.AsArray().Single(item => item!["packageId"]!.GetValue<string>() == "LeanCorpus.Compression.LZ4");
-        codec!["packageGroups"] = new JsonArray();
+        var contract = PackagePolicyReader.Parse(ReadPolicyDocument(repositoryRoot).ToJsonString(), repositoryRoot).CompressionContract;
+        Assert.Equal(4, contract.RequiredPackageIds.Count);
 
-        var exception = Assert.Throws<InvalidDataException>(() => PackagePolicyReader.Parse(document.ToJsonString(), repositoryRoot));
+        // Each member missing in turn, and one package too many.
+        foreach (string id in contract.RequiredPackageIds.Append("Rowles.Text"))
+        {
+            var document = ReadPolicyDocument(repositoryRoot);
+            var package = document["packages"]!.AsArray().Single(item => item!["packageId"]!.GetValue<string>() == id);
+            package!["packageGroups"] = id == "Rowles.Text" ? new JsonArray(contract.PackageGroup) : new JsonArray();
 
-        Assert.Contains("compression group membership does not match its contract", exception.Message, StringComparison.Ordinal);
+            var exception = Assert.Throws<InvalidDataException>(() => PackagePolicyReader.Parse(document.ToJsonString(), repositoryRoot));
+
+            Assert.Contains("compression group membership does not match its contract", exception.Message, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

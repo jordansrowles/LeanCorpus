@@ -119,7 +119,10 @@ public sealed class RestAndStudioTests
         HttpResponseMessage studio = await client.GetAsync("/studio");
         Assert.Equal(HttpStatusCode.OK, studio.StatusCode);
         Assert.Contains("LeanCorpus Studio", await studio.Content.ReadAsStringAsync(), StringComparison.Ordinal);
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/studio/assets/studio.js")).StatusCode);
+        HttpResponseMessage script = await client.GetAsync("/studio/assets/studio.js");
+        Assert.Equal(HttpStatusCode.OK, script.StatusCode);
+        Assert.Contains("javascript", script.Content.Headers.ContentType!.MediaType, StringComparison.Ordinal);
+        Assert.Contains("addEventListener", await script.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
         object create = CreateIndexPayload("books");
         using JsonDocument created = await SendSuccessAsync(client, HttpMethod.Put, "/v1/indices/books", create);

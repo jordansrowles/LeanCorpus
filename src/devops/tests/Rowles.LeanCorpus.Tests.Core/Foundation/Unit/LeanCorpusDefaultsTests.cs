@@ -74,11 +74,23 @@ public sealed class LeanCorpusDefaultsTests
         {
             LeanCorpusDefaults.Reset();
             var before = new IndexWriterConfig();
-            LeanCorpusDefaults.Configure(static options => options.IndexWriter.DurableCommits = false);
+            string settings = Settings(before);
+            LeanCorpusDefaults.Configure(static options =>
+            {
+                options.IndexWriter.DurableCommits = false;
+                options.IndexWriter.MaxBufferedDocs = 123;
+                options.IndexWriter.RamBufferSizeMB = 7;
+            });
             var after = new IndexWriterConfig();
 
             Assert.True(before.DurableCommits);
             Assert.False(after.DurableCommits);
+            Assert.Equal(settings, Settings(before));
+            Assert.Equal((123, 7d), (after.MaxBufferedDocs, after.RamBufferSizeMB));
+
+            static string Settings(IndexWriterConfig config) => string.Join('\n', typeof(IndexWriterConfig).GetProperties()
+                .Where(static property => property.PropertyType.IsValueType || property.PropertyType == typeof(string))
+                .Select(property => $"{property.Name}: {property.GetValue(config)}"));
         });
     }
 
@@ -88,6 +100,7 @@ public sealed class LeanCorpusDefaultsTests
         RunWithRestoredTestPolicy(() =>
         {
             LeanCorpusDefaults.Configure(static options => options.IndexWriter.DurableCommits = false);
+            Assert.False(new IndexWriterConfig().DurableCommits);
             LeanCorpusDefaults.Reset();
             Assert.True(new IndexWriterConfig().DurableCommits);
         });

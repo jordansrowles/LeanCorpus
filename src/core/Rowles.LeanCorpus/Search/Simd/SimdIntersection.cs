@@ -55,9 +55,7 @@ internal static class SimdIntersection
 #endif
     }
 
-    // ──────────────────────────────────────────────────────────────
-    //  SIMD merge-intersect (Vector128<int> — 4 elements per lane)
-    // ──────────────────────────────────────────────────────────────
+    #region SIMD merge-intersect (Vector128<int>, 4 elements per lane)
 
     /// <summary>
     /// SIMD-accelerated merge-intersect that writes matches into <paramref name="result"/>.
@@ -237,9 +235,9 @@ internal static class SimdIntersection
         return Vector128.Sum(ones);
     }
 
-    // ──────────────────────────────────────────────────────────────
-    //  Scalar two-pointer merge-intersect (fallback)
-    // ──────────────────────────────────────────────────────────────
+    #endregion
+
+    #region Scalar two-pointer merge-intersect (fallback)
 
     /// <summary>
     /// Classic two-pointer merge-intersect over the entire spans.
@@ -326,4 +324,6 @@ internal static class SimdIntersection
 
         return count;
     }
+
+    #endregion
 }

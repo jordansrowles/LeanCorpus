@@ -164,6 +164,22 @@ public sealed class QuantisedVectorDamageTests(TestDirectoryFixture fixture) : I
         return (path, frame.FormatVersion, bytes);
     }
 
+    [Theory(DisplayName = "Quantised Vectors: A scale that gives no usable values is refused")]
+    [InlineData(float.NaN, 1f)]
+    [InlineData(0f, float.NaN)]
+    [InlineData(0f, float.PositiveInfinity)]
+    [InlineData(0f, -1f)]
+    [InlineData(1f, 3e38f)]
+    public void ImpossibleScale_IsRefused(float smallest, float step)
+    {
+        var (path, version, body) = Create(Kind.Int8);
+        int start = 9 + (version > 1 ? (BinaryPrimitives.ReadInt32LittleEndian(body) + 7) / 8 : 0) + (version > 2 ? 1 : 0);
+        BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(start), smallest);
+        BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(start + 4), step);
+        Write(path, version, body);
+        Assert.Throws<InvalidDataException>(() => QuantisedVectorReader.Open(path).Dispose());
+    }
+
     private static void Write(string path, int version, byte[] body)
         => CodecFileWriter.WriteAtomically(path, VectorCodecFiles.Quantised.FormatId, version, durable: false, output => output.WriteBytes(body));
 

@@ -55,6 +55,70 @@ public sealed class StableSearchSessionTests : IDisposable
     }
 
     [Fact]
+    public void AnEndlessLifetimeOpensASessionThatDoesNotExpire()
+    {
+        using var directory = new MMapDirectory(_path);
+        using var searchers = new SearcherManager(directory);
+        using var sessions = new SearchSessionManager(searchers, new SearchSessionOptions { MaximumLifetime = TimeSpan.MaxValue });
+
+        using (var session = sessions.OpenSession())
+            Assert.Equal(12, session.Search(new TermQuery("body", "common"), 20).Results.TotalHits);
+        Assert.Equal(0, searchers.GetDiagnostics().ActiveLeases);
+    }
+
+    [Fact]
+    public void ASessionThatFailsToOpenGivesItsSearcherBack()
+    {
+        using var directory = new MMapDirectory(_path);
+        using var searchers = new SearcherManager(directory);
+        using var sessions = new SearchSessionManager(searchers, new SearchSessionOptions { TimeProvider = new BrokenClock() });
+
+        Assert.Throws<InvalidOperationException>(() => sessions.OpenSession());
+        Assert.Equal(0, searchers.GetDiagnostics().ActiveLeases);
+    }
+
+    [Theory]
+    [InlineData(SearchSessionLimitPolicy.RejectNew)]
+    [InlineData(SearchSessionLimitPolicy.EvictOldest)]
+    public void AClosedSessionCountsUntilItsSearchEnds(SearchSessionLimitPolicy policy)
+    {
+        using var directory = new MMapDirectory(_path);
+        using var searchers = new SearcherManager(directory);
+        using var sessions = new SearchSessionManager(searchers,
+            new SearchSessionOptions { MaximumRetainedGenerations = 1, LimitPolicy = policy });
+        using var first = sessions.OpenSession();
+        bool ran = false;
+
+        IndexSearcher searcher = searchers.UsingSearcher(static current => current);
+        searcher.SearchExecutionCheckpointForTesting = _ =>
+        {
+            searcher.SearchExecutionCheckpointForTesting = null;
+            ran = true;
+            first.Dispose();
+            using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+            {
+                Add(writer, 99);
+                writer.Commit();
+            }
+            Assert.True(searchers.MaybeRefresh());
+
+            Assert.Single(sessions.GetDiagnostics().RetainedGenerations);
+            AssertFailure(SearchSessionFailureReason.ResourceLimit, () => sessions.OpenSession());
+        };
+        first.Search(new TermQuery("body", "common"), 1, sorts: [SortField.Numeric("rank")]);
+
+        Assert.True(ran);
+        Assert.Empty(sessions.GetDiagnostics().RetainedGenerations);
+        using var second = sessions.OpenSession();
+        Assert.Equal(13, second.Search(new TermQuery("body", "common"), 20).Results.TotalHits);
+    }
+
+    private sealed class BrokenClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => throw new InvalidOperationException("The clock is broken.");
+    }
+
+    [Fact]
     public void MaximumCursorBytesRefusesLongerCursors()
     {
         using var directory = new MMapDirectory(_path);
@@ -203,7 +267,20 @@ public sealed class StableSearchSessionTests : IDisposable
     {
         using var directory = new MMapDirectory(_path); using var searchers = new SearcherManager(directory);
         using var sessions = new SearchSessionManager(searchers, new SearchSessionOptions { MaximumConcurrentSessions = 1, LimitPolicy = SearchSessionLimitPolicy.EvictOldest });
-        using var first = sessions.OpenSession(); using var second = sessions.OpenSession();
+        using var first = sessions.OpenSession();
+        IndexSearcher old = searchers.UsingSearcher(static searcher => searcher);
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        {
+            var document = new LeanDocument();
+            document.Add(new TextField("body", "later"));
+            writer.AddDocument(document);
+            writer.Commit();
+        }
+        Assert.True(searchers.MaybeRefresh());
+        // Only the first session still holds the old searcher.
+        _ = old.Search(new TermQuery("body", "common"), 1);
+        using var second = sessions.OpenSession();
+        Assert.Throws<ObjectDisposedException>(() => old.Search(new TermQuery("body", "common"), 1));
         AssertFailure(SearchSessionFailureReason.Evicted, () => first.Search(new TermQuery("body", "common"), 1));
         Assert.Single(second.Search(new TermQuery("body", "common"), 1).Results.ScoreDocs);
         Assert.Equal(1, sessions.GetDiagnostics().Evicted);
@@ -236,6 +313,7 @@ public sealed class StableSearchSessionTests : IDisposable
         var diagnostics = sessions.GetDiagnostics();
         Assert.Equal(2, diagnostics.ActiveSessions); Assert.Single(diagnostics.RetainedGenerations);
         Assert.Equal(2, diagnostics.RetainedGenerations[0].SessionCount); Assert.True(diagnostics.RetainedGenerations[0].RetainedBytes > 0);
+        Assert.Equal(searchers.UsingSearcher(static searcher => searcher.SnapshotRetainedBytes), diagnostics.RetainedGenerations[0].RetainedBytes);
     }
 
     [Fact]
@@ -245,6 +323,27 @@ public sealed class StableSearchSessionTests : IDisposable
         using var sessions = new SearchSessionManager(searchers, new SearchSessionOptions { MaximumRetainedBytes = 1 });
         AssertFailure(SearchSessionFailureReason.ResourceLimit, () => sessions.OpenSession());
         Assert.Equal(0, sessions.GetDiagnostics().ActiveSessions);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CursorForADocumentOutsideTheSnapshot_IsRefusedAsIncompatible(bool sorted)
+    {
+        // Without a key a cursor can be changed by whoever holds it.
+        using var directory = new MMapDirectory(_path); using var searchers = new SearcherManager(directory);
+        using var sessions = new SearchSessionManager(searchers); using var session = sessions.OpenSession();
+        var query = new TermQuery("body", "common");
+        SortField[] sorts = [sorted ? SortField.DocId : SortField.Score];
+        var codec = new SearchCursorCodec(4096, key: null);
+        SearchCursorData valid = codec.Decode(session.Search(query, 1, sorts: sorts).NextCursor!);
+        int documents = searchers.UsingSearcher(static searcher => searcher.Stats.TotalDocCount);
+
+        foreach (int document in new[] { documents, documents + 1, int.MaxValue })
+        {
+            string cursor = codec.Encode(valid with { After = new ScoreDoc(document, valid.After.Score), SortValues = sorted ? [CursorSortValue.FromInt64(SortFieldType.DocId, document)] : valid.SortValues });
+            Assert.Equal(SearchSessionFailureReason.IncompatibleCursor, Assert.Throws<SearchSessionException>(() => session.Search(query, 1, cursor, sorts)).Reason);
+        }
     }
 
     [Fact]
@@ -260,6 +359,33 @@ public sealed class StableSearchSessionTests : IDisposable
             var exception = Record.Exception(() => session.Search(query, 2, token));
             Assert.IsType<SearchSessionException>(exception);
         }
+        // A cursor that was changed and then signed with the right key is read as far as it goes.
+        byte[] key = [.. Enumerable.Repeat((byte)7, 32)];
+        string valid = session.Search(query, 1).NextCursor!;
+        byte[] payload = Decode(valid.Split('.')[0]);
+        Assert.Equal(valid, Sign(payload));
+        for (int length = 0; length < payload.Length; length++)
+            Assert.IsType<SearchSessionException>(Record.Exception(() => session.Search(query, 2, Sign(payload[..length]))));
+        int accepted = 0;
+        for (int position = 0; position < payload.Length; position++)
+        {
+            foreach (byte flip in new byte[] { 0x01, 0x40, 0x80, 0xff })
+            {
+                byte[] changed = [.. payload];
+                changed[position] ^= flip;
+                var exception = Record.Exception(() => session.Search(query, 2, Sign(changed)));
+                if (exception is null)
+                    accepted++;
+                else
+                    Assert.IsType<SearchSessionException>(exception);
+            }
+        }
+        // Another place in the results is still a place: only the document, its score and the sort value can differ.
+        Assert.InRange(accepted, 1, 4 * 20);
+
+        string Sign(byte[] bytes) => $"{Encode(bytes)}.{Encode(System.Security.Cryptography.HMACSHA256.HashData(key, bytes))}";
+        static string Encode(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        static byte[] Decode(string text) => Convert.FromBase64String(text.Replace('-', '+').Replace('_', '/').PadRight((text.Length + 3) / 4 * 4, '='));
     }
 
     [Fact]

@@ -25,6 +25,15 @@ public sealed class PackageConsumerAssetsVerifierTests
         Assert.Equal(new[] { "LeanCorpus", "LeanCorpus.Compression.LZ4" }, verified.Select(static item => item.PackageId).Order(StringComparer.Ordinal));
         Assert.Equal(core.Sha256, verified.Single(item => item.PackageId == core.PackageId).Sha256);
         Assert.Equal(codec.Sha256, verified.Single(item => item.PackageId == codec.PackageId).Sha256);
+        // The hash is that of the restored file: a changed one is refused.
+        string cached = Assert.Single(Directory.GetFiles(directory.CacheRoot, "leancorpus.4.0.0.nupkg", SearchOption.AllDirectories));
+        File.AppendAllText(cached, "edited");
+        Assert.Throws<InvalidDataException>(() => PackageConsumerAssetsVerifier.Verify(assets, directory.CacheRoot, scenario,
+            new PackageManifestIndex("abc123", new Dictionary<string, PackageManifestPackage>(StringComparer.OrdinalIgnoreCase)
+            {
+                [core.PackageId] = core,
+                [codec.PackageId] = codec
+            })));
     }
 
     [Fact]

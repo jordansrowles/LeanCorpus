@@ -12,6 +12,9 @@ public sealed class TestOutcomeClassifierTests
         var result = TestOutcomeClassifier.Classify("Mtp", Process(OutcomeKind.Success, 0), MissingResults());
 
         Assert.Equal(TestExecutionOutcome.Incomplete, result);
+        // A file that is there and cannot be read is no better.
+        var malformed = new TestResultData(true, false, 0, 0, 0, 0, [], "malformed TRX");
+        Assert.Equal(TestExecutionOutcome.Incomplete, TestOutcomeClassifier.Classify("Mtp", Process(OutcomeKind.Success, 0), malformed));
     }
 
     [Fact]

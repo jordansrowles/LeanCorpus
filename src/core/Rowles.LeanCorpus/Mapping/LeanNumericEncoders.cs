@@ -42,7 +42,7 @@ public static class LeanNumericEncoders
     /// <param name="value">The encoded UTC tick value.</param>
     /// <returns>The decoded <see cref="DateTimeOffset"/> in UTC.</returns>
     public static DateTimeOffset FromUtcTicks(double value)
-        => new(checked((long)value), TimeSpan.Zero);
+        => new(Math.Min(checked((long)value), DateTimeOffset.MaxValue.UtcTicks), TimeSpan.Zero); // The largest value rounds up.
 
     /// <summary>Encodes a <see cref="DateOnly"/> as <see cref="DateOnly.DayNumber"/>.</summary>
     /// <param name="value">The date value to encode.</param>

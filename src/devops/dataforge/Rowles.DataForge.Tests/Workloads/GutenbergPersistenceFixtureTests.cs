@@ -22,6 +22,12 @@ public sealed class GutenbergPersistenceFixtureTests
         JsonElement matched = profiles.Single(profile => profile.GetProperty("id").GetString() == "matched-persistence");
         Assert.True(matched.TryGetProperty("leancorpus", out _), "Matched persistence must define LeanCorpus writer settings.");
         Assert.True(matched.TryGetProperty("lucene", out _), "Matched persistence must define Lucene writer settings.");
+        string[] settings = ["commit", "directory", "durableCommits", "maxBufferedDocs", "metadataSync", "ramBufferSizeMB", "ramPerThreadHardLimitMB", "useCompoundFile"];
+        foreach (JsonElement profile in profiles)
+        {
+            foreach (string engine in new[] { "leancorpus", "lucene" })
+                Assert.Equal(settings, profile.GetProperty(engine).EnumerateObject().Select(static setting => setting.Name).Order(StringComparer.Ordinal));
+        }
     }
 
     [Fact]
@@ -35,6 +41,9 @@ public sealed class GutenbergPersistenceFixtureTests
         var profiles = Assert.IsAssignableFrom<IEnumerable<string>>(profileSource.GetValue(null));
 
         Assert.Equal(new[] { "as-shipped-persistence", "matched-persistence" }, profiles);
+        // The benchmark runs with each of them.
+        var parameter = typeof(GutenbergIndexingBenchmarks).GetProperty(nameof(GutenbergIndexingBenchmarks.PersistenceProfile))!;
+        Assert.Equal("PersistenceProfiles", parameter.GetCustomAttribute<BenchmarkDotNet.Attributes.ParamsSourceAttribute>()!.Name);
     }
 
     [Fact]
@@ -112,7 +121,8 @@ public sealed class GutenbergPersistenceFixtureTests
             statistics);
 
         Assert.Contains("DirectionalPersistenceMismatch", directional);
-        Assert.DoesNotContain("DirectionalPersistenceMismatch", matched);
+        // Nothing else tells the two apart.
+        Assert.Equal(directional.Where(static flag => flag != "DirectionalPersistenceMismatch"), matched);
     }
 
     [Fact]
@@ -125,6 +135,7 @@ public sealed class GutenbergPersistenceFixtureTests
 
         Assert.IsType<EnglishAnalyser>(workerAnalyser);
         Assert.NotSame(analyser, workerAnalyser);
+        Assert.NotSame(workerAnalyser, threadLocalAnalyser.CreateThreadLocalAnalyser());
     }
 
     private static JsonDocument LoadFixture()

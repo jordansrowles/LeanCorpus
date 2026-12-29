@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Rowles.LeanCorpus.Codecs.PackedBkd.Internal;
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.Storage;
 
 namespace Rowles.LeanCorpus.Tests.Core.Codecs;
 
@@ -64,6 +65,43 @@ public sealed class PackedBkdBuilderTests
         var trees = Enum.GetValues<Shape>().Select(shape => new Reference(config, CreatePoints(shape, 257, 7))).ToArray();
         Assert.Contains(trees, static tree => tree.NeglectedSplits > 0);
         Assert.Contains(trees, static tree => tree.TightenedSplits > 0);
+    }
+
+    [Fact(DisplayName = "Packed BKD: A build through a file reads it in blocks, and gives the same tree with any budget")]
+    public void SpilledTree_IsTheSameWithAnyBudget()
+    {
+        const int Count = 20_000;
+        var config = new PackedBkdConfig(2, 2, 4, 64);
+        string directory = RepositoryTemporaryStorage.NewPath("chaos", "packed-bkd-");
+        try
+        {
+            string path = Path.Combine(directory, "tree.pbkd");
+            string spill = Path.Combine(directory, "spill");
+            Directory.CreateDirectory(spill);
+            // The documents come in descending order, so they have to be counted too.
+            var points = CreatePoints(Shape.Even, Count, 2).Select(static (point, i) => point with { Document = Count - 1 - i }).ToList();
+            Write(path, config, points, new PackedBkdBuildOptions(1L << 24));
+            byte[] expected = PackedBkdTestSupport.ReadBody(path);
+
+            var operations = new List<int>();
+            foreach (int budget in new[] { 12_000, 50_000, 150_000, 400_000, 1 << 24 })
+            {
+                var counter = new StorageStop(int.MaxValue);
+                using (new StorageFaultPlan(spill) { Stop = counter })
+                    Write(path, config, points, new PackedBkdBuildOptions(budget, spill, ForceSpill: true));
+                Assert.Equal(expected, PackedBkdTestSupport.ReadBody(path));
+                Assert.Empty(Directory.EnumerateFileSystemEntries(spill));
+                operations.Add(counter.Count);
+            }
+
+            // With room for the whole file, its blocks are read once. The other operations write the 313 leaves.
+            Assert.Equal(operations.OrderDescending(), operations);
+            Assert.InRange(operations[^1], 1, 400);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     #region Helpers

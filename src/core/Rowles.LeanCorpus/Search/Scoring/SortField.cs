@@ -54,6 +54,14 @@ public sealed class SortField
         XYOrigin = null;
     }
 
+    /// <summary>
+    /// Whether a document without the field sorts below every value, as null does in LINQ. Otherwise it sorts as
+    /// zero or empty text.
+    /// </summary>
+    internal bool MissingFirst { get; private init; }
+
+    internal SortField WithMissingFirst() => new(Type, FieldName, Descending, Selector) { MissingFirst = true };
+
     private SortField(
         SortFieldType type,
         string fieldName,
@@ -68,6 +76,9 @@ public sealed class SortField
         GeoOrigin = geoOrigin;
         XYOrigin = xyOrigin;
     }
+
+    /// <summary>Gets the name of the column that holds the exact points of <see cref="FieldName"/>.</summary>
+    internal string GeoPointValuesField => field ??= Document.Fields.GeoPointDocValues.GetFieldName(FieldName);
 
     /// <summary>Creates a numeric sort on the given field.</summary>
     public static SortField Numeric(string fieldName, bool descending = false)

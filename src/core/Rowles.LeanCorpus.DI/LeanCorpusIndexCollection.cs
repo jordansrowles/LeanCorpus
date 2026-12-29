@@ -43,10 +43,10 @@ public sealed class LeanCorpusIndexCollection
         definition.Validate();
         if (_definitions.ContainsKey(definition.Name))
             throw new ArgumentException($"A LeanCorpus index named '{definition.Name}' is already registered.", nameof(definition));
-        string path = definition.CanonicalPath;
+        string path = LeanCorpusIndexPaths.ResolveLinks(definition.CanonicalPath);
         foreach (LeanCorpusIndexDefinition existing in _definitions.Values)
         {
-            if (LeanCorpusIndexPaths.Comparer.Equals(existing.CanonicalPath, path))
+            if (LeanCorpusIndexPaths.Comparer.Equals(LeanCorpusIndexPaths.ResolveLinks(existing.CanonicalPath), path))
                 throw new ArgumentException($"The LeanCorpus indexes '{existing.Name}' and '{definition.Name}' use the same directory '{path}'.", nameof(definition));
         }
 

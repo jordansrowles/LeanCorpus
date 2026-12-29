@@ -47,6 +47,9 @@ public sealed class LeanField<TDocument, TValue> : IFieldDescriptor
     /// <summary>Whether the field is required by the generated schema.</summary>
     public bool IsRequired { get; }
 
+    /// <inheritdoc/>
+    public LeanNumericEncoding NumericEncoding { get; init; }
+
     /// <summary>Returns the field name; convenience for query helpers.</summary>
     /// <returns>The field name.</returns>
     public override string ToString() => Name;

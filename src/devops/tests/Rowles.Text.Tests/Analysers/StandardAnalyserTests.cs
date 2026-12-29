@@ -93,6 +93,9 @@ public class StandardAnalyserTests
     [InlineData(15)]
     [InlineData(16)]
     [InlineData(17)]
+    [InlineData(64)]
+    [InlineData(65)]
+    [InlineData(200)]
     public void Analyse_NonAsciiUppercaseToken_LowercasesRegardlessOfLength(int tokenLength)
     {
         string input = new('É', tokenLength);

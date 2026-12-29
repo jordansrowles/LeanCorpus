@@ -41,9 +41,11 @@ public sealed class BackupRestoreMatrixServiceTests
         var defaultNames = BackupRestoreMatrixService.GetEnvironmentOverrideNames(includeIterations: false);
         var configuredNames = BackupRestoreMatrixService.GetEnvironmentOverrideNames(includeIterations: true);
 
-        Assert.DoesNotContain("CHAOS_ITERATIONS", defaultNames);
-        Assert.Contains("CHAOS_ITERATIONS", configuredNames);
-        Assert.All(configuredNames, static name => Assert.False(string.IsNullOrWhiteSpace(name)));
+        Assert.Equal(
+            ["LEANCORPUS_BACKUP_COMPOUND", "LEANCORPUS_BACKUP_RESTORE_MEASUREMENT", "LEANCORPUS_BACKUP_SOURCE_COMMIT",
+                "LEANCORPUS_BACKUP_SOURCE_DURABLE", "LEANCORPUS_BACKUP_SOURCE_FINGERPRINT", "LEANCORPUS_BACKUP_TEMP_ROOT"],
+            defaultNames);
+        Assert.Equal(["CHAOS_ITERATIONS", .. defaultNames], configuredNames);
     }
 
     [Theory]
@@ -51,16 +53,27 @@ public sealed class BackupRestoreMatrixServiceTests
     [InlineData("net10.0", 0, null)]
     [InlineData("net11.0", 1, 0)]
     [InlineData("net10.0", int.MaxValue, null)]
-    public void RejectsInvalidMatrixOptionsBeforeCreatingArtifacts(string framework, int count, int? iterations)
+    public async Task RejectsInvalidMatrixOptionsBeforeCreatingArtifacts(string framework, int count, int? iterations)
     {
-        var error = BackupRestoreMatrixService.ValidateOptions(new BackupRestoreMatrixOptions
+        using var checkout = MatrixCheckout.Create();
+        var runner = new FailingMatrixChildProcessRunner(checkout.Root);
+        var artifactPaths = new ArtifactPaths(checkout.Root);
+        var options = new BackupRestoreMatrixOptions
         {
             Framework = framework,
             Count = count,
             Iterations = iterations
-        });
+        };
 
-        Assert.NotNull(error);
+        var result = await CreateService(artifactPaths, runner, new string('a', 40))
+            .RunAsync(checkout.Identity, options, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OutcomeKind.ValidationFailure, result.CommandResult.Outcome);
+        Assert.Equal(BackupRestoreMatrixService.ValidateOptions(options), result.CommandResult.Details);
+        Assert.NotNull(result.CommandResult.Details);
+        Assert.Null(result.Manifest);
+        Assert.Empty(runner.ChildRequests);
+        Assert.False(Directory.Exists(artifactPaths.ArtifactRoot));
     }
 
     [Fact]
@@ -77,20 +90,9 @@ public sealed class BackupRestoreMatrixServiceTests
             files = new[] { new { path = Path.GetRelativePath(checkout.Root, checkout.ProjectPath).Replace('\\', '/'), sha256 = projectHash } }
         }), TestContext.Current.CancellationToken);
 
-        var suites = ImmutableDictionary.Create<string, TestSuiteConfiguration>(StringComparer.OrdinalIgnoreCase)
-            .Add("core", new TestSuiteConfiguration("Core", "src/tests/Fake.Core.Tests.csproj", "Mtp",
-                ["net10.0"], "net10.0", false, ["Trx"], null, null, null));
-        var configuration = new DevOpsConfiguration(suites,
-            ImmutableDictionary.Create<string, CodeAreaConfiguration>(StringComparer.OrdinalIgnoreCase),
-            ImmutableDictionary.Create<string, BenchmarkProjectConfiguration>(StringComparer.OrdinalIgnoreCase),
-            ImmutableDictionary.Create<string, BenchmarkSuiteConfiguration>(StringComparer.OrdinalIgnoreCase),
-            ImmutableDictionary.Create<string, BenchmarkStrategyConfiguration>(StringComparer.OrdinalIgnoreCase),
-            ImmutableDictionary.Create<string, ImmutableArray<string>>(StringComparer.OrdinalIgnoreCase),
-            ImmutableDictionary.Create<string, BenchmarkGroupConfiguration>(StringComparer.OrdinalIgnoreCase));
         var processRunner = new FailingMatrixChildProcessRunner(checkout.Root);
         var artifactPaths = new ArtifactPaths(checkout.Root);
-        var service = new BackupRestoreMatrixService(configuration, artifactPaths, processRunner,
-            new FixedSdkResolver(), new FixedProvenanceReader(commit));
+        var service = CreateService(artifactPaths, processRunner, commit);
         var environmentNames = BackupRestoreMatrixService.GetEnvironmentOverrideNames(includeIterations: true);
         var environmentBefore = environmentNames.ToDictionary(static name => name,
             static name => Environment.GetEnvironmentVariable(name), StringComparer.Ordinal);
@@ -132,6 +134,7 @@ public sealed class BackupRestoreMatrixServiceTests
         foreach (var name in environmentNames)
         {
             Assert.Equal(environmentBefore[name], Environment.GetEnvironmentVariable(name));
+            Assert.Equal(environmentBefore[name], processRunner.EnvironmentDuringTheChild[name]);
         }
     }
 
@@ -171,6 +174,22 @@ public sealed class BackupRestoreMatrixServiceTests
                 TestContext.Current.CancellationToken));
             Assert.Equal(manifest.RunId.ToString("D"), childManifest.RootElement.GetProperty("parentRunId").GetString());
         }
+    }
+
+    private static BackupRestoreMatrixService CreateService(ArtifactPaths artifactPaths, IProcessRunner processRunner, string commit)
+    {
+        var suites = ImmutableDictionary.Create<string, TestSuiteConfiguration>(StringComparer.OrdinalIgnoreCase)
+            .Add("core", new TestSuiteConfiguration("Core", "src/tests/Fake.Core.Tests.csproj", "Mtp",
+                ["net10.0"], "net10.0", false, ["Trx"], null, null, null));
+        var configuration = new DevOpsConfiguration(suites,
+            ImmutableDictionary.Create<string, CodeAreaConfiguration>(StringComparer.OrdinalIgnoreCase),
+            ImmutableDictionary.Create<string, BenchmarkProjectConfiguration>(StringComparer.OrdinalIgnoreCase),
+            ImmutableDictionary.Create<string, BenchmarkSuiteConfiguration>(StringComparer.OrdinalIgnoreCase),
+            ImmutableDictionary.Create<string, BenchmarkStrategyConfiguration>(StringComparer.OrdinalIgnoreCase),
+            ImmutableDictionary.Create<string, ImmutableArray<string>>(StringComparer.OrdinalIgnoreCase),
+            ImmutableDictionary.Create<string, BenchmarkGroupConfiguration>(StringComparer.OrdinalIgnoreCase));
+        return new BackupRestoreMatrixService(configuration, artifactPaths, processRunner,
+            new FixedSdkResolver(), new FixedProvenanceReader(commit));
     }
 
     private sealed class MatrixCheckout : IDisposable
@@ -223,6 +242,9 @@ public sealed class BackupRestoreMatrixServiceTests
 
         public List<ProcessRequest> ChildRequests { get; } = [];
 
+        /// <summary>This process's own variables at the moment the child was started.</summary>
+        public Dictionary<string, string?> EnvironmentDuringTheChild { get; } = new(StringComparer.Ordinal);
+
         public async Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(request.StandardOutputLogPath)!);
@@ -245,6 +267,8 @@ public sealed class BackupRestoreMatrixServiceTests
             }
 
             ChildRequests.Add(request);
+            foreach (string name in BackupRestoreMatrixService.GetEnvironmentOverrideNames(includeIterations: true))
+                EnvironmentDuringTheChild[name] = Environment.GetEnvironmentVariable(name);
             await File.WriteAllTextAsync(request.StandardOutputLogPath, "simulated child test failure", cancellationToken);
             return Result(request, OutcomeKind.CommandFailure, 1, ["simulated child test failure"]);
         }

@@ -96,7 +96,7 @@ public sealed class Tokeniser : IShareableSpanTokeniser
         }
     }
 
-    // ─────────────────────────── SIMD paths ───────────────────────────
+    #region SIMD paths
 
     private static void TokeniseSimd(ReadOnlySpan<char> input, ISpanTokenSink sink)
     {
@@ -361,4 +361,6 @@ public sealed class Tokeniser : IShareableSpanTokeniser
         // Scalar tail for remaining < 8 characters.
         ScalarTailOffsets(input, ref i, ref pendingStart, length, offsets);
     }
+
+    #endregion
 }

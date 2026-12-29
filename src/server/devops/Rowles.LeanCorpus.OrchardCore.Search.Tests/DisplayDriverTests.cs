@@ -101,6 +101,7 @@ public sealed class DisplayDriverTests
         Assert.True(edit.Updater.ModelState.IsValid);
         using var repaired = JsonDocument.Parse(query.Schema);
         Assert.Equal("Search", repaired.RootElement.GetProperty("index").GetString());
+        Assert.Equal("""{"type":"exists","field":"Title"}""", JsonSerializer.Serialize(repaired.RootElement.GetProperty("query")));
     }
 
     [Fact]

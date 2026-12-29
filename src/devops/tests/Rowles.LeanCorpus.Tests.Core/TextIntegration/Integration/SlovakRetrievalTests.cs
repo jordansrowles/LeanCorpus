@@ -91,6 +91,11 @@ public sealed class SlovakRetrievalTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(stemmed.Select(static t => (t.StartOffset, t.EndOffset, t.PositionIncrement)), unstemmed.Select(static t => (t.StartOffset, t.EndOffset, t.PositionIncrement)));
         Assert.Equal(["veľké", "domy", "meste", "školách"], unstemmed.Select(static t => t.Text));
         Assert.Equal(["veľk", "dom", "mest", "škol"], stemmed.Select(static t => t.Text));
+        foreach (string other in new[] { "Nie je to pravda, či áno?", "V meste; na školách (a v dome)!", "Otcovi 25 rokov - kostiach.", "a na v" })
+        {
+            Assert.Equal(Analyse(AnalyserFactory.Create("sk"), other).Select(static t => (t.StartOffset, t.EndOffset, t.PositionIncrement)),
+                Analyse(AnalyserFactory.Create("sk", stemmer: null), other).Select(static t => (t.StartOffset, t.EndOffset, t.PositionIncrement)));
+        }
     }
 
     private static List<(string Family, string[] Forms)> LoadJoinFamilies()

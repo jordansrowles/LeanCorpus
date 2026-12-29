@@ -33,7 +33,7 @@ public class PhraseQueryScaleTest(ITestOutputHelper output) : IDisposable
     [InlineData(1000)]
     [InlineData(10000)]
     [InlineData(50000)]
-    public void PhraseQuery_ThreeWords_LargeCorpus_ReturnsResults(int docCount)
+    public void PhraseQuery_TwoAndThreeWords_LargeCorpus_ReturnsTheExactDocuments(int docCount)
     {
         var path = RepositoryTemporaryStorage.NewPath("tests", "leancorpus-phrase3-");
         Directory.CreateDirectory(path);
@@ -47,12 +47,14 @@ public class PhraseQueryScaleTest(ITestOutputHelper output) : IDisposable
             MaxQueuedDocs = 0  // disable backpressure for single-threaded test
         });
 
+        // All have the three words, but only one in three has them next to each other in order.
+        string[] middles = ["alpha beta gamma", "beta alpha gamma", "gamma alpha beta"];
         var sw = System.Diagnostics.Stopwatch.StartNew();
         for (int i = 0; i < docCount; i++)
         {
             var doc = new LeanDocument();
             doc.Add(new StringField("id", i.ToString()));
-            doc.Add(new TextField("body", $"prefix{i % 10} alpha beta gamma suffix{i % 7}"));
+            doc.Add(new TextField("body", $"prefix{i % 10} {middles[i % 3]} suffix{i % 7}"));
             writer.AddDocument(doc);
         }
         output.WriteLine($"N={docCount}: AddDocument took {sw.ElapsedMilliseconds}ms");
@@ -64,15 +66,14 @@ public class PhraseQueryScaleTest(ITestOutputHelper output) : IDisposable
         var searcher = new IndexSearcher(dir);
 
         sw.Restart();
-        var results2 = searcher.Search(new PhraseQuery("body", ["alpha", "beta"]), 10, TestContext.Current.CancellationToken);
+        var results2 = searcher.Search(new PhraseQuery("body", ["alpha", "beta"]), docCount, TestContext.Current.CancellationToken);
         output.WriteLine($"N={docCount}: 2-word phrase hits={results2.TotalHits} took {sw.ElapsedMilliseconds}ms");
-        Assert.True(results2.TotalHits > 0);
+        results2.AssertDocuments([.. Enumerable.Range(0, docCount).Where(static document => document % 3 != 1)]);
 
         sw.Restart();
-        var results3 = searcher.Search(new PhraseQuery("body", ["alpha", "beta", "gamma"]), 10, TestContext.Current.CancellationToken);
+        var results3 = searcher.Search(new PhraseQuery("body", ["alpha", "beta", "gamma"]), docCount, TestContext.Current.CancellationToken);
         output.WriteLine($"N={docCount}: 3-word phrase hits={results3.TotalHits} took {sw.ElapsedMilliseconds}ms");
-        Assert.True(results3.TotalHits > 0);
-        Assert.Equal(docCount, results3.TotalHits);
+        results3.AssertDocuments([.. Enumerable.Range(0, docCount).Where(static document => document % 3 == 0)]);
 
         searcher.Dispose();
     }

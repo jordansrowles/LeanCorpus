@@ -93,6 +93,41 @@ internal sealed class BoundedLruCache<TKey, TValue> : IDisposable, ILifetimeLeas
         return lease;
     }
 
+    /// <summary>
+    /// Returns the loaded values that <paramref name="share"/> accepts, the longest unused first. The values stay in this
+    /// cache too, so <paramref name="share"/> must make sure that a value outlives its disposal here.
+    /// </summary>
+    internal List<(TKey Key, TValue Value)> ShareLoaded(Func<TKey, TValue, bool> share)
+    {
+        var shared = new List<(TKey, TValue)>();
+        lock (_lock)
+        {
+            for (var node = _lru.Last; node is not null; node = node.Previous)
+            {
+                if (node.Value.TryGetCreated(out var value) && share(node.Value.Key, value))
+                    shared.Add((node.Value.Key, value));
+            }
+        }
+
+        return shared;
+    }
+
+    /// <summary>Takes over a loaded value, which this cache disposes in its turn.</summary>
+    internal void Add(TKey key, TValue value)
+    {
+        var entry = new Entry(key, () => value) { LeaseCount = 1 };
+        lock (_lock)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _entries.Add(key, entry);
+            entry.Node = _lru.AddFirst(entry);
+        }
+
+        entry.GetValue();
+        entry.MarkLoaded();
+        Release(entry);
+    }
+
     private void RetireFailedAcquire(Entry entry)
     {
         List<TValue>? toDispose = null;

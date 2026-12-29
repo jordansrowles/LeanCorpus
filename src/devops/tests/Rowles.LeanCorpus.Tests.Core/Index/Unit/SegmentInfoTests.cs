@@ -65,7 +65,7 @@ public sealed class SegmentInfoTests : IDisposable
         {
             SegmentId = "seg_0",
             DocCount = 5,
-            LiveDocCount = 5,
+            LiveDocCount = 3,
         };
         var path = Path.Combine(_dir, "seg_0.seg");
         info.WriteTo(path);
@@ -73,6 +73,7 @@ public sealed class SegmentInfoTests : IDisposable
         var loaded = SegmentInfo.ReadFrom(path);
         Assert.Equal("seg_0", loaded.SegmentId);
         Assert.Equal(5, loaded.DocCount);
+        Assert.Equal(3, loaded.LiveDocCount);
     }
 
     [Theory(DisplayName = "SegmentInfo.ReadFrom: Invalid Descriptor Metadata Is Rejected")]

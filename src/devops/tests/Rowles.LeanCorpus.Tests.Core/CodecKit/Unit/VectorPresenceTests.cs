@@ -133,6 +133,10 @@ public sealed class VectorPresenceTests
             Assert.Throws<InvalidOperationException>(() => QuantisedVectorWriter.WriteBBQ(path, 3, 2, vectors, new float[2]));
         }
         Assert.Throws<InvalidDataException>(() => VectorPresence.Create(3, new[] { 0, 0 }));
+        var source = new InMemoryVectorSource(new() { [0] = new float[2], [2] = new float[2] }, 2);
+        foreach (int[] ids in new int[][] { [0, 0], [-1], [3] })
+            Assert.Throws<InvalidDataException>(() => VectorWriter.WriteField(path, 3, 2, source, ids));
+        Assert.Throws<ArgumentException>(() => VectorWriter.WriteField(path, 3, 3, source, [0]));
         Assert.Throws<OverflowException>(() => VectorPresence.ByteCount(int.MaxValue));
         Assert.False(File.Exists(path));
     }

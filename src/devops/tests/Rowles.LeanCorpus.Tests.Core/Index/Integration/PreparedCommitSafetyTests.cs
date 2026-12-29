@@ -249,6 +249,40 @@ public sealed class PreparedCommitSafetyTests : IDisposable
 
     #region Missing files
 
+    [Fact(DisplayName = "Recovery: A commit whose segment has lost any of its files is not used")]
+    public void MissingFiles_StopRecovery()
+    {
+        string source = NewPath();
+        using (var directory = new MMapDirectory(source))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = false, MergePolicy = NoMergePolicy.Instance, DeletionPolicy = new KeepLastNCommitsPolicy(2) }))
+        {
+            writer.AddDocument(Book("first"));
+            writer.Commit();
+            var document = Book("second");
+            document.Add(new NumericField("price", 3.5));
+            document.Add(new Int64Field("pages", 320));
+            document.Add(new StringField("shelf", "history", stored: false, boost: 1f, StringDocValues.Sorted));
+            document.Add(new BinaryField("cover", new byte[] { 1, 2 }));
+            writer.AddDocument(document);
+            writer.Commit();
+        }
+
+        string[] recorded = [.. SegmentInfo.ReadFrom(Path.Combine(source, "seg_1.seg")).FormatVersions!.Keys];
+        Assert.Contains(recorded, static suffix => suffix.StartsWith(".dv", StringComparison.Ordinal));
+        foreach (string suffix in recorded)
+        {
+            string path = NewPath();
+            Directory.CreateDirectory(path);
+            foreach (string file in Directory.GetFiles(source))
+                File.Copy(file, Path.Combine(path, Path.GetFileName(file)));
+            File.Delete(Path.Combine(path, "seg_1" + suffix));
+
+            // Searches use the other files in place of a number tree that is missing or damaged.
+            int expected = suffix is ".bkd" or ".bkdl" ? 2 : 1;
+            Assert.True(expected == IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.Generation, suffix);
+        }
+    }
+
     [Theory(DisplayName = "Commits: A commit is refused when one of its files has gone, and the last one stays")]
     [InlineData(false, false, false)]
     [InlineData(false, true, false)]

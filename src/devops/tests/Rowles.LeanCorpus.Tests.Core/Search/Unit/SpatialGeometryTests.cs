@@ -7,14 +7,23 @@ public sealed class SpatialGeometryTests
     [Fact(DisplayName = "Geometry accepts finite boundaries and rejects non-finite coordinates")]
     public void Geometry_ValidatesFiniteBoundaries()
     {
-        Assert.Equal(new GeoPoint(-90, -180), new GeoPoint(-90, -180));
-        Assert.Equal(new GeoPoint(90, 180), new GeoPoint(90, 180));
-        Assert.Equal(new XYPoint(float.MinValue, float.MaxValue), new XYPoint(float.MinValue, float.MaxValue));
+        foreach (int sign in new[] { -1, 1 })
+        {
+            var corner = new GeoPoint(sign * 90, sign * 180);
+            Assert.Equal((sign * 90.0, sign * 180.0), (corner.Latitude, corner.Longitude));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new GeoPoint(sign * Math.BitIncrement(90.0), 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new GeoPoint(0, sign * Math.BitIncrement(180.0)));
+            var far = new XYPoint(sign * float.MaxValue, sign * float.MaxValue);
+            Assert.Equal((sign * float.MaxValue, sign * float.MaxValue), (far.X, far.Y));
+        }
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => new GeoPoint(double.NaN, 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new GeoPoint(0, double.PositiveInfinity));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XYPoint(float.NaN, 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XYPoint(0, float.NegativeInfinity));
+        foreach (float value in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => new GeoPoint(value, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new GeoPoint(0, value));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new XYPoint(value, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new XYPoint(0, value));
+        }
     }
 
     [Fact(DisplayName = "Geo geometry validates coordinates and canonicalises rings")]
@@ -49,11 +58,18 @@ public sealed class SpatialGeometryTests
         Assert.True(crossing.CrossesDateline);
         Assert.False(new GeoRectangle(-90, -180, 90, 180).CrossesDateline);
 
+        // A rectangle may be a line or a point.
+        Assert.False(new GeoRectangle(1, 2, 1, 2).CrossesDateline);
+        Assert.False(new GeoRectangle(1, 2, 3, 2).CrossesDateline);
+        Assert.Equal(new XYRectangle(1, 2, 1, 2), new XYRectangle(1, 2, 1, 2));
+        Assert.NotEqual(new XYRectangle(1, 2, 1, 2), new XYRectangle(1, 2, 1, 3));
+
         Assert.Equal(0, new GeoCircle(0, 0, 0).RadiusMetres);
         Assert.Equal(0, new XYCircle(0, 0, 0).Radius);
         Assert.Equal(new XYRectangle(-2, -1, 3, 4), new XYRectangle(-2, -1, 3, 4));
         Assert.Throws<ArgumentOutOfRangeException>(() => new GeoRectangle(1, 0, 0, 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => new XYRectangle(1, 0, 0, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XYRectangle(0, 1, 1, 0));
     }
 
     [Fact(DisplayName = "Line strings collapse duplicates and reject encoded degeneracy")]
@@ -119,6 +135,11 @@ public sealed class SpatialGeometryTests
             [[new GeoPoint(1, 1), new GeoPoint(1, 9), new GeoPoint(9, 9), new GeoPoint(9, 1)],
              [new GeoPoint(5, 5), new GeoPoint(5, 8), new GeoPoint(8, 8), new GeoPoint(8, 5)]]));
 
+        // A hole on the edge of the shell leaves no polygon around it.
+        Assert.Throws<ArgumentException>(() => new GeoPolygon(
+            [new GeoPoint(0, 0), new GeoPoint(0, 10), new GeoPoint(10, 10), new GeoPoint(10, 0)],
+            [[new GeoPoint(0, 5), new GeoPoint(3, 4), new GeoPoint(3, 6)]]));
+
         var polygon = new GeoPolygon(
             [new GeoPoint(0, 0), new GeoPoint(0, 20), new GeoPoint(20, 20), new GeoPoint(20, 0)],
             [[new GeoPoint(2, 2), new GeoPoint(2, 5), new GeoPoint(5, 5), new GeoPoint(5, 2)],
@@ -157,6 +178,7 @@ public sealed class SpatialGeometryTests
     public void XYGeometry_ValidatesAndCopies()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new XYPoint(float.NaN, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XYPoint(0, float.NaN));
         Assert.Throws<ArgumentOutOfRangeException>(() => new XYCircle(0, 0, -1));
 
         var input = new List<XYPoint>
@@ -168,6 +190,7 @@ public sealed class SpatialGeometryTests
 
         Assert.Equal(polygon.Shell[0], polygon.Shell[^1]);
         Assert.Contains(new XYPoint(0, 0), polygon.Shell);
+        Assert.DoesNotContain(new XYPoint(100, 100), polygon.Shell);
         Assert.True(SignedArea(polygon.Shell) > 0);
     }
 
@@ -185,8 +208,11 @@ public sealed class SpatialGeometryTests
         Assert.Throws<ArgumentException>(() => new GeoGeometryCollection([
             new GeoGeometryCollection([new GeoPoint(1, 2)])]));
 
-        var xy = new XYGeometryCollection([new XYPoint(1, 2), new XYCircle(3, 4, 5)]);
-        Assert.Equal(2, xy.Geometries.Count);
+        var xyGeometries = new List<IXYGeometry> { new XYPoint(1, 2), new XYCircle(3, 4, 5) };
+        var xy = new XYGeometryCollection(xyGeometries);
+        xyGeometries.Clear();
+        Assert.Equal([new XYPoint(1, 2), new XYCircle(3, 4, 5)], xy.Geometries);
+        Assert.Throws<NotSupportedException>(() => ((IList<IXYGeometry>)xy.Geometries)[0] = new XYPoint(0, 0));
         Assert.Throws<ArgumentException>(() => new XYGeometryCollection([]));
         Assert.Throws<ArgumentException>(() => new XYGeometryCollection([
             new XYGeometryCollection([new XYPoint(1, 2)])]));
@@ -220,8 +246,20 @@ public sealed class SpatialGeometryTests
     [Fact(DisplayName = "Coordinate encoders preserve sortable ordering")]
     public void EncodingUtils_PreserveSortableOrdering()
     {
-        Assert.True(GeoEncodingUtils.EncodeLatFloor(-10) < GeoEncodingUtils.EncodeLatFloor(10));
-        Assert.True(GeoEncodingUtils.EncodeLonCeil(-10) < GeoEncodingUtils.EncodeLonCeil(10));
+        // From one end to the other, in steps far larger than the encoding's own.
+        for (double latitude = -90; latitude < 90; latitude += 0.25)
+        {
+            Assert.True(GeoEncodingUtils.EncodeLatFloor(latitude) < GeoEncodingUtils.EncodeLatFloor(latitude + 0.25));
+            Assert.True(GeoEncodingUtils.EncodeLatCeil(latitude) < GeoEncodingUtils.EncodeLatCeil(latitude + 0.25));
+            Assert.True(GeoEncodingUtils.EncodeLonFloor(latitude * 2) < GeoEncodingUtils.EncodeLonFloor((latitude + 0.25) * 2));
+            Assert.True(GeoEncodingUtils.EncodeLonCeil(latitude * 2) < GeoEncodingUtils.EncodeLonCeil((latitude + 0.25) * 2));
+        }
+
+        float[] ordered = [float.MinValue, -1000.5f, -1, -0.5f, -float.Epsilon, 0, float.Epsilon, 0.5f, 1, 1000.5f, float.MaxValue];
+        byte[][] encoded = [.. ordered.Select(static value => { var bytes = new byte[4]; XYEncodingUtils.Encode(value, bytes); return bytes; })];
+        for (int i = 1; i < encoded.Length; i++)
+            Assert.True(encoded[i - 1].AsSpan().SequenceCompareTo(encoded[i]) < 0, $"{ordered[i - 1]} sorts before {ordered[i]}.");
+        Assert.Equal(ordered, encoded.Select(static bytes => XYEncodingUtils.Decode(bytes)));
 
         Span<byte> negative = stackalloc byte[4];
         Span<byte> positive = stackalloc byte[4];
@@ -251,6 +289,9 @@ public sealed class SpatialGeometryTests
         Assert.True(GeoEncodingUtils.DecodeLat(latitudeCeil) >= latitude);
         Assert.True(GeoEncodingUtils.DecodeLon(longitudeFloor) <= longitude);
         Assert.True(GeoEncodingUtils.DecodeLon(longitudeCeil) >= longitude);
+        Assert.Equal((latitudeFloor + 1, longitudeFloor + 1), (latitudeCeil, longitudeCeil));
+        Assert.Equal(latitude, GeoEncodingUtils.DecodeLat(latitudeFloor), 1e-6);
+        Assert.Equal(longitude, GeoEncodingUtils.DecodeLon(longitudeFloor), 1e-6);
         Assert.Equal(0, GeoEncodingUtils.HaversineDistance(0, 0, 0, 0));
         Assert.InRange(GeoEncodingUtils.HaversineDistance(0, 179, 0, -179), 220_000, 225_000);
         Assert.InRange(GeoEncodingUtils.HaversineDistance(0, 0, 0, 180), 20_000_000, 20_020_000);
@@ -260,7 +301,10 @@ public sealed class SpatialGeometryTests
     [Fact(DisplayName = "XY geometry provides validated Cartesian primitives")]
     public void XYGeometry_ProvidesValidatedPrimitives()
     {
-        Assert.Equal(new XYPoint(1, 2), new XYPoint(1, 2));
+        Assert.Equal((1f, 2f), (new XYPoint(1, 2).X, new XYPoint(1, 2).Y));
+        Assert.Equal(3, new XYCircle(1, 2, 3).Radius);
+        Assert.Equal([new XYPoint(0, 0), new XYPoint(1, 1)], new XYLineString([new XYPoint(0, 0), new XYPoint(1, 1)]).Points);
+        Assert.Equal(4, new XYPolygon([new XYPoint(0, 0), new XYPoint(2, 0), new XYPoint(1, 2)]).Shell.Count);
         Assert.Throws<ArgumentOutOfRangeException>(() => new XYCircle(0, 0, float.NaN));
         Assert.Throws<ArgumentException>(() => new XYLineString([new XYPoint(0, 0)]));
         Assert.Throws<ArgumentException>(() => new XYPolygon([
@@ -277,7 +321,17 @@ public sealed class SpatialGeometryTests
             new XYPoint(maximum, maximum),
             new XYPoint(-maximum, maximum)]);
 
-        Assert.Equal(5, polygon.Shell.Count);
+        Assert.Equal(
+            [new(-maximum, -maximum), new(maximum, -maximum), new(maximum, maximum), new(-maximum, maximum), new(-maximum, -maximum)],
+            polygon.Shell);
+
+        // The other way round is turned, which takes the sign of an area beyond the range of a float.
+        var clockwise = new XYPolygon([
+            new XYPoint(-maximum, -maximum),
+            new XYPoint(-maximum, maximum),
+            new XYPoint(maximum, maximum),
+            new XYPoint(maximum, -maximum)]);
+        Assert.True(clockwise.Shell.ToList().IndexOf(new XYPoint(maximum, -maximum)) < clockwise.Shell.ToList().IndexOf(new XYPoint(-maximum, maximum)));
     }
 
     [Fact(DisplayName = "XY sortable encoding canonicalises signed zero")]

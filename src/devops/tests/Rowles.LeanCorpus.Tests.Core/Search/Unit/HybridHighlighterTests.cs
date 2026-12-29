@@ -13,15 +13,15 @@ public sealed class HybridHighlighterTests
     [Fact]
     public void GetBestFragment_WithOffsets_DelegatesToTermVectorHighlighter()
     {
+        // Only the second "hello" is in the term vector, which the plain highlighter would not know.
         var termVectors = new List<TermVectorEntry>
         {
-            new("hello", 1, [0], StartOffsets: [0], EndOffsets: [5])
+            new("hello", 1, [1], StartOffsets: [6], EndOffsets: [11])
         };
         var query = new TermQuery("body", "hello");
 
-        string result = _hybrid.GetBestFragment("hello world", query, termVectors);
-
-        Assert.Equal("<b>hello</b> world", result);
+        Assert.Equal("hello <b>hello</b> world", _hybrid.GetBestFragment("hello hello world", query, termVectors));
+        Assert.Equal("<b>hello</b> <b>hello</b> world", _hybrid.GetBestFragment("hello hello world", query));
     }
 
     [Fact]
@@ -69,25 +69,24 @@ public sealed class HybridHighlighterTests
         };
         var query = new TermQuery("body", "missing");
 
-        string result = _hybrid.GetBestFragment("hello world", query, termVectors);
-
-        Assert.Equal("hello world", result);
+        Assert.Equal("hello world", _hybrid.GetBestFragment("hello world", query, termVectors));
+        Assert.Equal("hello...", _hybrid.GetBestFragment("hello world", query, termVectors, 5));
     }
 
     [Fact]
     public void GetBestFragment_PhraseWithOffsets_HighlightsPhraseTerm()
     {
+        // "search" stands alone at the start, and next to "engine" further on.
         var termVectors = new List<TermVectorEntry>
         {
-            new("search", 1, [3], StartOffsets: [14], EndOffsets: [20]),
-            new("engine", 1, [4], StartOffsets: [21], EndOffsets: [27])
+            new("search", 2, [0, 4], StartOffsets: [0, 21], EndOffsets: [6, 27]),
+            new("engine", 1, [5], StartOffsets: [28], EndOffsets: [34])
         };
         var query = new PhraseQuery("body", "search", "engine");
 
         string result = _hybrid.GetBestFragment(
-            "this is about search engine technology", query, termVectors);
+            "search this is about search engine technology", query, termVectors);
 
-        Assert.Contains("<b>search</b>", result);
-        Assert.Contains("<b>engine</b>", result);
+        Assert.Equal("search this is about <b>search</b> <b>engine</b> technology", result);
     }
 }

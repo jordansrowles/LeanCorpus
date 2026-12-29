@@ -15,10 +15,10 @@ public sealed class VectorExactMetricsTests : IClassFixture<TestDirectoryFixture
 
     public VectorExactMetricsTests(TestDirectoryFixture fixture) => _fixture = fixture;
 
-    [Fact(DisplayName = "Vector indexing does not emit retired HNSW build metrics")]
-    public void VectorIndexing_DoesNotEmitHnswBuildMetrics()
+    [Fact(DisplayName = "Vector indexing without a graph emits no graph build metrics")]
+    public void VectorIndexingWithoutAGraph_DoesNotEmitHnswBuildMetrics()
     {
-        string path = SubDir(nameof(VectorIndexing_DoesNotEmitHnswBuildMetrics));
+        string path = SubDir(nameof(VectorIndexingWithoutAGraph_DoesNotEmitHnswBuildMetrics));
         var metrics = new DefaultMetricsCollector();
         using var directory = new MMapDirectory(path);
         using (var writer = new IndexWriter(directory, new IndexWriterConfig { Metrics = metrics }))

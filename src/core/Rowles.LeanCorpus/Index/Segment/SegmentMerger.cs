@@ -261,8 +261,17 @@ public sealed class SegmentMerger
 
     private SegmentInfo? MergeSegments(List<SegmentInfo> segments, ref int nextSegmentOrdinal, int commitGeneration)
     {
+        var segmentIds = new HashSet<string>(segments.Count, StringComparer.Ordinal);
+        foreach (var segment in segments)
+        {
+            if (!segmentIds.Add(segment.SegmentId))
+                throw new ArgumentException($"Segment '{segment.SegmentId}' is listed more than once.", nameof(segments));
+        }
+
         VectorCodecFiles.EnsureCanCreate(_destinationVectorQuantisation);
         VectorMutationGuard.EnsureCanRewrite(_directory, segments);
+        foreach (var segment in segments)
+            FileContentChecker.EnsureMergeable(_directory, new SegmentDescriptor(segment), FileCatalog, MergeCancellation);
         // Open one SegmentReader per source segment up front and keep it open for the
         // whole merge. The merge has three passes (doc-id remap, field copy, norm copy)
         // and previously each opened its own SegmentReader, tripling mmap creation and
@@ -313,7 +322,15 @@ public sealed class SegmentMerger
                 static source => source.Seg.SegmentId, static source => source.DocIdMap, StringComparer.Ordinal);
             succeeded = true;
             activity?.SetTag("index.doc_count", merged.DocCount);
-            Metrics.RecordMerge(System.Diagnostics.Stopwatch.GetElapsedTime(startedAt), segments.Count);
+            try
+            {
+                Metrics.RecordMerge(System.Diagnostics.Stopwatch.GetElapsedTime(startedAt), segments.Count);
+            }
+            catch (Exception exception)
+            {
+                // The merge is finished. Losing it to a caller's metrics would leave its files behind.
+                Diagnostics.LeanCorpusActivitySource.TraceSwallowed(exception, "merge metrics");
+            }
             return merged;
         }
         finally
@@ -341,9 +358,9 @@ public sealed class SegmentMerger
             var vectorFields = vectorWriter.Write(plan, vectors,
                 BuildVectorGraphs
                     ? new SegmentMergeVectorWriter.GraphSettings(_graphConfig, _graphSeed, Metrics, MergeCancellation)
-                    : null);
+                    : null, () => Checkpoint("vectors"));
             Checkpoint("spatial");
-            SegmentMergeSpatialWriter.Write(plan, columns, spatial, BKDMaxLeafSize);
+            SegmentMergeSpatialWriter.Write(plan, columns, spatial, BKDMaxLeafSize, () => Checkpoint("spatial"));
             Checkpoint("finalise");
             return SegmentMergeFinaliser.Finish(plan, vectorFields, _directory, FileCatalog, _useCompoundFile, PackStatistics, Checkpoints);
         }

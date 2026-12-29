@@ -10,7 +10,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Search.Scoring;
 [Area(TestArea.Search)]
 public sealed class LanguageModelSimilarityTests
 {
-    // ── DirichletSimilarity ────────────────────────────────────────────────────
+    #region DirichletSimilarity
 
     [Fact]
     public void Dirichlet_RequiresCollectionStatistics()
@@ -38,7 +38,9 @@ public sealed class LanguageModelSimilarityTests
         Assert.True(float.IsFinite(s));
     }
 
-    // ── LMJelinekMercerSimilarity ──────────────────────────────────────────────
+    #endregion
+
+    #region LMJelinekMercerSimilarity
 
     [Fact]
     public void JelinekMercer_RequiresCollectionStatistics()
@@ -65,7 +67,9 @@ public sealed class LanguageModelSimilarityTests
         Assert.Equal(MathF.Log(5f / 100f), s, 1e-6f);
     }
 
-    // ── LMAbsoluteDiscountingSimilarity ────────────────────────────────────────
+    #endregion
+
+    #region LMAbsoluteDiscountingSimilarity
 
     [Fact]
     public void AbsoluteDiscounting_RequiresCollectionStatistics()
@@ -94,7 +98,9 @@ public sealed class LanguageModelSimilarityTests
         Assert.Equal(MathF.Log(0.7f * 50f * 0.02f / 50f), s, 1e-6f);
     }
 
-    // ── ISimilarity default interface methods ──────────────────────────────────
+    #endregion
+
+    #region ISimilarity default interface methods
 
     [Fact]
     public void Default_PrecomputeLmFactors_DelegatesToPrecomputeFactors()
@@ -121,7 +127,9 @@ public sealed class LanguageModelSimilarityTests
         Assert.Equal(classic, lm, 1e-6f);
     }
 
-    // ── Score fallback (without collection stats) ──────────────────────────────
+    #endregion
+
+    #region Score fallback (without collection stats)
 
     [Fact]
     public void Dirichlet_Score_ReturnsFiniteNonZero()
@@ -143,4 +151,6 @@ public sealed class LanguageModelSimilarityTests
         float s = LMAbsoluteDiscountingSimilarity.Instance.Score(5, 100, 12f, 200, 30);
         Assert.True(float.IsFinite(s) && s != 0f);
     }
+
+    #endregion
 }

@@ -295,7 +295,7 @@ public sealed class BooleanQueryCompositionTests(TestDirectoryFixture fixture) :
     public void TopLevelWholeIndexQueries_RemainSupported()
     {
         using var directory = new MMapDirectory(SubDir("top-level"));
-        Write(directory, multiSegment: true);
+        Write(directory, multiSegment: true, new IndexWriterConfig { StoreTermVectors = true });
         using var searcher = new IndexSearcher(directory);
 
         var rrf = new RrfQuery()
@@ -305,7 +305,7 @@ public sealed class BooleanQueryCompositionTests(TestDirectoryFixture fixture) :
 
         int vegan = searcher.Search(new TermQuery("id", "r1"), 1).ScoreDocs[0].DocId;
         var mlt = new MoreLikeThisQuery(vegan, ["title"], new MoreLikeThisParameters { MinTermFreq = 1, MinDocFreq = 1 });
-        searcher.Search(mlt, 10);
+        Assert.Contains("r3", Ids(searcher, searcher.Search(mlt, 10)));
 
         Assert.Throws<NotSupportedException>(() => searcher.Search(new UnknownQuery(), 10));
     }

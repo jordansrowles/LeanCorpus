@@ -174,10 +174,10 @@ internal static class SegmentMergePlanner
                         $"Cannot merge vector field '{field.FieldName}': segment '{segment.SegmentId}' has dimension {contract.Dimension}, " +
                         $"which differs from dimension {existing.Dimension} in segment '{firstSourceSegments[field.FieldName]}'.");
 
-                if (existing.Normalised != contract.Normalised)
-                    throw new InvalidDataException(
-                        $"Cannot merge vector field '{field.FieldName}': segment '{segment.SegmentId}' has Normalised={contract.Normalised}, " +
-                        $"which differs from Normalised={existing.Normalised} in segment '{firstSourceSegments[field.FieldName]}'.");
+                // NormaliseVectors can change between writers. Unit vectors are valid beside others, and cosine
+                // similarity does not depend on length, so the merged field keeps every vector as it is stored.
+                if (!contract.Normalised)
+                    contracts[field.FieldName] = contract;
             }
         }
 
@@ -425,11 +425,7 @@ internal static class SegmentMergePlanner
             switch (_field.Type)
             {
                 case SortFieldType.Numeric:
-                    if (_reader.TryGetSortedNumericDocValues(_field.FieldName, oldDocId, out var sortedNumericValues)
-                        && sortedNumericValues.Count > 0)
-                        return MergeSortValue.Numeric(SegmentFlusher.SelectNumericValue(
-                            sortedNumericValues, _field.Selector));
-                    if (_reader.TryGetNumericValue(_field.FieldName, oldDocId, out double numericValue))
+                    if (_reader.TryGetNumericSortValue(_field.FieldName, oldDocId, _field.Selector, out double numericValue))
                         return MergeSortValue.Numeric(numericValue);
                     if (TryGetStoredSortValue(_reader, _field.FieldName, oldDocId, storedFieldFilter, out var numericStored))
                     {
@@ -443,11 +439,7 @@ internal static class SegmentMergePlanner
                     return MergeSortValue.Numeric(0);
 
                 case SortFieldType.Int64:
-                    if (_reader.TryGetSortedInt64DocValues(_field.FieldName, oldDocId, out var sortedInt64Values)
-                        && sortedInt64Values.Count > 0)
-                        return MergeSortValue.Int64(SegmentFlusher.SelectInt64Value(
-                            sortedInt64Values, _field.Selector));
-                    if (_reader.TryGetInt64Value(_field.FieldName, oldDocId, out long int64Value))
+                    if (_reader.TryGetInt64SortValue(_field.FieldName, oldDocId, _field.Selector, out long int64Value))
                         return MergeSortValue.Int64(int64Value);
                     if (TryGetStoredSortValue(_reader, _field.FieldName, oldDocId, storedFieldFilter, out var int64Stored))
                     {

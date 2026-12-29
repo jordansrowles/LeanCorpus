@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Rowles.LeanCorpus.Codecs.PackedBkd;
 using Rowles.LeanCorpus.Codecs.ShapeDocValues;
 using Rowles.LeanCorpus.Document;
@@ -16,6 +18,39 @@ namespace Rowles.LeanCorpus.Tests.Core.Index;
 [Area(TestArea.Index)]
 public sealed class SpatialShapeFieldTests
 {
+    [Fact(DisplayName = "Spatial shapes: A merge refuses a segment that names another kind than its shapes have")]
+    public void Merge_RefusesAKindThatTheShapesDoNotHave()
+    {
+        using var folder = RepositoryTemporaryStorage.CreateDirectory("tests", "shape-kind-");
+        string path = folder.Path;
+        using var directory = new MMapDirectory(path);
+        var config = new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance };
+        using (var writer = new IndexWriter(directory, config))
+        {
+            for (int id = 0; id < 2; id++)
+            {
+                var document = new LeanDocument();
+                document.Add(new LatLonShapeField("area", new GeoRectangle(id, id, id + 1, id + 1)));
+                writer.AddDocument(document);
+                writer.Commit();
+            }
+        }
+
+        OldIndexFormat.RemoveMetadataChecksums(path);
+        foreach (string file in Directory.GetFiles(path, "*.seg"))
+        {
+            var segment = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+            JsonNode field = Assert.Single(segment["SpatialFields"]!.AsArray())!;
+            field["Kind"] = field["Kind"]!.GetValueKind() == JsonValueKind.Number ? (int)SpatialFieldKind.XYShape : nameof(SpatialFieldKind.XYShape);
+            File.WriteAllText(file, segment.ToJsonString());
+        }
+
+        using var reopened = new IndexWriter(directory, config);
+        var refusal = Assert.Throws<InvalidDataException>(() => reopened.ForceMerge(1));
+        Assert.Contains("conflicts with segment spatial-field metadata", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(2, reopened.CommittedSegments.Count);
+    }
+
     [Fact(DisplayName = "Shape fields write stable Packed BKD values and persist spatial kinds")]
     public void ShapeFields_WriteShapePrimitivesAndFieldMetadata()
     {
@@ -55,8 +90,18 @@ public sealed class SpatialShapeFieldTests
                 value => Assert.Equal((uint)0, value.Primitive.ValueOrdinal),
                 value => Assert.Equal((uint)0, value.Primitive.ValueOrdinal),
                 value => Assert.Equal((uint)1, value.Primitive.ValueOrdinal));
-            Assert.All(geoValues.Values, static value => Assert.True(
-                value.Primitive.Kind is ShapePrimitiveKind.Triangle or ShapePrimitiveKind.Point));
+            // Two triangles make the rectangle (latitude -2 to 4, longitude -3 to 5), and the point is itself.
+            Assert.Equal([ShapePrimitiveKind.Triangle, ShapePrimitiveKind.Triangle], geoValues.Values.Where(static value => value.Primitive.ValueOrdinal == 0).Select(static value => value.Primitive.Kind));
+            Assert.Equal([(-3d, -2d), (-3d, 4d), (5d, -2d), (5d, 4d)], geoValues.Values.Where(static value => value.Primitive.ValueOrdinal == 0)
+                .SelectMany(static value => Corners(value.Primitive)).Distinct().Order());
+            var point = Assert.Single(geoValues.Values, static value => value.Primitive.ValueOrdinal == 1).Primitive;
+            Assert.Equal(ShapePrimitiveKind.Point, point.Kind);
+            Assert.Equal((20d, 10d), Corners(point)[0]);
+
+            var xyValues = new ShapeValueCollector(SpatialFieldKind.XYShape);
+            Assert.True(packedReader.Intersect("xy", ref xyValues));
+            Assert.Equal(["Line (3, 4) (5, 6)", "Point (1, 2)"], xyValues.Values.Select(static value =>
+                $"{value.Primitive.Kind} {string.Join(' ', Corners(value.Primitive).Distinct().Order())}").Order(StringComparer.Ordinal));
 
             using var searchDirectory = new MMapDirectory(directoryPath);
             using var searcher = new IndexSearcher(searchDirectory);
@@ -96,6 +141,16 @@ public sealed class SpatialShapeFieldTests
 
             using var packedReader = PackedBkdReader.Open(Assert.Single(Directory.GetFiles(directoryPath, "*.pbkd")));
             Assert.Equal(2, packedReader.GetFieldMetadata("shape").PointCount);
+
+            using var searchDirectory = new MMapDirectory(directoryPath);
+            using var searcher = new IndexSearcher(searchDirectory);
+            SegmentReader segment = Assert.Single(searcher.GetSegmentReaders());
+            Assert.Equal([(1f, 2f), (3f, 4f)], new[] { 0, 1 }.Select(doc =>
+            {
+                Assert.True(segment.TryGetBinaryDocValues("shape", doc, out var values));
+                byte[] value = Assert.Single(values);
+                return (XYEncodingUtils.Decode(value.AsSpan(0, 4)), XYEncodingUtils.Decode(value.AsSpan(4, 4)));
+            }));
         }
         finally
         {
@@ -194,6 +249,11 @@ public sealed class SpatialShapeFieldTests
             var mergedDocValues = new List<ShapePrimitive>();
             Assert.Equal(4, segmentReader.VisitShapeDocValuesPrimitives("area", multiDocId, mergedDocValues.Add));
             Assert.Equal([0u, 1u], mergedDocValues.Select(static primitive => primitive.ValueOrdinal).Distinct().Order());
+            foreach (var primitives in new[] { mergedDocValues, [.. values.Values.Where(value => value.DocId == multiDocId).Select(static value => value.Primitive)] })
+            {
+                Assert.Equal([(0d, 0d), (0d, 4d), (4d, 0d), (4d, 4d)], primitives.Where(static primitive => primitive.ValueOrdinal == 0).SelectMany(Corners).Distinct().Order());
+                Assert.Equal([(6d, 0d), (6d, 4d), (10d, 0d), (10d, 4d)], primitives.Where(static primitive => primitive.ValueOrdinal == 1).SelectMany(Corners).Distinct().Order());
+            }
         }
         finally
         {
@@ -355,6 +415,13 @@ public sealed class SpatialShapeFieldTests
             .Select(hit => searcher.GetStoredFields(hit.DocId)["id"][0])
             .Order(StringComparer.Ordinal)
             .ToArray();
+
+    private static (double X, double Y)[] Corners(ShapePrimitive primitive) =>
+    [
+        (Math.Round(primitive.A.X, 5), Math.Round(primitive.A.Y, 5)),
+        (Math.Round(primitive.B.X, 5), Math.Round(primitive.B.Y, 5)),
+        (Math.Round(primitive.C.X, 5), Math.Round(primitive.C.Y, 5)),
+    ];
 
     private static string CreateDirectoryPath()
     {

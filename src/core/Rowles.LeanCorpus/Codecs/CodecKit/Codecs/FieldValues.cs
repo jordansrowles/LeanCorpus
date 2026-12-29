@@ -1,7 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-
-namespace Rowles.LeanCorpus.Codecs.CodecKit.Codecs;
+﻿namespace Rowles.LeanCorpus.Codecs.CodecKit.Codecs;
 
 /// <summary>
 /// Provides named access to the decoded field values inside a
