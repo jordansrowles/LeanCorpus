@@ -343,7 +343,7 @@ internal sealed class PackageBuildService(
         }
 
         var current = artifactPaths.ArtifactRoot;
-        foreach (var segment in relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]))
+        foreach (var segment in relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
         {
             current = Path.Combine(current, segment);
             if (!Directory.Exists(current) && !File.Exists(current))
