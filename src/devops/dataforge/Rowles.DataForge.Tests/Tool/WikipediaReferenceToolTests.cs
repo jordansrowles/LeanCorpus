@@ -143,14 +143,25 @@ public sealed class WikipediaReferenceToolTests
             Assert.Equal("abc", File.ReadAllText(truncatedPath + ".partial", Encoding.ASCII));
 
             var badPath = Path.Combine(root, WikipediaReferenceContract.PrimaryFilename);
+            File.WriteAllText(badPath, "stale!", Encoding.ASCII);
             var badHandler = new StubHandler((_, _) => Task.FromResult(Response(HttpStatusCode.OK, "badbad")));
             using (var client = new HttpClient(badHandler))
             {
                 Assert.Throws<InvalidDataException>(() => new WikipediaReferenceDownloader(client).DownloadVerifiedFileAsync(
                     WikipediaReferenceContract.PrimaryFilename, badPath, 6, Sha1("good!!"), false, CancellationToken.None).GetAwaiter().GetResult());
             }
+            Assert.Equal("stale!", File.ReadAllText(badPath + ".invalid-" + Sha1("stale!")[..12]));
             Assert.False(File.Exists(badPath));
             Assert.Single(Directory.EnumerateFiles(root, Path.GetFileName(badPath) + ".partial.invalid-*"));
+
+            File.WriteAllText(badPath, "old", Encoding.ASCII);
+            using var forced = new HttpClient(new StubHandler((_, _) => Task.FromResult(Response(HttpStatusCode.OK, "new"))));
+            Assert.Throws<InvalidDataException>(() => new WikipediaReferenceDownloader(forced).DownloadVerifiedFileAsync(
+                WikipediaReferenceContract.PrimaryFilename, badPath, 3, Sha1("abc"), true, CancellationToken.None).GetAwaiter().GetResult());
+            Assert.False(File.Exists(badPath));
+            Assert.False(File.Exists(badPath + ".partial"));
+            Assert.False(File.Exists(badPath + ".invalid-" + Sha1("old")[..12]));
+            Assert.False(File.Exists(badPath + ".partial.invalid-" + Sha1("new")[..12]));
         });
     }
 
@@ -388,6 +399,9 @@ public sealed class WikipediaReferenceToolTests
             var firstResult = WikipediaReferenceBuilder.BuildFixture(cache, first, 2);
             var secondResult = WikipediaReferenceBuilder.BuildFixture(cache, second, 2);
 
+            var licence = Path.Combine(RepositoryTemporaryStorage.RepositoryRoot, "src", "devops", "dataforge",
+                "Rowles.DataForge.Tool", "Licenses", "CC-BY-SA-4.0.txt");
+            Assert.Equal(File.ReadAllBytes(licence), File.ReadAllBytes(Path.Combine(first, "LICENSES", "CC-BY-SA-4.0.txt")));
             Assert.Equal(firstResult.Manifest.ContentSha256, secondResult.Manifest.ContentSha256);
             Assert.Equal(File.ReadAllBytes(Path.Combine(first, "records.ndjson")), File.ReadAllBytes(Path.Combine(second, "records.ndjson")));
             Assert.Equal(File.ReadAllBytes(Path.Combine(first, "manifest.json")), File.ReadAllBytes(Path.Combine(second, "manifest.json")));

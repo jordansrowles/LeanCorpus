@@ -62,6 +62,11 @@ public sealed class ManifestTests
             Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest() with { ArtefactSha256 = hash }));
         }
 
+        Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest() with { Seed = null }));
+        Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest() with { ProfileId = new string('é', 65) }));
+        Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest(dependencies: [new DataForgeDependencyVersion("name", " ")])));
+        Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest(parameters: [new DataForgeParameter("key", new string('é', 513))])));
+
         const long largestRecord = 4_194_305;
         foreach (long bytes in new[] { 0, -1, 2 * largestRecord + 1 })
             Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest() with { RecordCount = 2, LogicalByteCount = bytes }));

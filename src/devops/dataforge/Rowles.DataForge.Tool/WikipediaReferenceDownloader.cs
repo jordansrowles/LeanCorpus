@@ -135,10 +135,7 @@ public sealed class WikipediaReferenceDownloader(HttpClient httpClient)
                 string.Equals(await Sha1Async(destination, cancellationToken).ConfigureAwait(false), expectedSha1, StringComparison.Ordinal))
                 return;
             var badHash = await Sha1Async(destination, cancellationToken).ConfigureAwait(false);
-            if (force)
-                File.Delete(destination);
-            else
-                File.Move(destination, destination + ".invalid-" + badHash[..12], overwrite: true);
+            DiscardInvalidFile(destination, badHash, force);
         }
 
         var partialPath = destination + ".partial";
@@ -189,14 +186,19 @@ public sealed class WikipediaReferenceDownloader(HttpClient httpClient)
         var actualSha1 = await Sha1Async(partialPath, cancellationToken).ConfigureAwait(false);
         if (!string.Equals(actualSha1, expectedSha1, StringComparison.Ordinal))
         {
-            if (force)
-                File.Delete(partialPath);
-            else
-                File.Move(partialPath, partialPath + ".invalid-" + actualSha1[..12], overwrite: true);
+            DiscardInvalidFile(partialPath, actualSha1, force);
             throw new InvalidDataException($"SHA-1 mismatch for '{filename}': expected {expectedSha1}, actual {actualSha1}.");
         }
         File.Move(partialPath, destination, overwrite: true);
         }
+    }
+
+    private static void DiscardInvalidFile(string path, string hash, bool force)
+    {
+        if (force)
+            File.Delete(path);
+        else
+            File.Move(path, path + ".invalid-" + hash[..12], overwrite: true);
     }
 
     private async Task<HttpResponseMessage> SendPinnedGetAsync(string filename, long? rangeStart, CancellationToken cancellationToken)
