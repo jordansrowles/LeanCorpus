@@ -16,3 +16,4 @@
 ### Fixed
 
 - `SearchStreaming`, and `Search` with `StreamResults`, prepare vector, fuzzy, prefix and wildcard queries once per search. Before, that work was repeated for every segment when results were read from different async methods, or when two streams were read in turns. The results were right, only slower. ([82b8892a8](https://github.com/jordansrowles/LeanCorpus/commit/82b8892a86d6110c1b8c459ce4642b31b255fa05))
+- Errors for a wrong ranking weight, a missing similarity or a missing codec catalogue name the setting that is wrong. ([e9bba863e](https://github.com/jordansrowles/LeanCorpus/commit/e9bba863e3fcec2c034645b02eb35a8454f6bce7))
