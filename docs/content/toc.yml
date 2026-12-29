@@ -376,3 +376,5 @@
           href: about/repository-overview.md
         - name: Why LeanCorpus?
           href: why-leancorpus.md
+        - name: Built with LeanCorpus
+          href: about/built-with-leancorpus.md
