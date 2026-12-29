@@ -31,6 +31,11 @@ public sealed class CodecStackFuzzTests : IClassFixture<ChaosDirectoryFixture>
         byte[] decoded = Codec.Decode(outer, encoded);
 
         Assert.Equal(payload, decoded);
+        Assert.Equal(payload, encoded[^(payload.Length + 4)..^4]);
+
+        byte[] damaged = [.. encoded];
+        damaged[encoded.Length - 1 - payload[0] % (payload.Length + 4)] ^= 0x10;
+        Assert.Throws<ChecksumMismatchException>(() => Codec.Decode(outer, damaged));
     }
 
     [Property(MaxTest = 30)]
@@ -46,40 +51,37 @@ public sealed class CodecStackFuzzTests : IClassFixture<ChaosDirectoryFixture>
         byte[] decoded = Codec.Decode(outer, encoded);
 
         Assert.Equal(payload, decoded);
+        Assert.Equal(Codec.EncodeToArray(inner, payload), encoded[4..]);
+
+        byte[] damaged = [.. encoded];
+        damaged[payload.Length % 4] ^= 0x10; // in the checksum, as the decompressor may refuse a damaged body first
+        Assert.Throws<ChecksumMismatchException>(() => Codec.Decode(outer, damaged));
     }
 
-    [Fact(DisplayName = "Deeply nested codecs approaching MaxNestingDepth succeeds")]
+    [Fact(DisplayName = "Codecs may be nested to MaxNestingDepth")]
     public void DeepNesting_NearMaxDepth_Succeeds()
     {
-        // Nest LengthPrefixed 30 levels deep (default MaxNestingDepth=64)
-        var codec = Codec.BytesOwnedRemaining();
-        for (int i = 0; i < 30; i++)
-            codec = Codec.LengthPrefixed(Codec.VarUInt32, codec, TrailingDataPolicy.Allow);
-
         byte[] payload = [0x42];
-        byte[] encoded = Codec.EncodeToArray(codec, payload);
-        byte[] decoded = Codec.Decode(codec, encoded);
+        int limit = CodecOptions.Default.MaxNestingDepth;
+        Assert.Equal(64, limit);
+        var codec = Nested(limit);
 
-        Assert.Equal(payload, decoded);
+        Assert.Equal(payload, Codec.Decode(codec, Codec.EncodeToArray(codec, payload)));
     }
 
-    [Fact(DisplayName = "Exceeding MaxNestingDepth throws DepthExceeded")]
-    public void ExceedMaxNestingDepth_Throws()
+    [Theory(DisplayName = "Exceeding MaxNestingDepth throws DepthExceeded")]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(64)]
+    public void ExceedMaxNestingDepth_Throws(int limit)
     {
-        var opts = new CodecOptions { MaxNestingDepth = 1 };
+        var options = new CodecOptions { MaxNestingDepth = limit };
+        var allowed = Nested(limit);
+        var tooDeep = Nested(limit + 1);
 
-        // Nest 3 levels deep
-        var codec = Codec.BytesOwnedRemaining();
-        for (int i = 0; i < 3; i++)
-            codec = Codec.LengthPrefixed(Codec.VarUInt32, codec, TrailingDataPolicy.Allow);
-
-        byte[] payload = [0x01];
-        byte[] encoded = Codec.EncodeToArray(codec, payload); // encode is fine
-
-        var ex = Assert.Throws<LimitExceededException>(() =>
-            Codec.Decode(codec, encoded, options: opts));
-
-        Assert.Equal(CodecErrorCode.DepthExceeded, ex.ErrorCode);
+        Assert.Equal([1], Codec.Decode(allowed, Codec.EncodeToArray(allowed, [1]), options: options));
+        var error = Assert.Throws<LimitExceededException>(() => Codec.Decode(tooDeep, Codec.EncodeToArray(tooDeep, [1]), options: options));
+        Assert.Equal(CodecErrorCode.DepthExceeded, error.ErrorCode);
     }
 
     [Property(MaxTest = 30)]
@@ -95,6 +97,7 @@ public sealed class CodecStackFuzzTests : IClassFixture<ChaosDirectoryFixture>
         if (payload.Length <= frameSize)
         {
             byte[] encoded = Codec.EncodeToArray(codec, payload);
+            Assert.Equal([.. payload, .. new byte[frameSize - payload.Length]], encoded);
             byte[] decoded = Codec.Decode(codec, encoded);
             Assert.Equal(payload, decoded);
         }
@@ -103,5 +106,13 @@ public sealed class CodecStackFuzzTests : IClassFixture<ChaosDirectoryFixture>
             Assert.Throws<FrameOverflowException>(() =>
                 Codec.EncodeToArray(codec, payload));
         }
+    }
+
+    private static ICodec<byte[]> Nested(int depth)
+    {
+        var codec = Codec.BytesOwnedRemaining();
+        for (int i = 0; i < depth; i++)
+            codec = Codec.LengthPrefixed(Codec.VarUInt32, codec, TrailingDataPolicy.Allow);
+        return codec;
     }
 }

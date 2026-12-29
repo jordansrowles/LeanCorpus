@@ -59,7 +59,10 @@ public sealed class GoldenProfileTests
             var options = new DataForgeGenerationOptions(42, 3);
             _ = DataForgeMaterialiser.Materialise(profile, options, directory);
             Assert.Throws<IOException>(() => DataForgeMaterialiser.Materialise(profile, options, directory));
-            _ = DataForgeMaterialiser.Materialise(profile, options, directory, force: true);
+            Assert.Equal(3, File.ReadLines(Path.Combine(directory, "records.ndjson")).Count());
+            // Another count, so that only a real replacement can explain the result.
+            _ = DataForgeMaterialiser.Materialise(profile, new DataForgeGenerationOptions(42, 5), directory, force: true);
+            Assert.Equal(5, File.ReadLines(Path.Combine(directory, "records.ndjson")).Count());
             Assert.False(DataForgeVerifier.VerifyMaterialised(directory).IsReproduced);
         }
         finally

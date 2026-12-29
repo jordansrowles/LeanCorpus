@@ -64,6 +64,7 @@ public sealed class BenchmarkCampaignPolicyTests
 
         Assert.Equal(OutcomeKind.CommandFailure, result.CommandResult.Outcome);
         Assert.DoesNotContain(runner.Calls, static call => call.StartsWith("text:", StringComparison.Ordinal));
+        Assert.Equal(["core:build"], runner.Calls.Where(static call => call.StartsWith("core:", StringComparison.Ordinal)));
     }
 
     [Fact]

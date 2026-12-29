@@ -19,6 +19,11 @@ only the requested next-page candidates for segment-local query families.
 Queries that coordinate complete result sets across segments retain that
 coordination step.
 
+`SearchAfter` also takes the sort values of the last document, for a cursor
+that outlives the searcher. The next page then starts after those values, so
+documents with exactly the same values are left out. End the sort with a field
+that is different for every document, such as an ID.
+
 ## Second-pass query rescoring
 
 `QueryRescorer` reranks an existing candidate set without adding documents:

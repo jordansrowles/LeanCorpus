@@ -27,6 +27,8 @@ public sealed class NoMergePolicyTests
 
         var result = NoMergePolicy.Instance.FindMerges(segments, protectedIds);
         Assert.Empty(result);
+        Assert.Empty(NoMergePolicy.Instance.FindMerges(segments, new HashSet<string>()));
+        Assert.Empty(NoMergePolicy.Instance.FindMerges(segments, new HashSet<string> { "s1", "s2", "s3" }));
     }
 
     [Fact(DisplayName = "NoMergePolicy: FindMerges with empty segments returns empty")]

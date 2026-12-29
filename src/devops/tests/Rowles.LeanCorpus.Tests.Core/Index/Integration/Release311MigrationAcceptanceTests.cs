@@ -133,6 +133,13 @@ public sealed class Release311MigrationAcceptanceTests : IDisposable
                 || (action.FileName ?? "").StartsWith(live + ".", StringComparison.Ordinal));
         }
 
+        // A second migration, run and not only planned, leaves the graph alone too.
+        using (var directory = new MMapDirectory(path))
+        {
+            var again = IndexCodecMigrator.Migrate(directory, new IndexCodecMigrationOptions { DryRun = false });
+            Assert.True(again.Succeeded, Issues(again));
+        }
+
         Assert.Equal(graph, ReadGraph(path, compound));
         AssertSnapshotEqual(merged, AssertCorpus(path, manifest, merged: true, expectHistoricalGraphs: false), merged: true);
         AssertGraphInspection(path, vectorDocuments);

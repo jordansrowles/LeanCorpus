@@ -163,12 +163,13 @@ public class CommonGramsFilterTests
         var filter = new CommonGramsFilter(["the"]);
         var sink = new MaterialisingTokenSink();
 
-        filter.Apply("quick", 0, 5, "term", 1, null, sink);
+        filter.Apply("quick", 2, 7, "custom", 3, [7], sink);
         filter.Finish(sink);
 
         var tokens = sink.Tokens;
         Assert.Single(tokens);
-        Assert.Equal("quick", tokens[0].Text);
+        Assert.Equal(("quick", 2, 7, "custom", 3, 1), (tokens[0].Text, tokens[0].StartOffset, tokens[0].EndOffset, tokens[0].Type, tokens[0].PositionIncrement, tokens[0].PositionLength));
+        Assert.Equal([7], tokens[0].Payload!);
     }
 
     [Fact(DisplayName = "CommonGramsFilter: empty input produces nothing")]
@@ -197,6 +198,13 @@ public class CommonGramsFilterTests
         Assert.Equal(["the", "the_QUICK", "QUICK"], tokens.Select(static token => token.Text));
         Assert.Equal([1, 0, 1], tokens.Select(static token => token.PositionIncrement));
         Assert.Equal([1, 2, 1], tokens.Select(static token => token.PositionLength));
+        // Beyond ASCII as well.
+        var accented = new CommonGramsFilter(["\u00c9T\u00c9", "\u0394\u0395\u039d"]);
+        sink = new MaterialisingTokenSink();
+        accented.Apply("\u00e9t\u00e9", 0, 3, "term", 1, null, sink);
+        accented.Apply("\u03b4\u03b5\u03bd", 4, 7, "term", 1, null, sink);
+        accented.Finish(sink);
+        Assert.Equal(["\u00e9t\u00e9", "\u00e9t\u00e9_\u03b4\u03b5\u03bd", "\u03b4\u03b5\u03bd"], sink.Tokens.Select(static token => token.Text));
     }
 
     [Fact(DisplayName = "CommonGramsFilter: custom separator is respected")]
@@ -233,6 +241,8 @@ public class CommonGramsFilterTests
             DescribeEdges(MaterialiseGraph(sink.Tokens)));
         Assert.Equal("custom", sink.Tokens[0].Type);
         Assert.Equal(new byte[] { 42 }, sink.Tokens[0].Payload);
+        Assert.Equal("other", sink.Tokens[1].Type);
+        Assert.Equal(new byte[] { 43 }, sink.Tokens[1].Payload);
     }
 
     private sealed class GraphTokeniser(int firstLength, int secondIncrement, int secondLength) : ISpanTokeniser
@@ -240,7 +250,7 @@ public class CommonGramsFilterTests
         public void Tokenise(ReadOnlySpan<char> input, ISpanTokenSink sink)
         {
             sink.Add(input[..3], 0, 3, "custom", 1, firstLength, [42]);
-            sink.Add(input[4..], 4, 9, "term", secondIncrement, secondLength, null);
+            sink.Add(input[4..], 4, 9, "other", secondIncrement, secondLength, [43]);
         }
     }
 

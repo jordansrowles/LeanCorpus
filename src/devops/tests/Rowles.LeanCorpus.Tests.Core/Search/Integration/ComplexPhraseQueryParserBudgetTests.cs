@@ -13,6 +13,9 @@ public sealed class ComplexPhraseQueryParserBudgetTests
         var options = new QueryParserOptions { MaxPhraseTokens = 1 };
         var parser = new ComplexPhraseQueryParser("body", new StandardAnalyser(), options);
 
-        Assert.Throws<QueryParseException>(() => parser.Parse("\"(quick OR fast)\""));
+        var error = Assert.Throws<QueryParseException>(() => parser.Parse("\"(quick OR fast)\""));
+        Assert.Contains("phrase token", error.Message, StringComparison.OrdinalIgnoreCase);
+        // With room for both the same text is a query.
+        Assert.NotNull(new ComplexPhraseQueryParser("body", new StandardAnalyser(), new QueryParserOptions { MaxPhraseTokens = 2 }).Parse("\"(quick OR fast)\""));
     }
 }

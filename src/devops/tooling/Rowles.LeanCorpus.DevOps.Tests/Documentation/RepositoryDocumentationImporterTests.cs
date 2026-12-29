@@ -119,7 +119,6 @@ public sealed class RepositoryDocumentationImporterTests
         Directory.CreateDirectory(docsRoot);
         Directory.CreateDirectory(stagedContent);
         File.WriteAllText(Path.Combine(repositoryRoot, "README.md"), "# Repository");
-        var outsidePath = Path.Combine(repositoryRoot, "artifacts", "outside.md");
         var manifestPath = Path.Combine(repositoryRoot, "imports.json");
         File.WriteAllText(manifestPath, """
             {
@@ -135,7 +134,8 @@ public sealed class RepositoryDocumentationImporterTests
         Assert.Throws<InvalidDataException>(() => importer.Import(repositoryRoot, stagedContent, docsRoot, manifestPath,
             "0123456789abcdef0123456789abcdef01234567"));
 
-        Assert.False(File.Exists(outsidePath));
+        Assert.Empty(Directory.GetFiles(repositoryRoot, "outside.md", SearchOption.AllDirectories));
+        Assert.Empty(Directory.GetFiles(stagedContent, "*", SearchOption.AllDirectories));
     }
 
     [Fact]
@@ -181,6 +181,9 @@ public sealed class RepositoryDocumentationImporterTests
         File.WriteAllText(Path.Combine(root, "server", "unreleased.md"), "# Server next");
         File.WriteAllText(Path.Combine(root, "devops", "unreleased.md"), "# DevOps next");
 
+        foreach (var stream in new[] { "text", "server", "devops" })
+            File.WriteAllText(Path.Combine(root, stream, "1.0.0.md"), $"# First {stream}");
+
         new DocumentationSectionCatalogWriter().Generate(root, "Changelog", "Versioned project release notes.", groupByReleaseStream: true);
 
         var index = File.ReadAllText(Path.Combine(root, "index.md"));
@@ -192,6 +195,15 @@ public sealed class RepositoryDocumentationImporterTests
         var toc = File.ReadAllText(Path.Combine(root, "toc.yml"));
         Assert.Contains("name: 'LeanCorpus DevOps'", toc, StringComparison.Ordinal);
         Assert.Contains("href: 'devops/unreleased.md'", toc, StringComparison.Ordinal);
+        foreach (var stream in new[] { "engine", "text", "server", "devops" })
+        {
+            string released = stream == "engine" ? "engine/2.0.0.md" : $"{stream}/1.0.0.md";
+            foreach (var page in new[] { index, toc })
+            {
+                int unreleased = page.IndexOf($"{stream}/unreleased.md", StringComparison.Ordinal);
+                Assert.InRange(unreleased, 0, page.IndexOf(released, StringComparison.Ordinal));
+            }
+        }
     }
 
     [Fact]
@@ -291,6 +303,8 @@ public sealed class RepositoryDocumentationImporterTests
         File.WriteAllText(Path.Combine(source, "engine", "unreleased.md"), "# Unreleased");
         File.WriteAllText(Path.Combine(source, "engine", "_template.md"), "# Template");
         File.WriteAllText(Path.Combine(source, "_vnext.md"), "# Next");
+        File.WriteAllText(Path.Combine(source, "notes.json"), "{}");
+        File.WriteAllText(Path.Combine(source, "engine", "notes.txt"), "notes");
         File.WriteAllText(Path.Combine(staged, "index.md"), "# Authored collision");
         File.WriteAllText(Path.Combine(staged, "stale.md"), "# Stale");
 
@@ -301,6 +315,8 @@ public sealed class RepositoryDocumentationImporterTests
         Assert.False(File.Exists(Path.Combine(staged, "engine", "_template.md")));
         Assert.False(File.Exists(Path.Combine(staged, "_vnext.md")));
         Assert.False(File.Exists(Path.Combine(staged, "stale.md")));
+        Assert.Equal(["engine/unreleased.md", "index.md"], Directory.GetFiles(staged, "*", SearchOption.AllDirectories)
+            .Select(file => Path.GetRelativePath(staged, file).Replace('\\', '/')).Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -341,7 +357,7 @@ public sealed class RepositoryDocumentationImporterTests
         var currentContent = Adr("ADR002", "Current decision", "2021-01-01", "Accepted", "2.0.0",
             "supersedes: [ADR001]", null, null);
         var serverContent = Adr("ADR-S001", "Server decision", "2022-01-01", "Accepted", "2.1.0",
-            null, null, null);
+            "extends: [ADR002]\nrelates-to: [ADR001]", null, null);
         File.WriteAllText(priorSource, priorContent);
         File.WriteAllText(currentSource, currentContent);
         File.WriteAllText(serverSource, serverContent);
@@ -366,6 +382,13 @@ public sealed class RepositoryDocumentationImporterTests
         var repeatedCount = new AdrIndexGenerator().Generate(source, outputPath, staged);
         Assert.Equal(3, repeatedCount);
         Assert.Single(Regex.Matches(File.ReadAllText(Path.Combine(staged, "ADR001-prior.md")), "(?m)^## Relationships\\r?$", RegexOptions.CultureInvariant, RegexMatchTimeoutPolicy.MatchTimeout).Cast<Match>());
+
+        // The decision of the server names both others, and each shows its own side.
+        var stagedServer = File.ReadAllText(Path.Combine(staged, "Server", "ADR-S001-server.md"));
+        Assert.Contains("- **Extends:** <a href=\"../ADR002-current.md\">ADR002</a>", stagedServer, StringComparison.Ordinal);
+        Assert.Contains("- **Relates to:** <a href=\"../ADR001-prior.md\">ADR001</a>", stagedServer, StringComparison.Ordinal);
+        Assert.Contains("- **Relates to:** <a href=\"Server/ADR-S001-server.md\">ADR-S001</a>", stagedPrior, StringComparison.Ordinal);
+        Assert.Contains("- **Supersedes:** <a href=\"ADR001-prior.md\">ADR001</a>", File.ReadAllText(Path.Combine(staged, "ADR002-current.md")), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -396,7 +419,7 @@ public sealed class RepositoryDocumentationImporterTests
     }
 
     [Fact]
-    public void PreservesCanonicalQualificationAuditAlongsideGeneratedBenchmarkPages()
+    public void CopiesTheQualificationAuditNextToAnEmptyBenchmarkOverview()
     {
         using var directory = new TemporaryDirectory();
         var runs = Path.Combine(directory.Path, "runs");
@@ -467,9 +490,25 @@ public sealed class RepositoryDocumentationImporterTests
               ]
             }
             """);
+        CopyRun("run-0", "Passed", "2026-01-01T03:04:05Z", "aaaaaaaaaaaaaaaa");
+        CopyRun("run-8", "Failed", "2026-01-03T03:04:05Z", "bbbbbbbbbbbbbbbb");
+        CopyRun("run-9", "Passed", "2025-12-31T03:04:05Z", "cccccccccccccccc");
 
         var result = new BenchmarkDocumentationGenerator().Generate(runs, output,
             Path.Combine(chartDirectory, "chart.umd.js"), chartScript, LoadConfiguration());
+
+        void CopyRun(string name, string status, string completed, string commit)
+        {
+            foreach (string file in Directory.GetFiles(run, "*", SearchOption.AllDirectories))
+            {
+                string copy = Path.Combine(runs, name, Path.GetRelativePath(run, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.WriteAllText(copy, File.ReadAllText(file)
+                    .Replace("\"status\": \"Passed\"", $"\"status\": \"{status}\"", StringComparison.Ordinal)
+                    .Replace("2026-01-02T03:04:05Z", completed, StringComparison.Ordinal)
+                    .Replace("0123456789abcdef", commit, StringComparison.Ordinal));
+            }
+        }
 
         Assert.Equal(3, result.PageCount);
         var page = File.ReadAllText(Path.Combine(output, "query.md"));
@@ -495,6 +534,8 @@ public sealed class RepositoryDocumentationImporterTests
         var chartDirectory = Path.Combine(directory.Path, "diagrams", "node_modules", "chart.js", "dist");
         var repositoryRoot = RepositoryPaths.Resolve(null, Directory.GetCurrentDirectory(), AppContext.BaseDirectory).RepositoryRoot;
         var chartScript = Path.Combine(repositoryRoot, "docs", "site-config", "benchmark-charts.js");
+        var auditPath = Path.Combine(directory.Path, "audit.md");
+        File.WriteAllText(auditPath, "# Audit\n");
         Directory.CreateDirectory(chartDirectory);
         File.WriteAllText(Path.Combine(chartDirectory, "chart.umd.js"), "chart-bundle");
 
@@ -502,12 +543,19 @@ public sealed class RepositoryDocumentationImporterTests
         AddRun("run-windows", "windows", "analysis", "2026-01-03T03:04:05Z");
 
         var result = new BenchmarkDocumentationGenerator().Generate(runs, output,
-            Path.Combine(chartDirectory, "chart.umd.js"), chartScript, LoadConfiguration());
+            Path.Combine(chartDirectory, "chart.umd.js"), chartScript, LoadConfiguration(), canonicalQualificationAuditPath: auditPath);
+        Assert.Equal("# Audit\n", File.ReadAllText(Path.Combine(output, "qualification-audit.md")));
 
         Assert.Equal(2, result.PageCount);
         var page = File.ReadAllText(Path.Combine(output, "debian-aggregation.md"));
         Assert.Contains("data-json=\"debian-aggregation.json\"", page, StringComparison.Ordinal);
         Assert.Contains("canvas.dataset.json", File.ReadAllText(Path.Combine(output, "benchmark-charts.js")), StringComparison.Ordinal);
+
+        foreach (string name in new[] { "debian-aggregation", "windows-analysis" })
+        {
+            Assert.Contains($"data-json=\"{name}.json\"", File.ReadAllText(Path.Combine(output, name + ".md")), StringComparison.Ordinal);
+            Assert.Equal("{\"Benchmarks\":[]}", File.ReadAllText(Path.Combine(output, name + ".json")));
+        }
 
         void AddRun(string runId, string machine, string suite, string completedAtUtc)
         {

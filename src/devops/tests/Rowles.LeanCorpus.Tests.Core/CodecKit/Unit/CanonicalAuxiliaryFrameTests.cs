@@ -27,16 +27,6 @@ public sealed class CanonicalAuxiliaryFrameTests : IDisposable
     }
 
     [Fact]
-    public void PostingsWriter_EmitsCanonicalCurrentFrame()
-    {
-        string path = Path.Combine(_directory, "segment.pos");
-
-        PostingsWriter.Write(path, "body\0term", [1, 4, 9]);
-
-        AssertCurrentFrame(path, "leancorpus.postings.data");
-    }
-
-    [Fact]
     public void FieldLengthWriter_EmitsCanonicalCurrentFrame()
     {
         string path = Path.Combine(_directory, "segment.fln");

@@ -65,8 +65,10 @@ public sealed class QueryParserTests
         Assert.Contains("input character limit of 8", exception.Message, StringComparison.OrdinalIgnoreCase);
         Assert.True(exception.IsLimitExceeded);
         Assert.Equal(0, analyser.Calls);
-        Assert.Equal("safe", Assert.IsType<TermQuery>(parser.Parse("safe")).Term);
+        Assert.Equal("12345678", Assert.IsType<TermQuery>(parser.Parse("12345678")).Term);
         Assert.Equal(1, analyser.Calls);
+        Assert.Equal("safe", Assert.IsType<TermQuery>(parser.Parse("safe")).Term);
+        Assert.Equal(2, analyser.Calls);
     }
 
     [Fact(DisplayName = "Parse: Query parser options bound syntax, clauses and expensive modifiers")]
@@ -180,6 +182,16 @@ public sealed class QueryParserTests
 
         Assert.Equal("exactText", query.Field);
         Assert.Equal("ABC-123", query.Pattern);
+
+        var analyser = new KeywordAnalyser();
+        var resolved = new List<string>();
+        var recording = new QueryParser("body", analyser, field =>
+        {
+            resolved.Add(field);
+            return new QueryFieldCompilationContext(field, analyser, QueryParser.CreateSingleTokenNormaliser(analyser));
+        });
+        Assert.IsType<RegexpQuery>(recording.Parse("title:/ABC-123/"));
+        Assert.Contains("title", resolved);
     }
 
     /// <summary>
@@ -557,6 +569,7 @@ public sealed class QueryParserTests
     {
         var query = _parser.Parse("\"quick fox\"~2");
         var pq = Assert.IsType<PhraseQuery>(query);
+        Assert.Equal(new PhraseQuery("body", 2, "quick", "fox"), pq);
         Assert.Equal(2, pq.Slop);
     }
 
@@ -638,7 +651,9 @@ public sealed class QueryParserTests
         var bq = Assert.IsType<BooleanQuery>(query);
         Assert.Single(bq.Clauses);
         Assert.Equal(Occur.Must, bq.Clauses[0].Occur);
-        Assert.IsType<BooleanQuery>(bq.Clauses[0].Query);
+        var group = Assert.IsType<BooleanQuery>(bq.Clauses[0].Query);
+        Assert.Equal(["quick", "brown"], group.Clauses.Select(static clause => Assert.IsType<TermQuery>(clause.Query).Term));
+        Assert.All(group.Clauses, static clause => Assert.Equal(Occur.Should, clause.Occur));
     }
 
     /// <summary>
@@ -672,10 +687,11 @@ public sealed class QueryParserTests
         var query = _parser.Parse("alpha OR beta AND gamma");
         var outer = Assert.IsType<BooleanQuery>(query);
         Assert.Equal(2, outer.Clauses.Count);
-        Assert.IsType<TermQuery>(outer.Clauses[0].Query);
+        Assert.All(outer.Clauses, static clause => Assert.Equal(Occur.Should, clause.Occur));
+        Assert.Equal("alpha", Assert.IsType<TermQuery>(outer.Clauses[0].Query).Term);
 
         var conjunction = Assert.IsType<BooleanQuery>(outer.Clauses[1].Query);
-        Assert.Equal(2, conjunction.Clauses.Count);
+        Assert.Equal(["beta", "gamma"], conjunction.Clauses.Select(static clause => Assert.IsType<TermQuery>(clause.Query).Term));
         Assert.All(conjunction.Clauses, static clause => Assert.Equal(Occur.Must, clause.Occur));
     }
 
@@ -690,20 +706,13 @@ public sealed class QueryParserTests
     }
 
     [Theory(DisplayName = "Parse: Text Range Creates Term Range Query")]
-    [InlineData("title:[alpha TO omega]", true, true)]
-    [InlineData("title:{alpha TO omega}", false, false)]
-    [InlineData("title:[* TO omega}", true, false)]
+    [InlineData("title:[alpha TO omega]", "alpha", "omega", true, true)]
+    [InlineData("title:{alpha TO omega}", "alpha", "omega", false, false)]
+    [InlineData("title:[* TO omega}", null, "omega", true, false)]
+    [InlineData("title:{alpha TO *]", "alpha", null, false, true)]
     public void Parse_TextRange_CreatesTermRangeQuery(
-        string text, bool includeLower, bool includeUpper)
-    {
-        var query = Assert.IsType<TermRangeQuery>(_parser.Parse(text));
-
-        Assert.Equal("title", query.Field);
-        Assert.Equal(includeLower, query.IncludeLower);
-        Assert.Equal(includeUpper, query.IncludeUpper);
-        if (text.Contains('*'))
-            Assert.Null(query.LowerTerm);
-    }
+        string text, string? lower, string? upper, bool includeLower, bool includeUpper)
+        => Assert.Equal(new TermRangeQuery("title", lower, upper, includeLower, includeUpper), _parser.Parse(text));
 
     [Fact(DisplayName = "Parse: Field Exists Creates Field Exists Query")]
     public void Parse_FieldExists_CreatesFieldExistsQuery()
@@ -728,7 +737,7 @@ public sealed class QueryParserTests
         var query = Assert.IsType<ConstantScoreQuery>(_parser.Parse("important^=2.5"));
 
         Assert.Equal(2.5f, query.ConstantScore);
-        Assert.IsType<TermQuery>(query.Inner);
+        Assert.Equal(new TermQuery("body", "important"), query.Inner);
     }
 
     [Fact(DisplayName = "Parse: Pipe Group Creates Disjunction Max Query")]
@@ -736,7 +745,7 @@ public sealed class QueryParserTests
     {
         var query = Assert.IsType<DisjunctionMaxQuery>(_parser.Parse("(alpha | beta | gamma)"));
 
-        Assert.Equal(3, query.Disjuncts.Count);
+        Assert.Equal(["alpha", "beta", "gamma"], query.Disjuncts.Select(static disjunct => Assert.IsType<TermQuery>(disjunct).Term));
     }
 
     /// <summary>
@@ -767,9 +776,7 @@ public sealed class QueryParserTests
         Assert.Throws<QueryParseException>(() => _parser.Parse(deep));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Backslash escaping
-    // ═══════════════════════════════════════════════════
+    #region Backslash escaping
 
     [Fact(DisplayName = "Parse: Escaped colon in field value returns correct term")]
     public void Parse_EscapedColon_ReturnsTermWithColon()
@@ -815,8 +822,8 @@ public sealed class QueryParserTests
         Assert.Equal("a+b-c(d)e~f^g\"h", tq.Term);
     }
 
-    [Fact(DisplayName = "Parse: No escapes uses span fast path")]
-    public void Parse_NoEscapes_StillWorks()
+    [Fact(DisplayName = "Parse: Field and term without escapes are taken as written")]
+    public void Parse_NoEscapes_TakesFieldAndTermAsWritten()
     {
         var query = _parser.Parse("normal:term");
         var tq = Assert.IsType<TermQuery>(query);
@@ -862,4 +869,6 @@ public sealed class QueryParserTests
                 analyser,
                 QueryParser.CreateSingleTokenNormaliser(analyser));
         });
+
+    #endregion
 }

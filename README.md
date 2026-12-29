@@ -6,7 +6,7 @@
 
 **Branches**
 
-![Live](https://img.shields.io/badge/Live-4.3.0-512BD4) ![Main](https://img.shields.io/badge/Main-4.3.0-512BD4) ![vNext](https://img.shields.io/badge/vNext-5.0.0-512BD4)
+![Live](https://img.shields.io/badge/Live-4.4.0-512BD4) ![Main](https://img.shields.io/badge/Main-4.4.0-512BD4) ![vNext](https://img.shields.io/badge/vNext-5.0.0-512BD4)
 
 LeanCorpus is an embeddable, segment-centric full-text search engine for modern .NET. It provides indexing, search, vector retrieval, typed mapping, optional compression and observability without requiring a separate search service.
 
@@ -152,10 +152,10 @@ Validate Native AOT paths in the repository with:
 ./devops aot
 ```
 
-Optional compression packages normally register themselves through module initialisers. Native AOT applications should call the package's `Register()` method explicitly at startup.
+Optional compression packages register themselves when your code first uses one of their types, which has to be before an index is opened. Call the package's `Register()` method at startup to be sure of that, with or without Native AOT.
 
-> [!IMPORTANT]
-> LeanCorpus does not support Blazor WebAssembly. Its segment-centric design requires filesystem and memory-mapped I/O. Blazor Server and Blazor Hybrid remain suitable when indexing and search run server-side.
+> [!NOTE]
+> LeanCorpus also runs in the browser, in Blazor WebAssembly. The index is kept in memory and is gone when the page is reloaded. See the [browser guide](https://leancorpus.com/getting-started/browser-wasm.html).
 
 ## Monorepo map
 

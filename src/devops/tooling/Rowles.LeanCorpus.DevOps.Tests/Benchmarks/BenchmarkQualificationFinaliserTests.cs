@@ -64,12 +64,13 @@ public sealed class BenchmarkQualificationFinaliserTests
     public void OneQualifiedPairInAMixedRunIsScopedToThatPair()
     {
         var final = BenchmarkQualificationFinaliser.Finalise(Validated,
-            Comparison(QualifiedPair(), UnqualifiedPair("SemanticProofMissing") with { ComparisonGroup = "other" }), "Completed");
+            Comparison(QualifiedPair(), UnqualifiedPair("SemanticProofMissing") with { ComparisonGroup = "other", MeanRatio = 0.5 }), "Completed");
 
         Assert.Equal("Qualified", final.State);
         Assert.Equal(BenchmarkQualificationFinaliser.ScopeQualifiedPairsOnly, final.Scope);
         Assert.Contains("SomePairsUnqualified", final.ReasonCodes);
         Assert.Single(final.Pairs, static pair => pair.EligibleForRatio);
+        Assert.Null(Assert.Single(final.Pairs, static pair => !pair.EligibleForRatio).MeanRatio);
     }
 
     [Theory]

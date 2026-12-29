@@ -35,6 +35,12 @@ public sealed class E2eProfileTests
         Assert.Contains("async await span memory indexing", records[7].Body, StringComparison.Ordinal);
         Assert.Equal("technical", records[7].Category);
         Assert.All(records.Skip(1), static record => Assert.DoesNotContain("forgeexactanchor", record.Body, StringComparison.OrdinalIgnoreCase));
+        // The same for every seed; the others differ.
+        var other = profile.Generate(new DataForgeGenerationOptions(43, 256)).ToArray();
+        static (string, string, string, bool, long) Of(E2eRecord record)
+            => (record.Id, record.Body, record.Category, record.Active, record.PriceMinor);
+        Assert.Equal(records.Take(8).Select(Of), other.Take(8).Select(Of));
+        Assert.NotEqual(records.Skip(8).Select(Of), other.Skip(8).Select(Of));
     }
 
     [Fact]
@@ -54,5 +60,6 @@ public sealed class E2eProfileTests
         Assert.Throws<ArgumentOutOfRangeException>(() => profile.Generate(new DataForgeGenerationOptions(42, 31)).ToArray());
         Assert.Throws<ArgumentException>(() => profile.Generate(new DataForgeGenerationOptions(42, 32,
             new Dictionary<string, string> { ["unexpected"] = "value" })).ToArray());
+        Assert.Equal(32, profile.Generate(new DataForgeGenerationOptions(42, 32)).Count());
     }
 }

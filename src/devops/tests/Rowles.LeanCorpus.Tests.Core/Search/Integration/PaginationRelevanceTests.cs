@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using System.Text;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Document;
@@ -98,7 +99,7 @@ public sealed class PaginationRelevanceTests : IClassFixture<TestDirectoryFixtur
         var results = searcher.Search(new FunctionQuery(source), 2, TestContext.Current.CancellationToken);
 
         Assert.Equal("high", searcher.GetStoredFields(results.ScoreDocs[0].DocId)["id"][0]);
-        Assert.True(results.ScoreDocs[0].Score > results.ScoreDocs[1].Score);
+        Assert.Equal([11f, 3f], results.ScoreDocs.Select(static hit => hit.Score));
     }
 
     [Fact]
@@ -118,47 +119,35 @@ public sealed class PaginationRelevanceTests : IClassFixture<TestDirectoryFixtur
         var results = searcher.Search(query, 2, TestContext.Current.CancellationToken);
 
         Assert.Equal("high", searcher.GetStoredFields(results.ScoreDocs[0].DocId)["id"][0]);
+        float plain = searcher.Search(new TermQuery("body", "common"), 1, TestContext.Current.CancellationToken).ScoreDocs[0].Score;
+        Assert.Equal([6 * plain, 2 * plain], results.ScoreDocs.Select(static hit => hit.Score));
     }
 
     [Fact]
     public void ExtendedSpanQueriesComposePositionAwareMatches()
     {
-        using var searcher = CreateSpanSearcher();
+        using var index = SearchIndex.OfTexts("alpha beta gamma", "beta alpha", "alphabet gamma", "alpha gamma beta", "beta alpha gamma");
         var alpha = new SpanTermQuery("body", "alpha");
         var beta = new SpanTermQuery("body", "beta");
         var gamma = new SpanTermQuery("body", "gamma");
         var enclosing = new SpanNearQuery([alpha, gamma], slop: 1, inOrder: true);
 
-        Assert.Equal(
-            new[] { "b" },
-            GetIds(searcher, new SpanFirstQuery(beta, end: 1)));
-        Assert.Equal(
-            new[] { "a" },
-            GetIds(searcher, new SpanContainingQuery(enclosing, beta)));
-        Assert.Equal(
-            new[] { "a" },
-            GetIds(searcher, new SpanWithinQuery(beta, enclosing)));
-        Assert.Equal(
-            new[] { "a", "b", "c" },
-            GetIds(searcher, new SpanMultiTermQueryWrapper(new PrefixQuery("body", "alph"))));
+        index.AssertFinds(new SpanFirstQuery(beta, end: 1), 1, 4);
+        // The last two have the words, but "beta" stands outside.
+        index.AssertFinds(enclosing, 0, 3, 4);
+        index.AssertFinds(new SpanContainingQuery(enclosing, beta), 0);
+        index.AssertFinds(new SpanWithinQuery(beta, enclosing), 0);
+        index.AssertFinds(new SpanMultiTermQueryWrapper(new PrefixQuery("body", "alph")), 0, 1, 2, 3, 4);
+        index.AssertFinds(new SpanMultiTermQueryWrapper(new PrefixQuery("body", "alphab")), 2);
     }
 
     [Fact]
     public void FieldMaskingSpanQuery_AllowsCrossFieldPositionComposition()
     {
-        string path = SubDir(nameof(FieldMaskingSpanQuery_AllowsCrossFieldPositionComposition));
-        var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
-        {
-            var document = new LeanDocument();
-            document.Add(new StringField("id", "match"));
-            document.Add(new TextField("title", "lead alpha"));
-            document.Add(new TextField("body", "beta"));
-            writer.AddDocument(document);
-            writer.Commit();
-        }
-
-        using var searcher = new IndexSearcher(directory);
+        using var index = SearchIndex.Of(
+            SearchIndex.Document(new TextField("title", "lead alpha"), new TextField("body", "beta")),
+            SearchIndex.Document(new TextField("title", "alpha lead"), new TextField("body", "beta")),
+            SearchIndex.Document(new TextField("title", "one two alpha"), new TextField("body", "beta")));
         var query = new SpanNearQuery(
             [
                 new SpanTermQuery("body", "beta"),
@@ -167,7 +156,8 @@ public sealed class PaginationRelevanceTests : IClassFixture<TestDirectoryFixtur
             slop: 0,
             inOrder: true);
 
-        Assert.Equal(new[] { "match" }, GetIds(searcher, query));
+        // Only there does "alpha" stand straight after the position of "beta".
+        index.AssertFinds(query, 0);
     }
 
     [Fact]
@@ -175,9 +165,8 @@ public sealed class PaginationRelevanceTests : IClassFixture<TestDirectoryFixtur
     {
         var parser = new AnalysingQueryParser("body", new StandardAnalyser());
 
-        var query = Assert.IsType<PrefixQuery>(parser.Parse("QUICK*"));
-
-        Assert.Equal("quick", query.Prefix);
+        Assert.Equal("quick", Assert.IsType<PrefixQuery>(parser.Parse("QUICK*")).Prefix);
+        Assert.Equal("qu*ck?ly*end", Assert.IsType<WildcardQuery>(parser.Parse("QU*CK?LY*END")).Pattern);
     }
 
     [Fact]
@@ -226,30 +215,31 @@ public sealed class PaginationRelevanceTests : IClassFixture<TestDirectoryFixtur
         Assert.Equal(["foo", "bar", "baz"], slashPhrase.Terms);
         Assert.Equal([0, 1, 2], slashPhrase.Positions);
 
+        foreach (string mark in new[] { "-", ",", ";", "&", "!", "\\?", "\\(", "\\[", "\\~", "\\|" })
+        {
+            var phrase = Assert.IsType<PhraseQuery>(parser.Parse($"\"foo{mark}bar baz\""));
+            Assert.Equal(["foo", "bar", "baz"], phrase.Terms);
+            Assert.Equal([0, 1, 2], phrase.Positions);
+        }
+
         var escapedWildcardPhrase = Assert.IsType<PhraseQuery>(parser.Parse("\"foo\\*bar baz\""));
         Assert.Equal(["foo", "bar", "baz"], escapedWildcardPhrase.Terms);
         Assert.Equal([0, 1, 2], escapedWildcardPhrase.Positions);
     }
 
     [Fact]
-    public void TermsQuery_MatchesUtf8TermsWithoutStringConversion()
+    public void TermsQuery_MatchesUtf8Terms()
     {
-        using var searcher = CreateSearcher(
-            nameof(TermsQuery_MatchesUtf8TermsWithoutStringConversion),
-            ("latin", "café", 1),
-            ("cjk", "東京", 2),
-            ("other", "unused", 3));
+        using var index = SearchIndex.OfTexts("café", "東京", "unused");
         var query = new TermsQuery(
             "body",
             Encoding.UTF8.GetBytes("東京"),
             Encoding.UTF8.GetBytes("café"),
             Encoding.UTF8.GetBytes("東京"));
 
-        var ids = GetIds(searcher, query);
-
-        Assert.Equal(2, query.Terms.Count);
-        Assert.Equal(2, searcher.Count(query));
-        Assert.Equal(new[] { "cjk", "latin" }, ids);
+        Assert.Equal(["café", "東京"], query.Terms.Select(static term => Encoding.UTF8.GetString(term.Span)));
+        Assert.Equal(2, index.Searcher.Count(query));
+        index.AssertFinds(query, 0, 1);
     }
 
     private IndexSearcher CreateSearcher(
@@ -270,30 +260,6 @@ public sealed class PaginationRelevanceTests : IClassFixture<TestDirectoryFixtur
                     document.Body.StartsWith("other", StringComparison.Ordinal) ? "two" : "one"));
                 value.Add(new NumericField("rank", document.Rank));
                 writer.AddDocument(value);
-            }
-            writer.Commit();
-        }
-
-        return new IndexSearcher(directory);
-    }
-
-    private IndexSearcher CreateSpanSearcher()
-    {
-        string path = SubDir(nameof(CreateSpanSearcher));
-        var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
-        {
-            foreach (var (id, body) in new[]
-                     {
-                         ("a", "alpha beta gamma"),
-                         ("b", "beta alpha"),
-                         ("c", "alphabet gamma")
-                     })
-            {
-                var document = new LeanDocument();
-                document.Add(new StringField("id", id));
-                document.Add(new TextField("body", body));
-                writer.AddDocument(document);
             }
             writer.Commit();
         }

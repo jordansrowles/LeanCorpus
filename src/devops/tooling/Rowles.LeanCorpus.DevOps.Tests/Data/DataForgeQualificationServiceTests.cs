@@ -22,11 +22,17 @@ public sealed class DataForgeQualificationServiceTests
         var paths = new ArtifactPaths(checkout.Identity.RepositoryRoot);
         var service = new DataForgeQualificationService(paths, new AtomicFileWriter(), runner, LoadConfiguration(), provenance, sdk, output.Add);
 
-        var result = await service.RunAsync(checkout.Identity, new DataForgeQualificationOptions("/tmp/wikipedia", Dry: true), TestContext.Current.CancellationToken);
+        var result = await service.RunAsync(checkout.Identity, new DataForgeQualificationOptions("/reference/wikipedia", Dry: true), TestContext.Current.CancellationToken);
 
         Assert.Equal(OutcomeKind.Success, result.CommandResult.Outcome);
         Assert.Null(result.QualificationDirectory);
         Assert.Equal(24, output.Count);
+        Assert.Equal(["DataForge release qualification dry run", "Wikipedia reference: /reference/wikipedia"], output.Take(2));
+        // Every other line names its group and the whole command, and no two steps are the same.
+        Assert.All(output.Skip(2), static line => Assert.Matches(@"^\[[a-z0-9-]+\] \S+ \S+", line));
+        Assert.Equal(22, output.Skip(2).Distinct(StringComparer.Ordinal).Count());
+        Assert.Contains(output, static line => line.StartsWith("[wikipedia-benchmarks] ", StringComparison.Ordinal)
+            && line.Contains("/reference/wikipedia", StringComparison.Ordinal));
         Assert.Contains(output, line => line.Contains("[wikipedia-reference]", StringComparison.Ordinal));
         Assert.Empty(runner.Steps);
         Assert.Equal(0, provenance.Calls);
@@ -91,6 +97,14 @@ public sealed class DataForgeQualificationServiceTests
         Assert.Contains(summary.RootElement.GetProperty("commands").EnumerateArray(),
             command => command.GetProperty("group").GetString() == "wikipedia-reference" &&
                        command.GetProperty("status").GetString() == "Passed");
+        int verified = runner.Executed.FindIndex(static step => step.Kind == DataForgeQualificationStepKind.ReferenceVerification);
+        int smoke = runner.Executed.FindIndex(static step => step.Group == "wikipedia-smoke");
+        Assert.InRange(verified, 0, smoke - 1);
+        // The fake smoke run leaves no report, so the benchmarks are only listed, after both.
+        List<string?> listed = summary.RootElement.GetProperty("commands").EnumerateArray()
+            .Select(static command => command.GetProperty("group").GetString()).ToList();
+        Assert.True(listed.LastIndexOf("wikipedia-reference") < listed.IndexOf("wikipedia-smoke"));
+        Assert.True(listed.LastIndexOf("wikipedia-smoke") < listed.IndexOf("wikipedia-benchmarks"));
     }
 
     [Fact]
@@ -119,6 +133,13 @@ public sealed class DataForgeQualificationServiceTests
             Path.Combine(result.QualificationDirectory!, "qualification.json"), TestContext.Current.CancellationToken));
         Assert.Contains(summary.RootElement.GetProperty("blockers").EnumerateArray(),
             blocker => blocker.GetString()!.Contains("leancorpus-hybrid", StringComparison.Ordinal));
+        // The workloads belong to the plan and are recorded as not run.
+        var groups = summary.RootElement.GetProperty("commands").EnumerateArray()
+            .ToLookup(static command => command.GetProperty("group").GetString()!, static command => command.GetProperty("status").GetString());
+        Assert.NotEmpty(groups["wikipedia-benchmarks"]);
+        Assert.DoesNotContain("Passed", groups["wikipedia-benchmarks"]);
+        Assert.NotEmpty(groups["wikipedia-smoke"]);
+        Assert.DoesNotContain("Passed", groups["wikipedia-smoke"]);
     }
 
     private static DevOpsConfiguration LoadConfiguration()

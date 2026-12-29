@@ -68,7 +68,7 @@ merging, not adding, dominated the total time.
 | `MaxConcurrentMerges` | `1` | Raise only on machines with idle cores and fast storage. `ForceMerge` merges its groups concurrently up to this value. |
 | `RamBufferSizeMB` | `512` | The memory bound for buffered and pending flush data together. |
 
-Background merges continue after each commit and cascade without waiting for the
+Background merges run while documents are added and after each commit, and cascade without waiting for the
 next one. For a one-off bulk build, add the documents, call `Commit()`, then
 `ForceMerge(n)`: it waits for running merges and merges the remaining segments in
 balanced, concurrent groups.

@@ -47,10 +47,7 @@ public sealed class LanguageAnalyserTests
         var tokens = matSink.Tokens;
 
         var texts = tokens.Select(t => t.Text).ToList();
-        Assert.DoesNotContain("les", texts);
-        Assert.DoesNotContain("et", texts);
-        Assert.DoesNotContain("sont", texts);
-        Assert.True(texts.Count > 0, "Should have non-stop-word tokens");
+        Assert.Equal(["maison", "grand", "bel"], texts);
     }
 
     /// <summary>
@@ -65,11 +62,7 @@ public sealed class LanguageAnalyserTests
         var tokens = matSink.Tokens;
 
         var texts = tokens.Select(t => t.Text).ToList();
-        Assert.DoesNotContain("die", texts);
-        Assert.DoesNotContain("und", texts);
-        Assert.DoesNotContain("sind", texts);
-        // "häuser" → "hauser" (umlaut normalised) → further stemmed
-        Assert.True(texts.Any(t => t.StartsWith("haus")), "Should normalise 'Häuser' to stem starting with 'haus'");
+        Assert.Equal(["haus", "strass", "schon"], texts);
     }
 
     /// <summary>
@@ -84,9 +77,7 @@ public sealed class LanguageAnalyserTests
         var tokens = matSink.Tokens;
 
         var texts = tokens.Select(t => t.Text).ToList();
-        Assert.DoesNotContain("это", texts);
-        Assert.DoesNotContain("и", texts);
-        Assert.True(texts.Count > 0, "Should have non-stop-word tokens");
+        Assert.Equal(["больш", "красив", "город"], texts);
     }
 
     /// <summary>
@@ -102,9 +93,7 @@ public sealed class LanguageAnalyserTests
 
         // Lexicon contains 中华, 人民, 共和国; segmentation should produce those compounds
         var texts = tokens.Select(t => t.Text).ToList();
-        Assert.Contains("\u4E2D\u534E", texts);   // 中华
-        Assert.Contains("\u4EBA\u6C11", texts);   // 人民
-        Assert.Contains("\u5171\u548C\u56FD", texts); // 共和国
+        Assert.Equal(["\u4E2D\u534E", "\u4EBA\u6C11", "\u5171\u548C\u56FD"], texts);
     }
 
     /// <summary>
@@ -167,12 +156,18 @@ public sealed class LanguageAnalyserTests
     [Fact(DisplayName = "Stop Words: For Language Returns Correct Lists")]
     public void StopWords_ForLanguage_ReturnsCorrectLists()
     {
-        Assert.NotNull(StopWords.ForLanguage("en"));
-        Assert.NotNull(StopWords.ForLanguage("fr"));
-        Assert.NotNull(StopWords.ForLanguage("de"));
-        Assert.NotNull(StopWords.ForLanguage("ru"));
-        Assert.NotNull(StopWords.ForLanguage("zh"));
-        Assert.NotNull(StopWords.ForLanguage("sk"));
+        Assert.Contains("the", StopWords.ForLanguage("en")!);
+        Assert.DoesNotContain("und", StopWords.ForLanguage("en")!);
+        Assert.Contains("les", StopWords.ForLanguage("fr")!);
+        Assert.DoesNotContain("the", StopWords.ForLanguage("fr")!);
+        Assert.Contains("und", StopWords.ForLanguage("de")!);
+        Assert.DoesNotContain("les", StopWords.ForLanguage("de")!);
+        Assert.Contains("и", StopWords.ForLanguage("ru")!);
+        Assert.DoesNotContain("the", StopWords.ForLanguage("ru")!);
+        Assert.Contains("的", StopWords.ForLanguage("zh")!);
+        Assert.DoesNotContain("the", StopWords.ForLanguage("zh")!);
+        Assert.Contains("ktorý", StopWords.ForLanguage("sk")!);
+        Assert.DoesNotContain("the", StopWords.ForLanguage("sk")!);
         Assert.Null(StopWords.ForLanguage("xx"));
     }
 
@@ -185,6 +180,8 @@ public sealed class LanguageAnalyserTests
         var stemmer = new EnglishStemmer();
         Assert.Equal("connect", stemmer.Stem("connected"));
         Assert.Equal("run", stemmer.Stem("running"));
+        AssertStemsInto(stemmer, "connected", "connect");
+        AssertStemsInto(stemmer, "running", "run");
     }
 
     /// <summary>
@@ -196,6 +193,7 @@ public sealed class LanguageAnalyserTests
         var stemmer = new GermanStemmer();
         // "häuser" → umlaut normalised, then "er" suffix removed → "haus"
         Assert.Equal("haus", stemmer.Stem("häuser"));
+        AssertStemsInto(stemmer, "häuser", "haus");
     }
 
     /// <summary>
@@ -207,5 +205,13 @@ public sealed class LanguageAnalyserTests
         var stemmer = new FrenchStemmer();
         // "manger" → remove "er" → "mang"
         Assert.Equal("mang", stemmer.Stem("manger"));
+        AssertStemsInto(stemmer, "manger", "mang");
+    }
+
+    /// <summary>The call that the analysis itself uses, which writes into a buffer.</summary>
+    private static void AssertStemsInto(ISpanStemmer stemmer, string word, string expected)
+    {
+        Span<char> output = stackalloc char[word.Length + 8];
+        Assert.Equal(expected, output[..stemmer.Stem(word, output)].ToString());
     }
 }

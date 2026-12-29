@@ -2,6 +2,7 @@ using Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine;
 using Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine.Lifecycle;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index;
 
@@ -234,6 +235,36 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
         var written = CheckedFiles(path).Where(name => !before.Contains(name)).ToArray();
         Assert.NotEmpty(written);
         Assert.All(written, name => Assert.True(IsRecorded(directory, name), name));
+    }
+
+    [Theory(DisplayName = "File check: A file changed between being written and being committed is read")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FilesChangedBeforeTheCommit_AreRead(bool compound)
+    {
+        string path = indices.NewPath();
+        Directory.CreateDirectory(path);
+        using var directory = new MMapDirectory(path);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = compound });
+        for (int i = 0; i < 9_000; i++)
+        {
+            var document = new LeanDocument();
+            document.Add(new TextField("body", $"common word{i} other{i % 700}"));
+            writer.AddDocument(document);
+        }
+
+        Assert.NotEmpty(writer.GetNrtSegments());
+        string file = LargeFile(path, compound ? ".cfs" : ".pos");
+        if (compound)
+            FlipByte(file, MiddleOfMember(directory, file, ".pos"));
+        else
+            FlipBodyByte(file, 0.5);
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(1));
+        writer.Commit();
+
+        var damaged = new ConcurrentQueue<DamagedFile>();
+        OpenAndWait(directory, new IndexSearcherConfig { FileDamaged = damaged.Enqueue });
+        Assert.Equal(Path.GetFileName(file), Assert.Single(damaged).FileName);
     }
 
     [Fact(DisplayName = "File check: Opening a writer still refuses a damaged file")]
@@ -518,6 +549,24 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
         using (var frame = CodecFileReader.Open(input))
             (start, length) = (frame.Metadata.BodyStart, frame.Metadata.BodyLength);
         FlipByte(file, start + (long)((length - 1) * position));
+    }
+
+    /// <summary>Where the middle of a large file is inside the compound file that holds it.</summary>
+    private static long MiddleOfMember(MMapDirectory directory, string file, string extension)
+    {
+        byte[] middle = new byte[256];
+        using (var compound = CompoundFileReader.Open(directory, Path.GetFileName(file)))
+        using (var member = compound.OpenInput(directory, compound.FileNames.Single(name => name.EndsWith(extension, StringComparison.Ordinal))))
+        {
+            Assert.True(member.Length > IndexRecovery.FullyReadBytes);
+            member.Seek(member.Length / 2);
+            for (int i = 0; i < middle.Length; i++)
+                middle[i] = member.ReadByte();
+        }
+
+        int offset = File.ReadAllBytes(file).AsSpan().IndexOf(middle);
+        Assert.True(offset > 0);
+        return offset;
     }
 
     private static void FlipByte(string file, long offset)

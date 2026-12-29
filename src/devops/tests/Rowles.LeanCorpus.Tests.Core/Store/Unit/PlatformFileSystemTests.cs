@@ -32,7 +32,13 @@ public sealed class PlatformFileSystemTests
     [Fact(DisplayName = "POSIX filesystem: does not retry BCL filesystem errors")]
     public void PosixFileSystem_IsTransient_IsAlwaysFalse()
     {
-        Assert.False(PosixFileSystem.Instance.IsTransient(new IOException("Injected filesystem error.")));
+        // Also with the codes that mean "in use" on Windows.
+        Exception[] errors =
+        [
+            new IOException("Injected filesystem error."), new IOException("Sharing violation", unchecked((int)0x80070020)), new IOException("Lock violation", unchecked((int)0x80070021)),
+            new UnauthorizedAccessException(), new FileNotFoundException(), new DirectoryNotFoundException(), new InvalidOperationException(),
+        ];
+        Assert.All(errors, static error => Assert.False(PosixFileSystem.Instance.IsTransient(error)));
     }
 
     [Fact(DisplayName = "POSIX filesystem: open failure reports the operation and errno")]
@@ -188,7 +194,11 @@ public sealed class PlatformFileSystemTests
         try
         {
             using (var stream = FileOpenRetry.CreateTrackedIndexFile(path))
+            {
                 stream.WriteByte(1);
+                stream.Flush();
+                Assert.Empty(DirtyFileTracker.Snapshot(directory, static _ => true));
+            }
 
             var dirty = Assert.Single(DirtyFileTracker.Snapshot(directory, static _ => true));
             Assert.Equal(Path.GetFullPath(path), dirty.Path);
@@ -275,6 +285,14 @@ public sealed class PlatformFileSystemTests
         Assert.Equal(DirectorySyncResult.Unsupported, first);
         Assert.Equal(DirectorySyncResult.SkippedUnsupported, second);
         Assert.Equal(1, nativeCalls);
+        // Another volume is asked for itself. Only Windows has more than one.
+        if (OperatingSystem.IsWindows())
+        {
+            string other = root.StartsWith('Q') ? @"R:\" : @"Q:\";
+            Assert.Equal(DirectorySyncResult.Unsupported, fileSystem.SyncDirectory(other + "one"));
+            Assert.Equal(DirectorySyncResult.SkippedUnsupported, fileSystem.SyncDirectory(other + "two"));
+            Assert.Equal(2, nativeCalls);
+        }
     }
 
     private sealed class ScriptedFileSystem(int transientFailures = 0, bool permanentFailure = false)

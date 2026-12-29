@@ -72,7 +72,7 @@ public class FieldCompressionTests : IDisposable
         long sizeNone = GetFdtSize(dirNone);
         long sizeLz4 = GetFdtSize(dirLz4);
 
-        Assert.True(sizeNone >= sizeLz4, $"None ({sizeNone}) should be >= Lz4 ({sizeLz4})");
+        Assert.True(sizeNone > sizeLz4 * 2, $"None ({sizeNone}) should be more than twice Lz4 ({sizeLz4})");
     }
 
     /// <summary>
@@ -90,8 +90,7 @@ public class FieldCompressionTests : IDisposable
         long sizeLz4 = GetFdtSize(dirLz4);
         long sizeZstd = GetFdtSize(dirZstd);
 
-        // Zstandard should be <= LZ4 (may be equal for very small data)
-        Assert.True(sizeZstd <= sizeLz4, $"Zstandard ({sizeZstd}) should be <= Lz4 ({sizeLz4})");
+        Assert.True(sizeZstd < sizeLz4, $"Zstandard ({sizeZstd}) should be smaller than Lz4 ({sizeLz4})");
     }
 
     /// <summary>
@@ -107,10 +106,13 @@ public class FieldCompressionTests : IDisposable
 
             using var searcher = new IndexSearcher(new MMapDirectory(dir));
             var results = searcher.Search(new TermQuery("body", "fox"), 100, TestContext.Current.CancellationToken);
-            Assert.Equal(10, results.TotalHits);
-
-            var stored = searcher.GetStoredFields(results.ScoreDocs[0].DocId);
-            Assert.True(stored.ContainsKey("body"));
+            results.AssertDocuments([.. Enumerable.Range(0, 10)]);
+            for (int doc = 0; doc < 10; doc++)
+            {
+                var stored = searcher.GetStoredFields(doc);
+                Assert.Equal([$"the quick brown fox jumps over the lazy dog performance benchmarks allocation profiling memory {doc}"], stored["body"]);
+                Assert.Equal([$"{doc}"], stored["id"]);
+            }
         }
     }
 

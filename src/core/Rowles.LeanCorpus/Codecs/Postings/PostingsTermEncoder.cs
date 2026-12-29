@@ -45,7 +45,7 @@ internal sealed class PostingsTermEncoder
     internal PostingsTermEncoder(ISequentialIndexOutput output)
     {
         _output = output;
-        _blockWriter = new BlockPostingsWriter(output, posOut: null, PostingsFileHeader.V5);
+        _blockWriter = new BlockPostingsWriter(output);
     }
 
     /// <summary>The body output, for streaming position deltas and payloads after <see cref="StartDocumentPositions"/>.</summary>
@@ -152,6 +152,19 @@ internal sealed class PostingsTermEncoder
                 $"Position count {positionCount} differs from the stored frequency {_freqs[_positionDocIndex]} for a term with derived counts.");
 
         _positionDocIndex++;
+    }
+
+    /// <summary>
+    /// Begins the positions of several documents, which the caller copies to <see cref="Output"/> as another version 5
+    /// term stores them. That term has to agree on <see cref="ExplicitPositionCounts"/> and on payloads.
+    /// </summary>
+    internal void StartCopiedPositions(int documents)
+    {
+        if (_state != TermState.Positions || !_hasPositions)
+            throw new InvalidOperationException("Positions can only be written after FinishDocuments for a term with positions.");
+        if (documents > _docCount - _positionDocIndex)
+            throw new InvalidOperationException("More position blocks were written than postings.");
+        _positionDocIndex += documents;
     }
 
     /// <summary>Writes one document's positions and optional payloads.</summary>

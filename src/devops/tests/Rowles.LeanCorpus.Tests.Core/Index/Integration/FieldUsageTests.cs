@@ -47,6 +47,30 @@ public sealed class FieldUsageTests : IDisposable
         Assert.Equal(2, searcher.Search(new RangeQuery("price", 1, 2), 10).TotalHits);
     }
 
+    [Fact(DisplayName = "Field usage: a segment does not record fields that only other segments hold")]
+    public void Segments_RecordOnlyTheirOwnFields()
+    {
+        string path = Path.Combine(_root, nameof(Segments_RecordOnlyTheirOwnFields));
+        Directory.CreateDirectory(path);
+        using var directory = new MMapDirectory(path);
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }))
+        {
+            var priced = new LeanDocument();
+            priced.Add(new StringField("id", "1"));
+            priced.Add(new NumericField("price", 5));
+            writer.AddDocument(priced);
+            writer.Commit();
+            var plain = new LeanDocument();
+            plain.Add(new StringField("id", "2"));
+            writer.AddDocument(plain);
+            writer.Commit();
+        }
+
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal([true, false], searcher.GetSegmentReaders().Select(static reader => reader.Info.FieldUsages!.ContainsKey("price")));
+        Assert.Equal([0, 1], searcher.Search(new MatchAllDocsQuery(), 10, SortField.Numeric("price", descending: true)).ScoreDocs.Select(static hit => hit.DocId));
+    }
+
     [Fact(DisplayName = "Field usage: each usage builds only its own structure")]
     public void EachUsage_BuildsOnlyItsOwnStructure()
     {

@@ -497,6 +497,14 @@ public sealed class AllocationRegressionTests : IClassFixture<TestDirectoryFixtu
         _output.WriteLine($"StandardAnalyser intern cache (same {input.Split(' ').Length}-word input × {measured}):");
         _output.WriteLine($"  Avg allocation: {avgBytes:F0} bytes/call");
 
+        // A term of an earlier call is the same object in a later one, so no string was made for it.
+        var first = new MaterialisingTokenSink();
+        var later = new MaterialisingTokenSink();
+        analyser.Analyse(input.AsSpan(), first);
+        analyser.Analyse(input.AsSpan(), later);
+        Assert.Equal(["quick", "brown", "fox"], first.Tokens.Take(3).Select(static token => token.Text));
+        Assert.Equal(first.Tokens.Count, later.Tokens.Count);
+
         // After warmup, only the offset buffer reuse and token list operations should allocate.
         // No new string allocations expected (all cached).
         Assert.True(avgBytes <= 2000,

@@ -17,12 +17,14 @@ public sealed class ReleaseBenchmarkPlanTests
             passes.Select(static pass => pass.Label));
         Assert.Equal(passes[0] with { Label = passes[^1].Label }, passes[^1]);
         Assert.Equal("leancorpus-4.1.0", passes[0].BuildKey);
+        Assert.Equal("lucenenet", passes[0].Engine);
     }
 
     [Fact]
     public void All_includes_patch_releases_and_a_list_keeps_release_order()
     {
-        Assert.Contains(ReleaseBenchmarkPlan.Create(Matrix, "all"), static pass => pass.EngineVersion == "2.1.0");
+        Assert.Equal(["1.3.0", "2.1.0", "2.1.1", "4.1.0"], ReleaseBenchmarkPlan.Create(Matrix, "all")
+            .Where(static pass => pass.Engine == "leancorpus").Select(static pass => pass.EngineVersion));
         Assert.Equal(["1.3.0", "4.1.0"], ReleaseBenchmarkPlan.Create(Matrix, "4.1.0, 1.3.0")
             .Where(static pass => pass.Engine == "leancorpus").Select(static pass => pass.EngineVersion));
     }
@@ -31,16 +33,19 @@ public sealed class ReleaseBenchmarkPlanTests
     [InlineData("9.9.9")]
     [InlineData("4.1.0,9.9.9")]
     [InlineData(",")]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData(" , ")]
     public void Unknown_or_empty_selection_is_rejected(string selection)
         => Assert.Throws<ArgumentException>(() => ReleaseBenchmarkPlan.Create(Matrix, selection));
 
     [Fact]
     public void Drift_reports_only_movement_beyond_the_threshold_largest_first()
     {
-        var first = new Dictionary<string, double> { ["steady"] = 100, ["slower"] = 100, ["faster"] = 100, ["only-first"] = 100 };
-        var last = new Dictionary<string, double> { ["steady"] = 104, ["slower"] = 110, ["faster"] = 80 };
+        var first = new Dictionary<string, double> { ["steady"] = 100, ["slower"] = 100, ["faster"] = 100, ["just-over"] = 100, ["only-first"] = 100 };
+        var last = new Dictionary<string, double> { ["steady"] = 104, ["slower"] = 110, ["faster"] = 80, ["just-over"] = 94 };
 
-        Assert.Equal(["faster", "slower"], ReleaseBenchmarkPlan.FindDrift(first, last).Select(static drift => drift.Measurement));
+        Assert.Equal(["faster", "slower", "just-over"], ReleaseBenchmarkPlan.FindDrift(first, last).Select(static drift => drift.Measurement));
     }
 
     [Theory]

@@ -12,7 +12,7 @@ LeanCorpus is a .NET-native full-text search engine designed for applications th
 
 **You deploy with Native AOT.** The core library is trim-safe and validated with a dedicated AOT smoke-test suite. Publish as a single native binary with no JIT.
 
-**You want modern scoring and vector search.** BM25+, BM25L, language-model similarities, exact Float32 vector search, and Block-Max WAND are built in. Historical Int8 and BBQ indexes remain readable; BBQ-containing indexes are read-only.
+**You want modern scoring and vector search.** BM25+, BM25L, language-model similarities, exact Float32 vector search with an opt-in graph, and Block-Max WAND are built in. Historical Int8 and BBQ indexes remain readable; BBQ-containing indexes are read-only.
 
 **You need observability.** OpenTelemetry tracing and metrics, structured slow-query logging, and Aspire dashboard integration are first-class features.
 
@@ -24,15 +24,15 @@ LeanCorpus is a .NET-native full-text search engine designed for applications th
 
 **You are on .NET Framework or .NET 8 or earlier.** Not supported and not planned.
 
-**You need Blazor WASM.** LeanCorpus requires a filesystem for memory-mapped I/O. Blazor Server and Blazor Hybrid work fine, as long as indexing happens server-side.
+**You need an index that stays in the browser.** LeanCorpus runs in Blazor WebAssembly, but keeps the index in memory there, so it is gone when the page is reloaded. See [Browser WebAssembly](getting-started/browser-wasm.md).
 
-**You need spatial search with shapes and WKT.** LeanCorpus has geo-point fields (lat/lon) with bounding-box and distance queries, but no full spatial module (polygons, WKT parsing, Spatial4n integration).
+**You need a full geographic information system.** LeanCorpus indexes points, lines and polygons, reads and writes WKT, and searches them by distance, bounding box and shape relation. It has no map projections and no prefix-tree strategies. See [Geo search](advanced/10-geo-search.md).
 
 **You need a taxonomy index with taxonomy-specific APIs.** LeanCorpus supports
 hierarchical `FacetPath` values and `DrillDownQuery` through existing postings
 and DocValues, but it does not provide a separate taxonomy reader or writer.
 
-**You need completion suggesters or analysing suggesters.** The spell-check and did-you-mean suggesters are built in. Prefix-based autocomplete and analysis-backed suggestions are not.
+**You need completions with your own weights, or that forgive typing errors.** Prefix, analysed and next-word suggestions are built in and ranked by how many documents have the word. Spelling corrections are separate. See [Spell check](advanced/02-spell-check.md).
 
 ## LeanCorpus vs Lucene.Net
 
@@ -43,11 +43,11 @@ The repository includes benchmark cases against Lucene.Net 4.8 as an external ba
 | **Platform** | `net10.0`, `net11.0` | `net462`, `netstandard2.0`, `net6.0` |
 | **AOT** | Native AOT, trim-safe | Not supported |
 | **Allocation** | Zero-allocation span-based analysis | Per-token heap allocation |
-| **Vectors** | Exact Float32 search; historical Int8 and BBQ read support | Not available |
+| **Vectors** | Exact Float32 search; opt-in vector graph; historical Int8 and BBQ read support | Not available |
 | **Scoring** | BM25+, BM25L, WAND, SIMD cosine | Classic + LM, expression-based scoring |
 | **Modern queries** | Intervals, RRF, CombinedFields, FunctionScore | Not available |
 | **Observability** | OpenTelemetry, metrics, slow-query log | Not available |
-| **Language analysis** | Stemmers for 10 languages (nine from Snowball 3.2.0), Hunspell, Chinese lexicon segmentation and Japanese Viterbi tokenisation | 15+ Snowball + SmartCN + Kuromoji |
+| **Language analysis** | Stemmers for 10 languages (nine from Snowball 3.2.0), Hunspell, and optional language packs for Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer | 15+ Snowball + SmartCN + Kuromoji |
 
 The [feature comparison](articles/vs-lucene.md) summarises the capabilities that matter when evaluating or migrating to LeanCorpus.
 

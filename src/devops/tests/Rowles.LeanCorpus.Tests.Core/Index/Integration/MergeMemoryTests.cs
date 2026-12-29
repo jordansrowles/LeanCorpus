@@ -82,9 +82,10 @@ public sealed class MergeMemoryTests : IClassFixture<TestDirectoryFixture>
         GC.Collect();
         long allocBefore = GC.GetAllocatedBytesForCurrentThread();
 
-        merger.MaybeMerge(sourceSegments, ref nextOrdinal);
+        var merged = merger.MaybeMerge(sourceSegments, ref nextOrdinal);
 
         long allocAfter = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal(segmentCount * docsPerSegment, Assert.Single(merged).DocCount);
         long delta = allocAfter - allocBefore;
         long totalDocs = (long)segmentCount * docsPerSegment;
         long perDoc = delta / totalDocs;

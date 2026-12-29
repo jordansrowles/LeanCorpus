@@ -27,10 +27,10 @@ internal static class NormsWriter
         int docCount)
     {
         var fieldBytes = Encoding.UTF8.GetBytes(fieldName);
-        PostingsWriter.WriteVarInt(bw, fieldBytes.Length);
+        bw.WriteVarInt(fieldBytes.Length);
         bw.WriteBytes(fieldBytes);
 
-        PostingsWriter.WriteVarInt(bw, docCount);
+        bw.WriteVarInt(docCount);
 
         for (int i = 0; i < docCount; i++)
             bw.WriteByte(QuantiseNorm(values[i]));
@@ -41,7 +41,7 @@ internal static class NormsWriter
         }
         else
         {
-            PostingsWriter.WriteVarInt(bw, 0);
+            bw.WriteVarInt(0);
         }
     }
 
@@ -56,7 +56,7 @@ internal static class NormsWriter
         var descriptor = CodecCatalog.Default.GetFile("leancorpus.norms.data");
         CodecFileWriter.WriteAtomically(filePath, descriptor, durable, bodyOutput =>
         {
-            PostingsWriter.WriteVarInt(bodyOutput, fieldNorms.Count);
+            bodyOutput.WriteVarInt(fieldNorms.Count);
 
             foreach (var (fieldName, norms) in fieldNorms)
             {
@@ -65,10 +65,10 @@ internal static class NormsWriter
                 if (sparseFieldBoosts is not null && sparseFieldBoosts.TryGetValue(fieldName, out var sparseBoosts))
                 {
                     var fieldBytes = Encoding.UTF8.GetBytes(fieldName);
-                    PostingsWriter.WriteVarInt(bodyOutput, fieldBytes.Length);
+                    bodyOutput.WriteVarInt(fieldBytes.Length);
                     bodyOutput.WriteBytes(fieldBytes);
 
-                    PostingsWriter.WriteVarInt(bodyOutput, count);
+                    bodyOutput.WriteVarInt(count);
 
                     for (int i = 0; i < count; i++)
                         bodyOutput.WriteByte(QuantiseNorm(norms[i]));
@@ -93,7 +93,7 @@ internal static class NormsWriter
                 boostCount++;
         }
 
-        PostingsWriter.WriteVarInt(bw, boostCount);
+        bw.WriteVarInt(boostCount);
         if (boostCount == 0)
             return;
 
@@ -103,7 +103,7 @@ internal static class NormsWriter
             if (boost == 1.0f)
                 continue;
 
-            PostingsWriter.WriteVarInt(bw, i);
+            bw.WriteVarInt(i);
             bw.WriteSingle(boost);
         }
     }
@@ -117,7 +117,7 @@ internal static class NormsWriter
                 boostCount++;
         }
 
-        PostingsWriter.WriteVarInt(bw, boostCount);
+        bw.WriteVarInt(boostCount);
         if (boostCount == 0)
             return;
 
@@ -126,7 +126,7 @@ internal static class NormsWriter
             if ((uint)docId >= (uint)count || boost == 1.0f)
                 continue;
 
-            PostingsWriter.WriteVarInt(bw, docId);
+            bw.WriteVarInt(docId);
             bw.WriteSingle(boost);
         }
     }

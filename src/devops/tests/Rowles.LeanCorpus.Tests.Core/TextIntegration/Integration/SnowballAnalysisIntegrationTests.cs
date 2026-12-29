@@ -43,6 +43,11 @@ public sealed class SnowballAnalysisIntegrationTests : IClassFixture<TestDirecto
         Assert.Equal(2, searcher.Search(new TermQuery("body", "tomat"), 10, TestContext.Current.CancellationToken).TotalHits);
         Assert.Equal(2, searcher.Search(new TermQuery("body", "zwiebel"), 10, TestContext.Current.CancellationToken).TotalHits);
 
+        // So do the words as a reader types them.
+        var parser = new Rowles.LeanCorpus.Search.Parsing.QueryParser("body", AnalyserFactory.Create("de"));
+        foreach (string word in new[] { "Tomate", "Tomaten", "Zwiebel", "Zwiebeln" })
+            Assert.Equal(2, searcher.Search(parser.Parse(word), 10, TestContext.Current.CancellationToken).TotalHits);
+
         // The official Snowball output keeps these distinct; conformance does not mean every plural conflates.
         Assert.Equal(1, searcher.Search(new TermQuery("body", "kurbis"), 10, TestContext.Current.CancellationToken).TotalHits);
         Assert.Equal(1, searcher.Search(new TermQuery("body", "kurbiss"), 10, TestContext.Current.CancellationToken).TotalHits);

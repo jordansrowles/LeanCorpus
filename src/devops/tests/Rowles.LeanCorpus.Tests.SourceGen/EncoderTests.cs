@@ -55,10 +55,18 @@ public sealed class EncoderTests
     [Fact]
     public void Decimal_round_trips_through_invariant_string()
     {
-        decimal value = 12345.6789012345m;
-        string encoded = LeanNumericEncoders.ToDecimalString(value);
-        decimal decoded = LeanNumericEncoders.FromDecimalString(encoded);
-        Assert.Equal(value, decoded);
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            // A German number has its comma and its point the other way round.
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+            Assert.Equal("12345.6789012345", LeanNumericEncoders.ToDecimalString(12345.6789012345m));
+            Assert.Equal(12345.6789012345m, LeanNumericEncoders.FromDecimalString("12345.6789012345"));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = before;
+        }
     }
 
     [Fact]

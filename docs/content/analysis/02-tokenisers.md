@@ -21,7 +21,7 @@ Tokenisers split raw text into token boundaries. Choose based on the input struc
 | `UrlEmailTokeniser` | Preserves URLs, emails, hashtags, and mentions using Unicode-aware word heuristics; it does not claim UAX #29 conformance. Thai opt-in |
 | `ThaiTokeniser` | Thai segmentation with dictionary. Needs a lexicon loaded from file or stream |
 | `PatternTokeniser` | Regex-based tokenisation. Accepts a pattern string and optional group index |
-| `MediaWikiTokeniser` | MediaWiki markup: headings, links, categories, citations |
+| `MediaWikiTokeniser` | MediaWiki markup: headings, bold and italic text, links, categories, citations. Each word gets the type of its markup. Bold, italic and external links end on their own line |
 
 `Uax29UrlEmailTokeniser` was removed in LeanCorpus 5.0 and Rowles.Text 3.0. Use
 `UrlEmailTokeniser` instead, including for the optional `MediaWikiTokeniser` body-text parameter.

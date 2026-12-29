@@ -184,8 +184,12 @@ public sealed class AdrIndexGeneratorRepositoryTests
         var count = new AdrIndexGenerator().Generate(source, Path.Combine(staged, "index.md"), staged);
         var toc = File.ReadAllText(Path.Combine(staged, "toc.yml"));
 
-        Assert.True(count >= 40, $"Expected the repository ADR graph, found only {count} records.");
         var index = File.ReadAllText(Path.Combine(staged, "index.md"));
+        // Every record of both sequences.
+        string[] records = Directory.EnumerateFiles(source, "ADR*.md", SearchOption.AllDirectories).Select(static path => Path.GetFileNameWithoutExtension(path)).ToArray();
+        Assert.Contains(records, static record => record.StartsWith("ADR-S", StringComparison.Ordinal));
+        Assert.Equal(records.Length, count);
+        Assert.All(records, record => Assert.Contains(record + ".md", index, StringComparison.Ordinal));
         Assert.Contains("Community Server decisions", index, StringComparison.Ordinal);
         Assert.Contains("ADR041", index, StringComparison.Ordinal);
         Assert.Contains("use the reserved ADRnnn sequence; Server identifiers use ADR-Snnn.", index, StringComparison.Ordinal);

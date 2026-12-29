@@ -21,6 +21,11 @@ public sealed class PrngTests
         Assert.Equal(0, prng.NextInt32(1));
         Assert.Equal(7, prng.NextInt32(7, 8));
 
+        // Every value below the bound comes up, and the bound itself never does.
+        Assert.Equal([0, 1, 2, 3, 4], Enumerable.Range(0, 500).Select(_ => prng.NextInt32(5)).Distinct().Order());
+        Assert.Equal([-2, -1, 0, 1], Enumerable.Range(0, 500).Select(_ => prng.NextInt32(-2, 2)).Distinct().Order());
+        Assert.Equal([0L, 1L, 2L], Enumerable.Range(0, 500).Select(_ => prng.NextInt64(3)).Distinct().Order());
+
         for (var i = 0; i < 2_000; i++)
         {
             var value = prng.NextInt32(int.MinValue, int.MaxValue);

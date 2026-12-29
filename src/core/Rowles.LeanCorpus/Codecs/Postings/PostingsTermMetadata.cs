@@ -112,6 +112,8 @@ internal readonly struct PostingsTermMetadata
             if (skipCount < 0)
                 throw new InvalidDataException("Postings data is corrupt: negative skip count.");
             positionsStart = skipCursor + (long)skipCount * LegacySkipEntryBytes;
+            if (positionsStart >= input.Length)
+                throw new InvalidDataException("Postings data is corrupt: the positions of a term are damaged.");
         }
 
         return new PostingsTermMetadata

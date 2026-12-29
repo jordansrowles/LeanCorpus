@@ -14,7 +14,8 @@ Index-time and query-time analysers must use the same set. Removed query terms p
 
 ## Token budget
 
-Per-document token count is capped via `IndexWriterConfig.MaxTokensPerDocument` (default `0`, unlimited). When hit:
+`IndexWriterConfig.MaxTokensPerDocument` caps the tokens of each text field of a document (default `0`, unlimited).
+The values of a repeated field share the limit. When hit:
 
 | Policy | Behaviour |
 |---|---|

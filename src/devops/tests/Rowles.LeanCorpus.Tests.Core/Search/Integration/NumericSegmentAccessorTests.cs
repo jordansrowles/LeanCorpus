@@ -50,6 +50,38 @@ public sealed class NumericSegmentAccessorTests : IClassFixture<TestDirectoryFix
         Assert.Equal(Enumerable.Range(0, DocumentCount).Where(i => !deleted.Contains(i)).Sum(static i => (double)i * 3), count.Sum, 6);
     }
 
+    [Theory(DisplayName = "Numeric Accessors: A Merge Does Not Hide Values Of Two Number Types")]
+    [InlineData(FieldUsage.Sort)]
+    [InlineData(FieldUsage.Facet)]
+    public void NumericAccessors_MergeOfTwoNumberTypes_StillFails(FieldUsage usage)
+    {
+        using var directory = new MMapDirectory(Path.Combine(_fixture.Path, $"accessor_mixed_{usage}"));
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = new IndexSchema { DefaultUsage = usage }, MergePolicy = NoMergePolicy.Instance });
+        writer.AddDocument(Priced(new NumericField("price", 2.5, stored: false)));
+        writer.Commit();
+        writer.AddDocument(Priced(new Int64Field("price", 7L, stored: false)));
+        writer.Commit();
+
+        Assert.Throws<InvalidOperationException>(Aggregate);
+        writer.ForceMerge(1);
+        var exception = Assert.Throws<InvalidOperationException>(Aggregate);
+        Assert.Contains("price", exception.Message, StringComparison.Ordinal);
+
+        void Aggregate()
+        {
+            using var searcher = new IndexSearcher(directory);
+            searcher.SearchWithAggregations(new TermQuery("kind", "item"), 10, new AggregationRequest("price", "price"));
+        }
+
+        static LeanDocument Priced(IField price)
+        {
+            var document = new LeanDocument();
+            document.Add(new StringField("kind", "item"));
+            document.Add(price);
+            return document;
+        }
+    }
+
     [Fact(DisplayName = "Numeric Accessors: Eviction Keeps Results And Cache Limits")]
     public void NumericAccessors_EvictionKeepsResultsAndCacheLimits()
     {

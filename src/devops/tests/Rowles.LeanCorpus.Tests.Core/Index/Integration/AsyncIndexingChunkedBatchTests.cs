@@ -246,6 +246,8 @@ public sealed class AsyncIndexingChunkedBatchTests : IClassFixture<TestDirectory
         using var searcher = new IndexSearcher(reopened);
         Assert.Equal(35, searcher.Stats.LiveDocCount);
         Assert.Equal(0, searcher.Search(new TermQuery("id", "01000"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(MakeDocs(35).Select(static document => ((StringField)document.Fields.First(static field => field.Name == "id")).Value),
+            searcher.Search(new MatchAllDocsQuery(), 100, TestContext.Current.CancellationToken).ScoreDocs.Select(hit => searcher.GetStoredFields(hit.DocId)["id"][0]).Order(StringComparer.Ordinal));
     }
 
     [Fact(DisplayName = "Async Chunked Batch: Interleaved Commits Keep Every Document Exactly Once", Timeout = 60_000)]
@@ -323,6 +325,8 @@ public sealed class AsyncIndexingChunkedBatchTests : IClassFixture<TestDirectory
         using var searcher = new IndexSearcher(reopened);
         Assert.Equal(34, searcher.Stats.LiveDocCount);
         Assert.Equal(0, searcher.Search(new TermQuery("id", "00200"), 10, TestContext.Current.CancellationToken).TotalHits);
+        Assert.Equal(Enumerable.Range(300, 11).Select(static i => i.ToString("D5", CultureInfo.InvariantCulture)).Concat(MakeDocs(23).Select(static document => ((StringField)document.Fields.First(static field => field.Name == "id")).Value)).Order(StringComparer.Ordinal),
+            searcher.Search(new MatchAllDocsQuery(), 100, TestContext.Current.CancellationToken).ScoreDocs.Select(hit => searcher.GetStoredFields(hit.DocId)["id"][0]).Order(StringComparer.Ordinal));
     }
 
     [Fact(DisplayName = "Async Chunked Batch: Fault In A Later Chunk Keeps Earlier Documents And Writer")]

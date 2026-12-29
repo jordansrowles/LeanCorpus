@@ -18,7 +18,7 @@ internal sealed class Utf8StringRemainingCodec : ICodec<string>
             throw new InvalidScopeException(offset, context.CurrentPath,
                 "Utf8StringRemaining requires a delimited scope.");
 
-        long remaining = context.RemainingInScope;
+        long remaining = context.GetRemainingInScope(ref reader);
 
         if (remaining > context.Options.MaxStringBytes)
             throw new LimitExceededException(
@@ -40,7 +40,7 @@ internal sealed class Utf8StringRemainingCodec : ICodec<string>
         }
 
         reader.Advance(length);
-        context.ConsumeScope(length);
+        context.FinishScope();
 
         return Encoding.UTF8.GetString(bytes);
     }
@@ -49,6 +49,10 @@ internal sealed class Utf8StringRemainingCodec : ICodec<string>
     {
         int byteCount = Encoding.UTF8.GetByteCount(value);
         if (byteCount == 0) return;
+        if (byteCount > context.Options.MaxStringBytes)
+            throw new LimitExceededException(
+                CodecErrorCode.Overflow, 0, context.CurrentPath,
+                "MaxStringBytes", byteCount, context.Options.MaxStringBytes);
 
         var span = writer.GetSpan(byteCount);
 #if NETSTANDARD2_1

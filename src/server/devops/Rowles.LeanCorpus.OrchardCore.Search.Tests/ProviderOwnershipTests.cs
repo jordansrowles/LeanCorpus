@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.Hosting;
+﻿using System.Reflection;
+using Microsoft.Extensions.Hosting;
 using Rowles.LeanCorpus.OrchardCore.Search.Indexing;
 using Rowles.LeanCorpus.OrchardCore.Search.Models;
 using Rowles.LeanCorpus.OrchardCore.Search.Storage;
@@ -31,6 +32,8 @@ public sealed class ProviderOwnershipTests
         Assert.False(LeanCorpusIndexProfileMetadataExtensions.MetadataEquals(empty, new() { DefaultAnalyser = "keyword" }));
         Assert.False(LeanCorpusIndexProfileMetadataExtensions.MetadataEquals(
             new() { SearchFields = ["Title", "Body"] }, new() { SearchFields = ["Body", "Title"] }));
+        Assert.True(LeanCorpusIndexProfileMetadataExtensions.MetadataEquals(
+            new() { SearchFields = ["Title", "Body"] }, new() { SearchFields = ["Title", "Body"] }));
     }
 
     [Fact]
@@ -140,9 +143,8 @@ public sealed class ProviderOwnershipTests
     }
 
     [Fact]
-    public async Task FailedShutdownRemainsVisibleToNewHostsAndClosesOtherIndexes()
+    public async Task FailedShutdownThatReleasesItsFilesLetsANewShellOpenTheIndexes()
     {
-        // A failed owner deliberately remains registered for the life of the process. Give it a unique tenant path.
         using var root = RepositoryTemporaryStorage.CreateDirectory("server-tests", "orchard-failed-close-");
         var resolver = new LeanCorpusIndexPathResolver(root.Path, "Default");
         var broken = resolver.Resolve("Broken");
@@ -165,22 +167,65 @@ public sealed class ProviderOwnershipTests
             Assert.True(status.AdmissionClosed);
             Assert.False(status.CloseCompleted);
             Assert.Same(failure, status.CloseFailure);
-            Assert.Single(status.RuntimeIds);
-            await using var replacement = new LeanCorpusIndexHandleCache(resolver);
-            var refused = await Assert.ThrowsAsync<AggregateException>(() =>
-                replacement.WithExclusiveAsync(broken, entry => entry.Open(createIfMissing: true).RuntimeId));
-            Assert.Same(error, refused);
-            Assert.Empty(replacement.GetDiagnostics().RuntimeIds);
+            Assert.Empty(status.RuntimeIds);
             foreach (var path in new[] { healthy, broken })
             {
                 using var probe = File.Open(Path.Combine(path.IndexDirectory, "write.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             }
+
+            await using var replacement = new LeanCorpusIndexHandleCache(resolver);
+            Assert.True(await replacement.WithSearcherAsync(broken, _ => true));
+            Assert.True(await replacement.WithSearcherAsync(healthy, _ => true));
+            Assert.Equal(2, replacement.GetDiagnostics().RuntimeIds.Count);
         }
         finally
         {
             try { await owner.DisposeAsync(); }
             catch (AggregateException error) when (error.InnerExceptions.Count == 1 && ReferenceEquals(error.InnerException, failure)) { }
         }
+    }
+
+    [Fact]
+    public async Task FailedShutdownThatStillHoldsFilesRefusesANewShellWithTheTenantAndTheRemedy()
+    {
+        // This owner stays registered for the life of the process, so the tenant path must be used by nothing else.
+        using var root = RepositoryTemporaryStorage.CreateDirectory("server-tests", "orchard-held-close-");
+        var resolver = new LeanCorpusIndexPathResolver(root.Path, "Whitby");
+        var held = resolver.Resolve("Held");
+        var healthy = resolver.Resolve("Healthy");
+        var owner = new LeanCorpusIndexHandleCache(resolver);
+        await owner.WithExclusiveAsync(healthy, entry => entry.Open(createIfMissing: true).RuntimeId);
+        using var stalled = await owner.WithExclusiveAsync(held, entry => StalledWriter.Hold(entry.Open(createIfMissing: true).Writer));
+
+        var error = await Assert.ThrowsAsync<AggregateException>(() => owner.DisposeAsync().AsTask());
+
+        Assert.IsType<TimeoutException>(Assert.Single(error.InnerExceptions));
+        Assert.Single(owner.GetDiagnostics().RuntimeIds);
+        await using var replacement = new LeanCorpusIndexHandleCache(resolver);
+        foreach (var path in new[] { held, healthy })
+        {
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => replacement.WithSearcherAsync(path, _ => true));
+            Assert.Contains("whitby", refused.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("Restart", refused.Message, StringComparison.Ordinal);
+            Assert.Same(error, refused.InnerException);
+        }
+    }
+
+    [Fact]
+    public async Task AFailedCloseDoesNotKeepTheIndexFromOpeningAgain()
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        var paths = fixture.Paths.Resolve(fixture.Profile.IndexFullName);
+        var failure = new IOException("Controlled Orchard flush failure");
+        var closing = await fixture.Handles.WithExclusiveAsync(paths, async entry =>
+        {
+            await FailedWriterFlush.InjectAsync(entry.Handle!.Writer, failure, TestContext.Current.CancellationToken);
+            return await Record.ExceptionAsync(() => entry.CloseAsync().AsTask());
+        });
+
+        Assert.Same(failure, closing);
+        Assert.True(await fixture.Handles.WithSearcherAsync(paths, _ => true));
     }
 
     [Fact]
@@ -403,10 +448,13 @@ public sealed class ProviderOwnershipTests
         var adapterSpans = new System.Collections.Concurrent.ConcurrentBag<string>();
         var closes = new System.Collections.Concurrent.ConcurrentDictionary<string, int>();
         var observed = new System.Collections.Concurrent.ConcurrentDictionary<string, TaskCompletionSource>();
+        string packageVersion = typeof(LeanCorpusIndexHandleCache).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+        Assert.StartsWith("1.", packageVersion, StringComparison.Ordinal);
         using var listener = new System.Diagnostics.ActivityListener
         {
             ShouldListenTo = source => source.Name == "Rowles.LeanCorpus" ||
-                source.Name == "Rowles.LeanCorpus.OrchardCore.Search" && source.Version == "1.0.0-preview.2",
+                source.Name == "Rowles.LeanCorpus.OrchardCore.Search" && source.Version == packageVersion,
             Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) => System.Diagnostics.ActivitySamplingResult.AllData,
             ActivityStopped = activity =>
             {

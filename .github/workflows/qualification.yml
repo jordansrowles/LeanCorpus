@@ -44,6 +44,8 @@ jobs:
       category: Chaos
       count: 3
       chaos_iterations: 100
+      # One state machine test took 264 s on Windows with this many rounds.
+      hang_timeout: 10m
       linux: true
       windows: true
 

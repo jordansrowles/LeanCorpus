@@ -50,10 +50,7 @@ public sealed class ConcurrentFieldCoverageTests : IDisposable
         }
 
         using var searcher = new IndexSearcher(directory);
-        var query = new VectorQuery("emb", new float[] { 0f, 1f, 0.5f, 0.25f }, topK: 5);
-        var results = searcher.Search(query, 5, TestContext.Current.CancellationToken);
-
-        Assert.True(results.TotalHits > 0, "Expected vector hits but the concurrent path dropped vectors.");
+        AssertVectors(searcher, 32);
     }
 
     /// <summary>
@@ -78,10 +75,7 @@ public sealed class ConcurrentFieldCoverageTests : IDisposable
         }
 
         using var searcher = new IndexSearcher(directory);
-        var query = new VectorQuery("emb", new float[] { 0f, 1f, 0.5f, 0.25f }, topK: 5);
-        var results = searcher.Search(query, 5, TestContext.Current.CancellationToken);
-
-        Assert.True(results.TotalHits > 0);
+        AssertVectors(searcher, 64);
     }
 
     /// <summary>
@@ -111,6 +105,15 @@ public sealed class ConcurrentFieldCoverageTests : IDisposable
         var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
 
         Assert.Equal(2, results.TotalHits);
+        foreach (var (city, latitude, longitude) in new[]
+                 {
+                     ("London", 51.5074, -0.1278), ("Paris", 48.8566, 2.3522), ("New York", 40.7128, -74.0060),
+                     ("Tokyo", 35.6762, 139.6503), ("Sydney", -33.8688, 151.2093)
+                 })
+        {
+            var near = searcher.Search(new GeoBoundingBoxQuery("location", latitude - 0.01, latitude + 0.01, longitude - 0.01, longitude + 0.01), 10, TestContext.Current.CancellationToken);
+            Assert.Equal(city, searcher.GetStoredFields(Assert.Single(near.ScoreDocs).DocId)["city"][0]);
+        }
     }
 
     /// <summary>
@@ -136,16 +139,39 @@ public sealed class ConcurrentFieldCoverageTests : IDisposable
         }
 
         using var searcher = new IndexSearcher(directory);
-        var values = new List<string>();
+        int seen = 0;
         foreach (var reader in searcher.GetSegmentReaders())
         {
-            var segmentValues = reader.GetSortedDocValues("category");
-            if (segmentValues is not null)
-                values.AddRange(segmentValues.Where(static v => v is not null)!);
+            var values = reader.GetSortedDocValues("category");
+            Assert.NotNull(values);
+            for (int doc = 0; doc < reader.MaxDoc; doc++, seen++)
+            {
+                int row = int.Parse(reader.GetStoredFields(doc)["body"][0][4..], System.Globalization.CultureInfo.InvariantCulture);
+                Assert.Equal(row % 2 == 0 ? "even" : "odd", values[doc]);
+            }
         }
 
-        Assert.Equal(20, values.Count);
-        Assert.All(values, v => Assert.Contains(v, new[] { "even", "odd" }));
+        Assert.Equal(20, seen);
+    }
+
+    // Every document has the vector it was given, and the search ranks all of them.
+    private static void AssertVectors(IndexSearcher searcher, int count)
+    {
+        var results = searcher.Search(new VectorQuery("emb", new float[] { 0f, 1f, 0.5f, 0.25f }, topK: count), count, TestContext.Current.CancellationToken);
+        Assert.Equal(Enumerable.Range(0, count), results.ScoreDocs.Select(hit => int.Parse(searcher.GetStoredFields(hit.DocId)["id"][0], System.Globalization.CultureInfo.InvariantCulture)));
+
+        int seen = 0;
+        foreach (var reader in searcher.GetSegmentReaders())
+        {
+            for (int doc = 0; doc < reader.MaxDoc; doc++, seen++)
+            {
+                float share = int.Parse(reader.GetStoredFields(doc)["id"][0], System.Globalization.CultureInfo.InvariantCulture) / (float)count;
+                float[] vector = [share, 1f - share, 0.5f, 0.25f];
+                float length = MathF.Sqrt(vector.Sum(static part => part * part));
+                Assert.All(reader.GetVector("emb", doc)!.Zip(vector), pair => Assert.Equal(pair.Second / length, pair.First, 5));
+            }
+        }
+        Assert.Equal(count, seen);
     }
 
     private static LeanDocument MakeCity(string name, double lat, double lon)

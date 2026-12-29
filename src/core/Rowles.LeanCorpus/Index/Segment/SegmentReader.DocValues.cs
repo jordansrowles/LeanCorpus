@@ -1,10 +1,4 @@
-using Rowles.LeanCorpus.Codecs.DocValues;
-using Rowles.LeanCorpus.Codecs.CodecKit;
-using Rowles.LeanCorpus.Codecs.Bkd;
-using Rowles.LeanCorpus.Codecs.Hnsw;
-using Rowles.LeanCorpus.Codecs.Vectors;
 using Rowles.LeanCorpus.Store;
-using Rowles.LeanCorpus.Util;
 
 namespace Rowles.LeanCorpus.Index.Segment;
 
@@ -13,41 +7,8 @@ namespace Rowles.LeanCorpus.Index.Segment;
 /// </summary>
 internal sealed partial class SegmentReaderState
 {
-    /// <summary>Lazy-loads the numeric index (.num) for range queries.</summary>
-    /// <remarks>
-    /// The built index is returned without allocating; only the first call creates the
-    /// capturing factory that loads it.
-    /// </remarks>
-    private Dictionary<string, Dictionary<int, double>> EnsureNumericIndex()
-        => Volatile.Read(ref _numericIndex) ?? LoadNumericIndex();
-
-    private Dictionary<string, Dictionary<int, double>> LoadNumericIndex()
-    {
-        return LazyInitializer.EnsureInitialized(ref _numericIndex, ref _lazyInitLock, () =>
-        {
-            return _files.Exists(".num")
-                ? ReadNumericIndex(_files.OpenInput(".num"))
-                : new Dictionary<string, Dictionary<int, double>>();
-        })!;
-    }
-
     private Dictionary<string, NumericDocValuesColumn> EnsureNumericDocValueColumns()
         => EnsureDocValuesColumns(ref _numericDocValueColumns, ".dvn", NumericDocValuesReader.OpenColumns);
-
-    /// <summary>Lazy-loads the 64-bit integer index (.numl) for range queries.</summary>
-    /// <remarks>As <see cref="EnsureNumericIndex"/>, the built index is returned without allocating.</remarks>
-    private Dictionary<string, Dictionary<int, long>> EnsureInt64Index()
-        => Volatile.Read(ref _int64Index) ?? LoadInt64Index();
-
-    private Dictionary<string, Dictionary<int, long>> LoadInt64Index()
-    {
-        return LazyInitializer.EnsureInitialized(ref _int64Index, ref _lazyInitLock, () =>
-        {
-            return _files.Exists(".numl")
-                ? ReadInt64Index(_files.OpenInput(".numl"))
-                : new Dictionary<string, Dictionary<int, long>>();
-        })!;
-    }
 
     /// <summary>Materialises the compatibility array only when a caller explicitly requests it.</summary>
     private Dictionary<string, double[]> EnsureNumericDocValues()
@@ -360,6 +321,8 @@ internal sealed partial class SegmentReaderState
         switch (sort.Type)
         {
             case Search.Scoring.SortFieldType.Numeric:
+                if (!OrdersWholeNumbersAsSearched(sort))
+                    return false;
                 if (!EnsureSortedNumericDocValueColumns().TryGetValue(field, out var numbers))
                     return !HasNumericDocValues(field);
                 return numbers.DocumentsWithValues == numbers.DocumentCount
@@ -377,6 +340,76 @@ internal sealed partial class SegmentReaderState
                 return false;
         }
     }
+
+    /// <summary>
+    /// Whether the segment's own index sort, by decimals, placed a field of whole numbers by the values that a search
+    /// sorts it by. Before 4.4 only their stored copies counted. Read once for each reader.
+    /// </summary>
+    internal bool OrdersWholeNumbersAsSearched(Search.Scoring.SortField sort)
+    {
+        string field = sort.FieldName;
+        if (!HasInt64DocValues(field) && !HasSortedInt64DocValues(field) && !HasInt64Index(field))
+            return true;
+        if (_ordersWholeNumbersAsSearched is { } known)
+            return known;
+
+        bool ordered = true;
+        double previous = 0;
+        for (int docId = 0; docId < MaxDoc && ordered; docId++)
+        {
+            // A document without a value here can still have a stored one, so its place is not known.
+            ordered = TryGetNumericSortValue(field, docId, sort.Selector, out double value);
+            int comparison = docId == 0 ? 0 : previous.CompareTo(value);
+            ordered &= sort.Descending ? comparison >= 0 : comparison <= 0;
+            previous = value;
+        }
+
+        _ordersWholeNumbersAsSearched = ordered;
+        return ordered;
+    }
+
+    private bool? _ordersWholeNumbersAsSearched;
+
+    /// <summary>Gets the decimal to sort a document by from its columns. Whole numbers have columns of their own.</summary>
+    internal bool TryGetNumericSortValue(string field, int docId, Search.Scoring.SortValueSelector selector, out double value)
+    {
+        // Single-valued fields are the common case: read the value in place instead of copying a slice.
+        if (TryGetSingleSortedNumericValue(field, docId, out value, out bool multiValued))
+            return true;
+        if (multiValued && GetSortedNumericView(field, docId) is { Count: > 0 } values)
+        {
+            value = selector == Search.Scoring.SortValueSelector.Max ? values[^1] : values[0];
+            return true;
+        }
+        if (TryGetNumericValue(field, docId, out value))
+            return true;
+        bool found = TryGetInt64SortValue(field, docId, selector, out long whole);
+        value = whole;
+        return found;
+    }
+
+    /// <summary>Gets the whole number to sort a document by from its columns.</summary>
+    internal bool TryGetInt64SortValue(string field, int docId, Search.Scoring.SortValueSelector selector, out long value)
+    {
+        if (TryGetSingleSortedInt64Value(field, docId, out value, out bool multiValued))
+            return true;
+        if (multiValued && GetSortedInt64View(field, docId) is { Count: > 0 } values)
+        {
+            value = selector == Search.Scoring.SortValueSelector.Max ? values[^1] : values[0];
+            return true;
+        }
+        return TryGetInt64Value(field, docId, out value);
+    }
+
+    /// <summary>Whether a document has NaN beside another number in a repeated field.</summary>
+    internal bool HasNaNAmongRepeatedNumbers(string field)
+        => EnsureSortedNumericDocValueColumns().TryGetValue(field, out var column) && column.HasNaNAmongRepeatedValues();
+
+    /// <summary>Whether the segment has both string columns, and a document with a value in the single-value one only.</summary>
+    internal bool HasSingleValuesOutsideSet(string field)
+        => EnsureSortedSetDocValueColumns().TryGetValue(field, out var set)
+            && EnsureSortedDocValueColumns().TryGetValue(field, out var single)
+            && set.LacksValuesOf(single);
 
     public bool TryGetSortedSetDocOrdinals(string field, int docId, out IReadOnlyList<int> ordinals)
     {
@@ -601,752 +634,4 @@ internal sealed partial class SegmentReaderState
     /// <summary>Returns the Int64SortedNumericDocValues array for a field, or null if unavailable.</summary>
     public long[][]? GetSortedInt64DocValues(string field)
         => EnsureInt64SortedDocValues().GetValueOrDefault(field);
-
-    /// <summary>
-    /// Returns <see langword="true"/> when a numeric field with the given name exists
-    /// in this segment, regardless of which documents have values for it.
-    /// Checks the sparse numeric index (.num), dense numeric doc values (.dvn),
-    /// sorted-numeric doc values (.dsn), and the 64-bit integer equivalents.
-    /// </summary>
-    public bool HasNumericField(string field)
-    {
-        if (EnsureNumericIndex().ContainsKey(field))
-            return true;
-        if (HasNumericDocValues(field))
-            return true;
-        if (HasSortedNumericDocValues(field))
-            return true;
-        if (EnsureInt64Index().ContainsKey(field))
-            return true;
-        if (HasInt64DocValues(field))
-            return true;
-        if (HasSortedInt64DocValues(field))
-            return true;
-        return false;
-    }
-
-    /// <summary>Returns whether a sparse double numeric index contains a field.</summary>
-    internal bool HasNumericIndex(string field) => EnsureNumericIndex().ContainsKey(field);
-
-    /// <summary>Returns whether a sparse Int64 numeric index contains a field.</summary>
-    internal bool HasInt64Index(string field) => EnsureInt64Index().ContainsKey(field);
-
-    /// <summary>
-    /// Returns all document IDs that have a numeric value in the given field within the specified range.
-    /// </summary>
-    public List<(int DocId, double Value)> GetNumericRange(string field, double min, double max)
-    {
-        var results = new List<(int, double)>();
-        VisitNumericRange(field, min, max, (docId, value) => results.Add((docId, value)));
-        return results;
-    }
-
-    internal bool VisitNumericRange(string field, double min, double max, Action<int, double> visitor)
-    {
-        ArgumentNullException.ThrowIfNull(visitor);
-
-        var bkd = EnsureBkdReader();
-        if (bkd is not null && bkd.HasField(field))
-        {
-            void Live(int docId, double value)
-            {
-                if (LiveDocuments is null || IsLive(docId))
-                    visitor(docId, value);
-            }
-
-            bkd.VisitRange(field, min, max, Live);
-            string companion = NumericPointFields.Companion(field);
-            if (bkd.HasField(companion))
-                bkd.VisitRange(companion, min, max, Live);
-            return true;
-        }
-
-        var numericIndex = EnsureNumericIndex();
-        if (numericIndex.TryGetValue(field, out var fieldMap))
-        {
-            foreach (var (docId, value) in fieldMap)
-            {
-                if (value >= min && value <= max && IsLive(docId))
-                    visitor(docId, value);
-            }
-
-            return true;
-        }
-
-        var numericDocValues = EnsureNumericDocValueColumns();
-        if (!numericDocValues.TryGetValue(field, out var column))
-            return false;
-
-        for (int docId = 0; docId < column.DocumentCount; docId++)
-        {
-            if (!IsLive(docId))
-                continue;
-
-            if (!column.TryGetValue(docId, out double value))
-                continue;
-
-            if (value >= min && value <= max)
-                visitor(docId, value);
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// Returns all document IDs whose numeric point value is equal to any value in the supplied set.
-    /// </summary>
-    public List<(int DocId, double Value)> GetNumericPointsInSet(string field, IReadOnlySet<double> values)
-    {
-        ArgumentNullException.ThrowIfNull(values);
-
-        var results = new List<(int, double)>();
-        if (values.Count == 0)
-            return results;
-
-        var bkd = EnsureBkdReader();
-        if (bkd is not null && bkd.HasField(field))
-        {
-            try
-            {
-                var raw = bkd.ExactSetQuery(field, values);
-                string companion = NumericPointFields.Companion(field);
-                if (bkd.HasField(companion))
-                    raw = OncePerDocument(raw, bkd.ExactSetQuery(companion, values));
-                if (LiveDocuments is null)
-                    return raw;
-
-                results.Capacity = raw.Count;
-                foreach (var hit in raw)
-                {
-                    if (IsLive(hit.DocId))
-                        results.Add(hit);
-                }
-                return results;
-            }
-            catch (EndOfStreamException)
-            {
-                // BKD file is corrupt or truncated; fall back to numeric index.
-            }
-        }
-
-        var numericIndex = EnsureNumericIndex();
-        if (!numericIndex.TryGetValue(field, out var fieldMap))
-            return results;
-
-        foreach (var (docId, value) in fieldMap)
-        {
-            if (values.Contains(value) && IsLive(docId))
-                results.Add((docId, value));
-        }
-
-        return results;
-    }
-
-    /// <summary>
-    /// Returns all document IDs that have a 64-bit integer value in the given field within the specified range.
-    /// </summary>
-    public List<(int DocId, long Value)> GetInt64Range(string field, long min, long max)
-    {
-        var results = new List<(int, long)>();
-        VisitInt64Range(field, min, max, (docId, value) => results.Add((docId, value)));
-        return results;
-    }
-
-    internal bool VisitInt64Range(string field, long min, long max, Action<int, long> visitor)
-    {
-        ArgumentNullException.ThrowIfNull(visitor);
-
-        var bkd = EnsureInt64BkdReader();
-        if (bkd is not null && bkd.HasField(field))
-        {
-            void Live(int docId, long value)
-            {
-                if (LiveDocuments is null || IsLive(docId))
-                    visitor(docId, value);
-            }
-
-            bkd.VisitRange(field, min, max, Live);
-            string companion = NumericPointFields.Companion(field);
-            if (bkd.HasField(companion))
-                bkd.VisitRange(companion, min, max, Live);
-            return true;
-        }
-
-        var int64Index = EnsureInt64Index();
-        if (int64Index.TryGetValue(field, out var fieldMap))
-        {
-            foreach (var (docId, value) in fieldMap)
-            {
-                if (value >= min && value <= max && IsLive(docId))
-                    visitor(docId, value);
-            }
-
-            return true;
-        }
-
-        var int64DocValues = EnsureInt64DocValueColumns();
-        if (!int64DocValues.TryGetValue(field, out var column))
-            return false;
-
-        for (int docId = 0; docId < column.DocumentCount; docId++)
-        {
-            if (!IsLive(docId))
-                continue;
-
-            if (!column.TryGetValue(docId, out long value))
-                continue;
-
-            if (value >= min && value <= max)
-                visitor(docId, value);
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// Returns all document IDs whose 64-bit integer point value is equal to any value in the supplied set.
-    /// </summary>
-    public List<(int DocId, long Value)> GetInt64PointsInSet(string field, IReadOnlySet<long> values)
-    {
-        ArgumentNullException.ThrowIfNull(values);
-
-        var results = new List<(int, long)>();
-        if (values.Count == 0)
-            return results;
-
-        var bkd = EnsureInt64BkdReader();
-        if (bkd is not null && bkd.HasField(field))
-        {
-            try
-            {
-                var raw = bkd.ExactSetQuery(field, values);
-                string companion = NumericPointFields.Companion(field);
-                if (bkd.HasField(companion))
-                    raw = OncePerDocument(raw, bkd.ExactSetQuery(companion, values));
-                if (LiveDocuments is null)
-                    return raw;
-
-                results.Capacity = raw.Count;
-                foreach (var hit in raw)
-                {
-                    if (IsLive(hit.DocId))
-                        results.Add(hit);
-                }
-                return results;
-            }
-            catch (EndOfStreamException)
-            {
-                // BKD file is corrupt or truncated; fall back to the numeric index.
-            }
-        }
-
-        var int64Index = EnsureInt64Index();
-        if (!int64Index.TryGetValue(field, out var fieldMap))
-            return results;
-
-        foreach (var (docId, value) in fieldMap)
-        {
-            if (values.Contains(value) && IsLive(docId))
-                results.Add((docId, value));
-        }
-
-        return results;
-    }
-
-    /// <summary>
-    /// Whether the segment holds earlier values of a repeated numeric field as companion points (ADR065). Range
-    /// visits can then return one document more than once, once per matching value.
-    /// </summary>
-    internal bool HasNumericCompanionPoints(string field) =>
-        EnsureBkdReader()?.HasField(NumericPointFields.Companion(field)) == true;
-
-    /// <inheritdoc cref="HasNumericCompanionPoints"/>
-    internal bool HasInt64CompanionPoints(string field) =>
-        EnsureInt64BkdReader()?.HasField(NumericPointFields.Companion(field)) == true;
-
-    /// <summary>
-    /// Visits every companion point of <paramref name="field"/>, live or not. Used by merges, so points that cannot be
-    /// read are an error here: they may be the only copy of a value, and the merge would drop them for good.
-    /// </summary>
-    internal void VisitNumericCompanionPoints(string field, Action<int, double> visitor)
-    {
-        var bkd = EnsureBkdReader();
-        RequireCompanionPoints(".bkd", _bkdFailure);
-        string companion = NumericPointFields.Companion(field);
-        if (bkd is not null && bkd.HasField(companion))
-            bkd.VisitRange(companion, double.NegativeInfinity, double.PositiveInfinity, visitor);
-    }
-
-    /// <inheritdoc cref="VisitNumericCompanionPoints"/>
-    internal void VisitInt64CompanionPoints(string field, Action<int, long> visitor)
-    {
-        var bkd = EnsureInt64BkdReader();
-        RequireCompanionPoints(".bkdl", _int64BkdFailure);
-        string companion = NumericPointFields.Companion(field);
-        if (bkd is not null && bkd.HasField(companion))
-            bkd.VisitRange(companion, long.MinValue, long.MaxValue, visitor);
-    }
-
-    // Segments without recorded versions are older than companion points, so everything can be rebuilt.
-    private void RequireCompanionPoints(string suffix, Exception? failure)
-    {
-        if (_info.RecordsFile(suffix) && !_files.Exists(suffix))
-            throw new FileNotFoundException($"Segment '{_info.SegmentId}' has lost its '{suffix}' file, which can hold the only copy of some values.", _info.SegmentId + suffix);
-        if (failure is not null && _info.HasFormatVersions)
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
-    }
-
-    private static List<(int DocId, T Value)> OncePerDocument<T>(List<(int DocId, T Value)> first, List<(int DocId, T Value)> second)
-    {
-        if (second.Count == 0)
-            return first;
-        var seen = new HashSet<int>(first.Count + second.Count);
-        var merged = new List<(int DocId, T Value)>(first.Count + second.Count);
-        foreach (var hit in first)
-        {
-            if (seen.Add(hit.DocId))
-                merged.Add(hit);
-        }
-        foreach (var hit in second)
-        {
-            if (seen.Add(hit.DocId))
-                merged.Add(hit);
-        }
-        return merged;
-    }
-
-    /// <summary>Returns <see langword="true"/> when the document contains at least one value for the named field.</summary>
-    public bool HasFieldValue(string field, int docId)
-    {
-        if (TryGetFieldLengths(field, out var lengths) &&
-            (uint)docId < (uint)lengths.Length &&
-            lengths[docId] > 0)
-        {
-            return true;
-        }
-
-        if (TryGetNumericValue(field, docId, out _) ||
-            TryGetInt64Value(field, docId, out _) ||
-            TryGetSortedDocValue(field, docId, out _) ||
-            TryGetSortedSetDocValues(field, docId, out var sortedSetValues) && sortedSetValues.Count > 0 ||
-            TryGetSortedNumericDocValues(field, docId, out var sortedNumericValues) && sortedNumericValues.Count > 0 ||
-            TryGetSortedInt64DocValues(field, docId, out var sortedInt64Values) && sortedInt64Values.Count > 0 ||
-            TryGetBinaryDocValues(field, docId, out var binaryValues) && binaryValues.Count > 0)
-        {
-            return true;
-        }
-
-        if (_vectorPaths.ContainsKey(field) && GetVector(field, docId) is { Length: > 0 })
-            return true;
-
-        return StoredReader is not null && StoredReader.HasField(docId, field);
-    }
-
-    /// <summary>
-    /// Lazily opens the BKD reader for this segment if a .bkd file is present.
-    /// Returns null when there is no BKD file or it cannot be opened.
-    /// </summary>
-    private Codecs.Bkd.BKDReader? EnsureBkdReader()
-    {
-        if (Volatile.Read(ref _bkdReaderLoaded)) return _bkdReader;
-
-        var lockObj = LazyInitializer.EnsureInitialized(ref _lazyInitLock)!;
-        lock (lockObj)
-        {
-            if (_bkdReaderLoaded) return _bkdReader;
-
-            if (_files.Exists(".bkd"))
-            {
-                try
-                {
-                    _bkdReader = Codecs.Bkd.BKDReader.Open(_files.OpenInput(".bkd"));
-                }
-                catch (Exception ex) when (ex is IOException or InvalidDataException)
-                {
-                    // Corrupt or unreadable .bkd: fall back to the linear scan path.
-                    _bkdReader = null;
-                    _bkdFailure = ex;
-                }
-            }
-            Volatile.Write(ref _bkdReaderLoaded, true);
-        }
-        return _bkdReader;
-    }
-
-    /// <summary>
-    /// Lazily opens the 64-bit integer BKD reader for this segment if a .bkdl file is present.
-    /// Returns null when there is no file or it cannot be opened.
-    /// </summary>
-    private Codecs.Bkd.Int64BKDReader? EnsureInt64BkdReader()
-    {
-        if (Volatile.Read(ref _int64BkdReaderLoaded)) return _int64BkdReader;
-
-        var lockObj = LazyInitializer.EnsureInitialized(ref _lazyInitLock)!;
-        lock (lockObj)
-        {
-            if (_int64BkdReaderLoaded) return _int64BkdReader;
-
-            if (_files.Exists(".bkdl"))
-            {
-                try
-                {
-                    _int64BkdReader = Codecs.Bkd.Int64BKDReader.Open(_files.OpenInput(".bkdl"));
-                }
-                catch (Exception ex) when (ex is IOException or InvalidDataException)
-                {
-                    // Corrupt or unreadable .bkdl: fall back to the linear scan path.
-                    _int64BkdReader = null;
-                    _int64BkdFailure = ex;
-                }
-            }
-            Volatile.Write(ref _int64BkdReaderLoaded, true);
-        }
-        return _int64BkdReader;
-    }
-
-    /// <summary>Returns whether this segment has vector data.</summary>
-    public bool HasVectors => _vectorPaths.Count > 0;
-
-    /// <summary>Reads the vector for a given document from the first available vector field (legacy convenience).</summary>
-    public float[]? GetVector(int docId)
-    {
-        foreach (var fieldName in _vectorPaths.Keys)
-        {
-            var result = ReadVectorFromField(fieldName, docId);
-            if (result is not null)
-                return result;
-        }
-        return null;
-    }
-
-    /// <summary>Reads the vector for a given document on the named vector field.</summary>
-    public float[]? GetVector(string fieldName, int docId)
-    {
-        if (ReadVectorFromField(fieldName, docId) is { } vec)
-            return vec;
-        if (string.IsNullOrEmpty(fieldName) && _vectorPaths.Count == 1)
-            return GetVector(docId);
-        return null;
-    }
-
-    internal bool HasVector(string fieldName, int docId)
-    {
-        if (string.IsNullOrEmpty(fieldName) && _vectorPaths.Count == 1)
-            fieldName = _vectorPaths.Keys.First();
-        if (!_vectorFieldStates.TryGetValue(fieldName, out var state) || !EnsureVectorReadersLoaded(fieldName, state))
-            return false;
-        if (state.Vector is { HasPersistedPresence: true } vector)
-            return vector.HasVector(docId);
-        if (state.QuantisedVector is { HasPersistedPresence: true } quantised)
-            return quantised.HasVector(docId);
-        // Legacy dense bodies have no presence. Persisted graph membership is authoritative.
-        if (FindVectorField(fieldName)?.HasHnsw == true)
-            return GetHnswGraph(fieldName)?.ContainsNode(docId) == true;
-        throw new InvalidDataException($"UnsupportedMigrationPath: v1 vector field '{fieldName}' has no authoritative persisted presence; rebuild it from source documents.");
-    }
-
-    /// <summary>
-    /// Returns the stored vector for an exact scan without allocating. Float32 vectors are
-    /// borrowed from the mapped file; other stored forms decode into <paramref name="scratch"/>,
-    /// which must have the field's dimension. Returns an empty span when the document has no
-    /// vector. The span is valid only while the caller's query pin holds this state.
-    /// </summary>
-    internal ReadOnlySpan<float> BorrowVector(string fieldName, int docId, Span<float> scratch)
-    {
-        if (string.IsNullOrEmpty(fieldName) && _vectorPaths.Count == 1)
-            fieldName = _vectorPaths.Keys.First();
-        if (!_vectorFieldStates.TryGetValue(fieldName, out VectorFieldState? fieldState)
-            || !EnsureVectorReadersLoaded(fieldName, fieldState) || !HasVector(fieldName, docId))
-            return default;
-
-        if (fieldState.Vector is { } vectorReader)
-            return vectorReader.ReadVectorSpan(docId, scratch);
-        if (fieldState.QuantisedVector is { } quantisedVectorReader)
-        {
-            quantisedVectorReader.ReadVector(docId, scratch);
-            return scratch;
-        }
-        return default;
-    }
-
-    internal bool TryCopyVectorTo(string fieldName, int docId, Span<float> destination)
-    {
-        if (string.IsNullOrEmpty(fieldName) && _vectorPaths.Count == 1)
-            fieldName = _vectorPaths.Keys.First();
-
-        if (!_vectorFieldStates.TryGetValue(fieldName, out VectorFieldState? fieldState))
-        {
-            destination.Clear();
-            return false;
-        }
-
-        if (!EnsureVectorReadersLoaded(fieldName, fieldState) || !HasVector(fieldName, docId))
-        {
-            destination.Clear();
-            return false;
-        }
-
-        if (fieldState.Vector is { } vectorReader)
-        {
-            vectorReader.ReadVector(docId, destination);
-            return true;
-        }
-
-        if (fieldState.QuantisedVector is { } quantisedVectorReader)
-        {
-            quantisedVectorReader.ReadVector(docId, destination);
-            return true;
-        }
-
-        destination.Clear();
-        return false;
-    }
-
-    internal bool UsesBbqOsq(string fieldName)
-    {
-        if (!_vectorFieldStates.TryGetValue(fieldName, out VectorFieldState? fieldState)
-            || !EnsureVectorReadersLoaded(fieldName, fieldState))
-            return false;
-
-        return fieldState.QuantisedVector?.StorageKind == QuantisedVectorStorageKind.BbqOsqCanonicalInt8;
-    }
-
-    internal VectorScoringGeneration GetVectorScoringGeneration(string fieldName)
-    {
-        VectorFieldInfo? field = _info.VectorFields.FirstOrDefault(candidate =>
-            string.Equals(candidate.FieldName, fieldName, StringComparison.Ordinal));
-        if (field is null)
-            throw new InvalidDataException($"Vector field '{fieldName}' has no segment metadata.");
-
-        return field.Quantisation switch
-        {
-            VectorQuantisation.None => VectorScoringGeneration.Float32,
-            VectorQuantisation.Int8 => VectorScoringGeneration.Int8Scalar,
-            VectorQuantisation.BBQ when UsesBbqOsq(fieldName) => VectorScoringGeneration.BbqOsqV3,
-            VectorQuantisation.BBQ => VectorScoringGeneration.LegacyBbqSign,
-            _ => throw new InvalidDataException(
-                $"Vector field '{fieldName}' has unsupported quantisation '{field.Quantisation}'."),
-        };
-    }
-
-    private float[]? ReadVectorFromField(string fieldName, int docId)
-    {
-        if (!_vectorFieldStates.TryGetValue(fieldName, out VectorFieldState? fieldState)
-            || !EnsureVectorReadersLoaded(fieldName, fieldState) || !HasVector(fieldName, docId))
-            return null;
-
-        if (fieldState.Vector is { } vectorReader)
-            return vectorReader.ReadVector(docId);
-        return fieldState.QuantisedVector?.ReadVector(docId);
-    }
-
-    private bool EnsureVectorReadersLoaded(string fieldName, VectorFieldState fieldState)
-    {
-        if (fieldState.Vector is not null || fieldState.QuantisedVector is not null)
-            return true;
-        if (!_vectorPaths.TryGetValue(fieldName, out var path))
-            return false;
-
-        lock (fieldState.LoadLock)
-        {
-            if (fieldState.Vector is not null || fieldState.QuantisedVector is not null)
-                return true;
-
-            if (_vectorQuantisation.TryGetValue(fieldName, out var quantisation)
-                && quantisation != VectorQuantisation.None)
-            {
-                var vector = QuantisedVectorReader.Open(_files.OpenInput(path));
-                try
-                {
-                    ValidateVectorMetadata(fieldName, vector.DocCount, vector.Dimension);
-                    if (vector.Quantisation != quantisation)
-                        throw new InvalidDataException("Vector quantisation does not match segment metadata.");
-                    fieldState.SetQuantisedVector(vector);
-                }
-                catch { vector.Dispose(); throw; }
-            }
-            else
-            {
-                var vector = VectorReader.Open(_files.OpenInput(path));
-                try
-                {
-                    ValidateVectorMetadata(fieldName, vector.VectorCount, vector.Dimension);
-                    fieldState.SetVector(vector);
-                }
-                catch { vector.Dispose(); throw; }
-            }
-            return true;
-        }
-    }
-
-    private void ValidateVectorMetadata(string fieldName, int docCount, int dimension)
-    {
-        var field = _info.VectorFields.FirstOrDefault(field => field.FieldName == fieldName);
-        if (docCount != _info.DocCount || (field is not null && dimension != field.Dimension))
-            throw new InvalidDataException("Vector body count or dimension does not match segment metadata.");
-    }
-
-    /// <summary>Returns the field names with vector data in this segment.</summary>
-    public IReadOnlyCollection<string> VectorFieldNames => _vectorPaths.Keys;
-
-    /// <summary>
-    /// Returns the (lazy-loaded) HNSW graph for the given vector field, or null if no graph exists.
-    /// Thread-safe; the first caller materialises the graph and subsequent callers reuse it.
-    /// </summary>
-    internal HnswGraph? GetHnswGraph(string fieldName)
-    {
-        if (!_vectorFieldStates.TryGetValue(fieldName, out VectorFieldState? fieldState))
-            return null;
-        if (fieldState.GraphLoaded)
-            return fieldState.Graph;
-
-        lock (fieldState.LoadLock)
-        {
-            if (fieldState.GraphLoaded)
-                return fieldState.Graph;
-
-            string hnswExtension = VectorFileExtension(fieldName, "hnsw");
-            HnswGraph? graph = null;
-
-            if (_files.Exists(hnswExtension) && EnsureVectorReadersLoaded(fieldName, fieldState))
-            {
-                IVectorSource? src = null;
-                if (fieldState.Vector is { } vr)
-                    src = new VectorReaderSource(vr);
-                else if (fieldState.QuantisedVector is { } qr)
-                    src = new QuantisedVectorSource(qr);
-
-                if (src is not null)
-                {
-                    bool? expectedNormalised = _info.VectorFields
-                        .FirstOrDefault(vf => vf.FieldName == fieldName)?.Normalised;
-                    graph = HnswReader.Read(_files.OpenInput(hnswExtension), src, expectedNormalised, docIdRemap: null);
-                }
-            }
-            fieldState.SetGraph(graph);
-            return graph;
-        }
-    }
-
-    /// <summary>
-    /// Returns the (lazy-loaded) Float32 vector graph for an unquantised field that declares one
-    /// (ADR052), or null. A graph that fails its checksum or validation is never exposed and the
-    /// failure is remembered; a transient I/O failure is reported but retried on the next call.
-    /// <paramref name="unavailableReason"/> names the failure and queries search exactly.
-    /// </summary>
-    internal VectorGraph? GetVectorGraph(string fieldName, out string? unavailableReason)
-    {
-        unavailableReason = null;
-        VectorFieldInfo? field = FindVectorField(fieldName);
-        if (field is not { HasGraph: true, Quantisation: VectorQuantisation.None }
-            || !_vectorFieldStates.TryGetValue(fieldName, out VectorFieldState? fieldState))
-            return null;
-        if (fieldState.VectorGraphLoaded)
-        {
-            unavailableReason = fieldState.VectorGraphFailure;
-            return fieldState.VectorGraph;
-        }
-
-        lock (fieldState.LoadLock)
-        {
-            if (!fieldState.VectorGraphLoaded)
-            {
-                VectorGraph? graph = null;
-                string? failure = null;
-                try
-                {
-                    if (_graphValidation is not null && _graphValidation.TryGetFailure(fieldName, out string? known))
-                    {
-                        failure = known;
-                    }
-                    else if (!EnsureVectorReadersLoaded(fieldName, fieldState)
-                        || fieldState.Vector is not { HasPersistedPresence: true } vectors)
-                    {
-                        failure = "the field has no Float32 vectors with persisted presence";
-                    }
-                    else
-                    {
-                        string extension = Path.GetFileName(VectorFieldFiles.GraphFile(_basePath, field))[_info.SegmentId.Length..];
-                        bool validated = _graphValidation?.IsValidated(fieldName) == true;
-                        graph = VectorGraphReader.Read(_files.OpenInput(extension), new VectorGraphReader.Expectation(
-                            field.Dimension, field.Normalised, _info.DocCount, vectors.HasVector), fullValidation: !validated);
-                        _graphValidation?.RecordValidated(fieldName);
-                    }
-                }
-                catch (Exception ex) when (ex is InvalidDataException or CodecFileException or EndOfStreamException)
-                {
-                    // Structural, checksum or truncated-body failure: the file itself is bad, so
-                    // remember it for this state and for every later state of the same reader.
-                    // EndOfStreamException is an IOException but never transient here.
-                    failure = ex.Message;
-                    _graphValidation?.RecordFailure(fieldName, failure);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // A transient open failure (sharing violation, handle exhaustion) must not
-                    // disable the graph for the reader's lifetime: report it and retry next query.
-                    unavailableReason = ex.Message;
-                    return null;
-                }
-
-                fieldState.SetVectorGraph(graph, failure);
-            }
-
-            unavailableReason = fieldState.VectorGraphFailure;
-            return fieldState.VectorGraph;
-        }
-    }
-
-    /// <summary>
-    /// Returns the segment metadata for a vector field. A loop rather than a capturing lambda: this
-    /// runs once per scored vector, and a captured parameter would allocate on every call.
-    /// </summary>
-    private VectorFieldInfo? FindVectorField(string fieldName)
-    {
-        foreach (VectorFieldInfo field in _info.VectorFields)
-        {
-            if (string.Equals(field.FieldName, fieldName, StringComparison.Ordinal))
-                return field;
-        }
-        return null;
-    }
-
-    /// <summary>Returns the field's Float32 vector reader, or null for quantised or absent fields.</summary>
-    internal VectorReader? GetFloat32VectorReader(string fieldName)
-    {
-        if (!_vectorFieldStates.TryGetValue(fieldName, out VectorFieldState? fieldState)
-            || !EnsureVectorReadersLoaded(fieldName, fieldState))
-            return null;
-        return fieldState.Vector;
-    }
-
-    private static Dictionary<string, Dictionary<int, double>> ReadNumericIndex(string filePath)
-    {
-        using var input = new IndexInput(filePath);
-        return ReadNumericIndex(input);
-    }
-
-    private static Dictionary<string, Dictionary<int, double>> ReadNumericIndex(IndexInput input)
-        => NumericIndexCodec.ReadDouble(input);
-
-    private static Dictionary<string, Dictionary<int, long>> ReadInt64Index(string filePath)
-    {
-        using var input = new IndexInput(filePath);
-        return ReadInt64Index(input);
-    }
-
-    private static Dictionary<string, Dictionary<int, long>> ReadInt64Index(IndexInput input)
-        => NumericIndexCodec.ReadInt64(input);
-
-    /// <summary>Returns the segment-relative name of a vector field's file with the given extension.</summary>
-    private string VectorFileExtension(string fieldName, string extension)
-    {
-        foreach (VectorFieldInfo field in _info.VectorFields)
-        {
-            if (string.Equals(field.FieldName, fieldName, StringComparison.Ordinal))
-                return Path.GetFileName(VectorFilePaths.ForStem(_basePath, VectorFieldFiles.StemOf(field), extension))[_info.SegmentId.Length..];
-        }
-
-        return Path.GetFileName(VectorFilePaths.ForStem(_basePath, VectorFilePaths.Sanitise(fieldName), extension))[_info.SegmentId.Length..];
-    }
 }

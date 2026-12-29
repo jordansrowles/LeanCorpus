@@ -85,7 +85,9 @@ public sealed class LocalIndexRegistryRollbackTests
                 await registry.CreateAsync(registration, TestContext.Current.CancellationToken));
 
             Assert.Equal(2, failure.InnerExceptions.Count);
-            Assert.NotSame(cleanupFailure, failure.InnerExceptions[0]);
+            // The registry's path is a directory, so saving it fails. Windows does not name the path in its message.
+            Assert.True(failure.InnerExceptions[0] is IOException or UnauthorizedAccessException, failure.InnerExceptions[0].ToString());
+            Assert.Contains("RegistryStore.SaveAsync", failure.InnerExceptions[0].StackTrace, StringComparison.Ordinal);
             Assert.Same(cleanupFailure, failure.InnerExceptions[1]);
             Assert.False(registry.TryGet("books", out _));
             Assert.True(Directory.Exists(physicalPath));

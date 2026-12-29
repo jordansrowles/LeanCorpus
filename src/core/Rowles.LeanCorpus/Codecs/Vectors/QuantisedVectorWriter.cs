@@ -195,7 +195,7 @@ internal static class QuantisedVectorWriter
         VectorPresence.ValidateVectors(docCount, dimension, vectorsByDoc);
         var presence = VectorPresence.Create(docCount, vectorsByDoc.Keys);
 
-        // --- Pass 1: compute the symmetric per-segment scale ---
+        // Pass 1: compute the symmetric per-segment scale
         float maximumMagnitude = 0f;
         foreach (var v in vectorsByDoc.Values)
         {
@@ -222,7 +222,7 @@ internal static class QuantisedVectorWriter
         bodyOutput.WriteSingle(min);
         bodyOutput.WriteSingle(alpha);
 
-        // --- Pass 2: quantise, write corrections, save packed bytes ---
+        // Pass 2: quantise, write corrections, save packed bytes
         Span<float> zero = dimension <= 256 ? stackalloc float[dimension] : new float[dimension];
         zero.Clear();
 
@@ -263,7 +263,7 @@ internal static class QuantisedVectorWriter
             ArrayPool<byte>.Shared.Return(packedBuffer, clearArray: false);
         }
 
-        // --- Pass 3: write packed bytes (no re-quantisation) ---
+        // Pass 3: write packed bytes (no re-quantisation)
         foreach (var packed in packedDocs)
             bodyOutput.WriteBytes(packed, 0, packed.Length);
         });

@@ -46,29 +46,30 @@ public sealed class MeterMetricsCollector : IMetricsCollector, IDisposable
     private readonly Histogram<long> _hnswBuildSize;
 
 #pragma warning disable CS0169 // padding fields for false-sharing prevention
-    // ── Cache line 1: Search ──
+    // Cache line 1: Search
     private long _snSearchCount;
     private long _snSearchTotalMs;
     private long _snSearchMaxMs;
     private long _padSn1_0, _padSn1_1, _padSn1_2, _padSn1_3, _padSn1_4;
 
-    // ── Cache line 2: Cache ──
+    // Cache line 2: Cache
     private long _snCacheHits;
     private long _snCacheMisses;
     private long _padSn2_0, _padSn2_1, _padSn2_2, _padSn2_3, _padSn2_4, _padSn2_5;
 
-    // ── Cache line 3: Flush ──
+    // Cache line 3: Flush
     private long _snFlushCount;
     private long _snFlushTotalMs;
     private long _padSn3_0, _padSn3_1, _padSn3_2, _padSn3_3, _padSn3_4, _padSn3_5;
 
-    // ── Cache line 4: Merge ──
+    // Cache line 4: Merge
     private long _snMergeCount;
     private long _snMergeSegments;
     private long _snMergeTotalMs;
     private long _padSn4_0, _padSn4_1, _padSn4_2, _padSn4_3, _padSn4_4;
 
-    // ── Cache line 5: Commit ──
+    #region Cache line 5: Commit
+
     private long _snCommitCount;
     private long _snCommitTotalMs;
     private long _snFileSyncOperationCount;
@@ -77,7 +78,10 @@ public sealed class MeterMetricsCollector : IMetricsCollector, IDisposable
     private long _snFileSyncFileCount;
     private long _padSn5_0, _padSn5_1;
 
-    // ── Cache line 6: HNSW ──
+    #endregion
+
+    #region Cache line 6: HNSW
+
     private long _snHnswSearchCount;
     private long _snHnswSearchTotalMs;
     private long _snHnswNodesVisited;
@@ -101,7 +105,10 @@ public sealed class MeterMetricsCollector : IMetricsCollector, IDisposable
 
 #pragma warning restore CS0169
 
-    // ── Cache line 7: Latency (array = 64 B) ──
+    #endregion
+
+    #region Cache line 7: Latency (array = 64 B)
+
     private readonly long[] _snLatencyBuckets = new long[8];
     private static readonly int[] BucketThresholdsMs = [1, 5, 10, 50, 100, 500, 1000];
 
@@ -480,4 +487,6 @@ public sealed class MeterMetricsCollector : IMetricsCollector, IDisposable
             current = prev;
         }
     }
+
+    #endregion
 }

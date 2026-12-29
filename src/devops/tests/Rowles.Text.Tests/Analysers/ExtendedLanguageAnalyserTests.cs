@@ -19,39 +19,25 @@ public sealed class ExtendedLanguageAnalyserTests
     /// <param name="code">The code value for the test case.</param>
     /// <param name="text">The text value for the test case.</param>
     [Theory(DisplayName = "New Languages: Remove Stop Words And Produce Tokens")]
-    [InlineData("es", "Las casas grandes son muy bonitas")]
-    [InlineData("it", "Le case grandi sono molto belle")]
-    [InlineData("pt", "As casas grandes são muito bonitas")]
-    [InlineData("nl", "De grote huizen zijn erg mooi")]
-    [InlineData("ar", "البيوت الكبيرة جميلة جدا")]
-    [InlineData("sk", "Velké domy sú velmi pekné")]
-    public void NewLanguages_RemoveStopWordsAndProduceTokens(string code, string text)
-    {
-        var analyser = AnalyserFactory.Create(code);
-        var matSink = new MaterialisingTokenSink();
-        analyser.Analyse(text, matSink);
-        var tokens = matSink.Tokens;
-
-        Assert.NotEmpty(tokens);
-    }
+    [InlineData("es", "Las casas grandes son muy bonitas", "cas grand bonit")]
+    [InlineData("it", "Le case grandi sono molto belle", "cas grand molt bell")]
+    [InlineData("pt", "As casas grandes são muito bonitas", "cas grand bonit")]
+    [InlineData("nl", "De grote huizen zijn erg mooi", "grote huis erg mooi")]
+    [InlineData("ar", "البيوت الكبيرة جميلة جدا", "بيوت كبير جميل")]
+    [InlineData("sk", "Veľké domy sú veľmi pekné", "veľk dom vel pekn")]
+    public void NewLanguages_RemoveStopWordsAndProduceTokens(string code, string text, string expected)
+        => Assert.Equal(expected, string.Join(' ', Analyse(code, text)));
 
     /// <summary>
     /// Verifies the Cjk Languages: Produce Bigram Tokens And Skip Stemming scenario.
     /// </summary>
     /// <param name="code">The code value for the test case.</param>
     /// <param name="text">The text value for the test case.</param>
-    [Theory(DisplayName = "Cjk Languages: Produce Bigram Tokens And Skip Stemming")]
-    [InlineData("ja", "これは日本語のテストです")]
-    [InlineData("ko", "이것은 한국어 테스트입니다")]
-    public void CjkLanguages_ProduceBigramTokensAndSkipStemming(string code, string text)
-    {
-        var analyser = AnalyserFactory.Create(code);
-        var matSink = new MaterialisingTokenSink();
-        analyser.Analyse(text, matSink);
-        var tokens = matSink.Tokens;
-
-        Assert.NotEmpty(tokens);
-    }
+    [Theory(DisplayName = "Cjk Languages: Divide Into Words And Skip Stemming")]
+    [InlineData("ja", "これは日本語のテストです", "日本語 テスト")]
+    [InlineData("ko", "이것은 한국어 테스트입니다", "이것은 한국어 테스트입니다")]
+    public void CjkLanguages_DivideIntoWordsAndSkipStemming(string code, string text, string expected)
+        => Assert.Equal(expected, string.Join(' ', Analyse(code, text)));
 
     /// <summary>
     /// Verifies the Bcp 47: Region And Case Are Normalised scenario.
@@ -70,6 +56,11 @@ public sealed class ExtendedLanguageAnalyserTests
             ? AnalyserFactory.CreateWithLexicon(requested, LexiconFixtures.Fixture("zh"))
             : AnalyserFactory.Create(requested);
         Assert.NotNull(analyser);
+        // Each language does something of its own with one of these.
+        const string sample = "Running häuser 中华人民 falando the und os";
+        Assert.Equal(Analyse(expectedPrimary, sample), Analyse(requested, sample));
+        foreach (string other in new[] { "en", "de", "pt", "zh" }.Except([expectedPrimary]))
+            Assert.NotEqual(Analyse(other, sample), Analyse(requested, sample));
 
         var stops = StopWords.ForLanguage(requested);
         Assert.NotNull(stops);
@@ -115,7 +106,7 @@ public sealed class ExtendedLanguageAnalyserTests
     public void ItalianStemmer_HandlesGenderAndNumber()
     {
         var s = new ItalianStemmer();
-        Assert.NotEqual("gatti", s.Stem("gatti"));
+        Assert.All(new[] { "gatto", "gatta", "gatti", "gatte" }, word => Assert.Equal("gatt", s.Stem(word)));
     }
 
     /// <summary>
@@ -125,7 +116,7 @@ public sealed class ExtendedLanguageAnalyserTests
     public void PortugueseStemmer_StripsVerbEndings()
     {
         var s = new PortugueseStemmer();
-        Assert.NotEqual("falando", s.Stem("falando"));
+        Assert.All(new[] { "falar", "falando", "falou", "falamos" }, word => Assert.Equal("fal", s.Stem(word)));
     }
 
     /// <summary>
@@ -135,7 +126,9 @@ public sealed class ExtendedLanguageAnalyserTests
     public void DutchStemmer_StripsCommonSuffixes()
     {
         var s = new DutchStemmer();
-        Assert.NotEqual("lopen", s.Stem("lopen"));
+        Assert.Equal("loop", s.Stem("lopen"));
+        Assert.Equal("huis", s.Stem("huizen"));
+        Assert.Equal("boek", s.Stem("boeken"));
     }
 
     /// <summary>
@@ -145,8 +138,9 @@ public sealed class ExtendedLanguageAnalyserTests
     public void ArabicStemmer_StripsDefiniteArticleAndCommonPrefixes()
     {
         var s = new ArabicStemmer();
-        // الكتاب: strip the article "ال" only; "ك" is a root letter and stays.
-        Assert.Equal("كتاب", s.Stem("الكتاب"));
+        // The article, then "and the", "with the", "like the" and "for": the root letter that follows stays.
+        Assert.All(new[] { "الكتاب", "وكتابها", "كالكتاب", "بكتابي", "فكتابكم" },
+            word => Assert.Equal("كتاب", s.Stem(word)));
     }
 
     /// <summary>
@@ -205,5 +199,16 @@ public sealed class ExtendedLanguageAnalyserTests
         Assert.Contains("a", stops);
         Assert.Contains("je", stops);
         Assert.Contains("sú", stops);
+    }
+
+    private static string[] Analyse(string language, string text)
+    {
+        var sink = new MaterialisingTokenSink();
+        // Chinese has no built-in lexicon.
+        var analyser = language.StartsWith("zh", StringComparison.Ordinal)
+            ? AnalyserFactory.CreateWithLexicon(language, LexiconFixtures.Fixture("zh"))
+            : AnalyserFactory.Create(language);
+        analyser.Analyse(text, sink);
+        return [.. sink.Tokens.Select(static token => token.Text)];
     }
 }

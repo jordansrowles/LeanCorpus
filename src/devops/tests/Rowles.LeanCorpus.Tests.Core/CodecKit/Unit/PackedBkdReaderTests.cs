@@ -9,6 +9,7 @@ public sealed class PackedBkdReaderTests
     [Fact(DisplayName = "Packed BKD v1 accepts one-point leaves while shared writer configuration retains the 1D minimum")]
     public void LeafSizeContracts_RemainDistinct()
     {
+        // That such a file is written and read is covered by Reader_LegalLeafSizesPreserveQueryResults.
         Assert.Equal(1, PackedBkdConfig.Point2D(maxPointsPerLeaf: 1).MaxPointsPerLeaf);
         var writerConfig = new IndexWriterConfig { BKDMaxLeafSize = 1 };
         Assert.Throws<ArgumentException>(writerConfig.Validate);
@@ -43,18 +44,17 @@ public sealed class PackedBkdReaderTests
         string directory = PackedBkdTestSupport.CreateDirectory();
         try
         {
-            var expected = new HashSet<int> { 2, 3, 4, 5 };
             foreach (int leafSize in new[] { 1, 3, 4096 })
             {
                 string path = Path.Combine(directory, $"leaf-results-{leafSize}.pbkd");
                 using var buffer = new PackedBkdFieldBuffer(PackedBkdConfig.Point2D(leafSize));
                 for (int document = 0; document < 8; document++)
-                    PackedBkdTestSupport.AppendPoint(buffer, document, document, document);
+                    PackedBkdTestSupport.AppendPoint(buffer, document, 20 - document, document);
                 PackedBkdWriter.Write(path, new Dictionary<string, PackedBkdFieldBuffer> { ["location"] = buffer });
                 using var reader = PackedBkdReader.Open(path);
-                var visitor = new PackedBkdTestSupport.RangeVisitor(new XYPoint(2, 2), new XYPoint(5, 5));
+                var visitor = new PackedBkdTestSupport.RangeVisitor(new XYPoint(2, 15), new XYPoint(6, 18));
                 Assert.True(reader.Intersect("location", ref visitor));
-                Assert.Equal(expected.Order(), visitor.Documents.ToHashSet().Order());
+                Assert.Equal([2, 3, 4, 5], visitor.Documents.Order());
             }
         }
         finally
@@ -72,11 +72,13 @@ public sealed class PackedBkdReaderTests
             string path = Path.Combine(directory, "seven.pbkd");
             using var buffer = new PackedBkdFieldBuffer(PackedBkdConfig.Shape7D4Indexed(maxPointsPerLeaf: 2));
             byte[] packed = new byte[28];
+            var expected = new List<(int, string)>();
             for (int docId = 0; docId < 3; docId++)
             {
                 for (int dimension = 0; dimension < 7; dimension++)
-                    XYEncodingUtils.Encode(docId + dimension, packed.AsSpan(dimension * 4, 4));
+                    XYEncodingUtils.Encode(docId * 10 + dimension, packed.AsSpan(dimension * 4, 4));
                 buffer.Append(packed, docId);
+                expected.Add((docId, Convert.ToHexString(packed)));
             }
 
             PackedBkdWriter.Write(path, new Dictionary<string, PackedBkdFieldBuffer> { ["shape"] = buffer });
@@ -87,6 +89,8 @@ public sealed class PackedBkdReaderTests
             var visitor = new PackedBkdTestSupport.VisitAllVisitor();
             Assert.True(reader.Intersect("shape", ref visitor));
             Assert.Equal([0, 1, 2], visitor.Documents.Order());
+
+            Assert.Equal(expected, PackedBkdTestSupport.ReadValues(path, "shape"));
         }
         finally
         {
@@ -188,9 +192,10 @@ public sealed class PackedBkdReaderTests
             var visitor = new PackedBkdTestSupport.RangeVisitor(new XYPoint(0, 0), new XYPoint(1, 1));
             Assert.True(reader.Intersect("location", ref visitor, out var stats));
 
-            Assert.True(stats.LeavesVisited < metadata.LeafCount);
-            Assert.True(stats.LeavesSemanticallyValidated < metadata.LeafCount);
-            Assert.True(stats.PackedValuesDecoded < metadata.PointCount);
+            Assert.Equal([0, 1], visitor.Documents.Order());
+            Assert.InRange(stats.LeavesVisited, 1, metadata.LeafCount - 1);
+            Assert.InRange(stats.LeavesSemanticallyValidated, 1, metadata.LeafCount - 1);
+            Assert.InRange(stats.PackedValuesDecoded, 0, metadata.PointCount - 1);
         }
         finally
         {
@@ -219,8 +224,11 @@ public sealed class PackedBkdReaderTests
         }
     }
 
-    [Fact(DisplayName = "Packed BKD rejects hostile directory counts before allocation")]
-    public void Reader_RejectsHostileDirectoryCount()
+    [Theory(DisplayName = "Packed BKD rejects hostile directory counts before allocation")]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Reader_RejectsHostileDirectoryCount(bool inDirectory, bool inFooter)
     {
         string directory = PackedBkdTestSupport.CreateDirectory();
         try
@@ -229,10 +237,17 @@ public sealed class PackedBkdReaderTests
             using (var buffer = PackedBkdTestSupport.CreateBuffer(reverse: false))
                 PackedBkdWriter.Write(path, new Dictionary<string, PackedBkdFieldBuffer> { ["location"] = buffer });
             byte[] body = PackedBkdTestSupport.ReadBody(path);
-            long directoryOffset = BinaryPrimitives.ReadInt64LittleEndian(body.AsSpan(body.Length - sizeof(long), sizeof(long)));
-            BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(checked((int)directoryOffset), sizeof(int)), int.MaxValue);
+            int directoryOffset = checked((int)BinaryPrimitives.ReadInt64LittleEndian(body.AsSpan(body.Length - sizeof(long))));
+            // Ten million names would need 80 MB.
+            if (inDirectory)
+                BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(directoryOffset), 10_000_000);
+            if (inFooter)
+                BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(body.Length - 12), 10_000_000);
             PackedBkdTestSupport.RewriteBody(path, body);
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
             Assert.Throws<InvalidDataException>(() => PackedBkdReader.Open(path));
+            Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 4_000_000);
         }
         finally
         {
@@ -240,7 +255,7 @@ public sealed class PackedBkdReaderTests
         }
     }
 
-    [Fact(DisplayName = "Packed BKD rejects a corrupt footer before field allocation")]
+    [Fact(DisplayName = "Packed BKD rejects a footer without its mark")]
     public void Reader_RejectsCorruptFooter()
     {
         string directory = PackedBkdTestSupport.CreateDirectory();
@@ -348,6 +363,9 @@ public sealed class PackedBkdReaderTests
             Assert.Throws<InvalidDataException>(() => PackedBkdReader.Open(invalidPath));
             using var reader = PackedBkdReader.Open(validPath);
             Assert.Equal(10, reader.GetFieldMetadata("location").PointCount);
+            var visitor = new PackedBkdTestSupport.RangeVisitor(new XYPoint(2, 2), new XYPoint(5, 7));
+            Assert.True(reader.Intersect("location", ref visitor));
+            Assert.Equal([2, 3, 4, 5], visitor.Documents.Order());
         }
         finally
         {

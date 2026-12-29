@@ -45,8 +45,8 @@ public sealed class CodecLifecycleTests
     [Fact]
     public void BuiltInActiveDescriptors_ResolveExistingCurrentTargets()
     {
-        foreach (var descriptor in CodecCatalog.Default.Files)
-            Assert.Equal(descriptor.CurrentFormatVersion, descriptor.WritableFormatVersion);
+        Assert.All(CodecCatalog.Default.Files, static descriptor => Assert.Equal(descriptor.CurrentFormatVersion, descriptor.WritableFormatVersion));
+        Assert.Equal(27, CodecCatalog.Default.Files.Count(static descriptor => descriptor.WritableFormatVersion is not null));
     }
 
     [Fact]
@@ -166,6 +166,8 @@ public sealed class CodecLifecycleTests
         Assert.Equal("CodecReadOnly", descriptor.Evaluate(CodecLifecycleOperation.Create, target: retired).ReasonCode);
         Assert.Equal("CodecReadOnly", descriptor.Evaluate(CodecLifecycleOperation.RewriteSource, retired).ReasonCode);
         Assert.Equal("CodecReadOnly", descriptor.Evaluate(CodecLifecycleOperation.Migrate, retired, retired).ReasonCode);
+        Assert.Equal("CodecReadOnly", descriptor.Evaluate(CodecLifecycleOperation.Migrate, retired, supported).ReasonCode);
+        Assert.Equal("CodecReadOnly", descriptor.Evaluate(CodecLifecycleOperation.Migrate, supported, retired).ReasonCode);
         Assert.False(descriptor.Evaluate(CodecLifecycleOperation.Read, supported with { RepresentationId = "unknown" }).IsAllowed);
         Assert.False(descriptor.Evaluate(CodecLifecycleOperation.Create, target: supported with { RepresentationId = null }).IsAllowed);
     }
@@ -179,6 +181,8 @@ public sealed class CodecLifecycleTests
 
         Assert.False(descriptor.Evaluate(CodecLifecycleOperation.Create, target: old).IsAllowed);
         Assert.False(descriptor.Evaluate(CodecLifecycleOperation.Migrate, old, current).IsAllowed);
+        Assert.False(descriptor.Evaluate(CodecLifecycleOperation.RewriteSource, old).IsAllowed);
+        Assert.True(descriptor.Evaluate(CodecLifecycleOperation.RewriteSource, current).IsAllowed);
         Assert.False(descriptor.Evaluate(CodecLifecycleOperation.Read, old with { Version = 9 }).IsAllowed);
         Assert.False(descriptor.Evaluate(CodecLifecycleOperation.Read, old with { FormatId = "another.format" }).IsAllowed);
         Assert.False(descriptor.Evaluate(CodecLifecycleOperation.Read).IsAllowed);

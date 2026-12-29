@@ -22,8 +22,11 @@ public sealed class ExecutionLeaseTests
     {
         using var root = TemporaryRoot.Create();
         await using var reader = await ExecutionLease.AcquireSharedAsync(root.Path, TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
+        // However long it waits, it never goes past a reader.
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            ExecutionLease.AcquireExclusiveAsync(root.Path, TimeSpan.FromMilliseconds(600), TestContext.Current.CancellationToken));
         using var promotionCancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        var promotion = ExecutionLease.AcquireExclusiveAsync(root.Path, TimeSpan.FromSeconds(2), promotionCancellation.Token);
+        var promotion = ExecutionLease.AcquireExclusiveAsync(root.Path, TimeSpan.FromSeconds(30), promotionCancellation.Token);
 
         await Task.Delay(100, TestContext.Current.CancellationToken);
         Assert.False(promotion.IsCompleted);
@@ -68,10 +71,15 @@ public sealed class ExecutionLeaseTests
         using var root = TemporaryRoot.Create();
         await using var reader = await ExecutionLease.AcquireSharedAsync(root.Path, TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
 
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            ExecutionLease.AcquireExclusiveAsync(root.Path, TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken));
+        Assert.Empty(Directory.GetFiles(root.Path, "promotion.lock", SearchOption.AllDirectories));
+
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         cancellation.CancelAfter(100);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            ExecutionLease.AcquireExclusiveAsync(root.Path, TimeSpan.FromSeconds(2), cancellation.Token));
+            ExecutionLease.AcquireExclusiveAsync(root.Path, TimeSpan.FromSeconds(30), cancellation.Token));
+        Assert.Empty(Directory.GetFiles(root.Path, "promotion.lock", SearchOption.AllDirectories));
 
         var acquired = await ExecutionLease.AcquireSharedAsync(root.Path, TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
         await acquired.DisposeAsync();

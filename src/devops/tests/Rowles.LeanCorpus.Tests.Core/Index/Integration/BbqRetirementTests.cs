@@ -241,7 +241,7 @@ public sealed class BbqRetirementTests : IClassFixture<TestDirectoryFixture>
     }
 
     [Fact]
-    public void WriterOpen_GuardsPhysicalQuantisedFilesWhenSegmentMetadataOmitsThem()
+    public void MutationGuard_FindsPhysicalQuantisedFilesWhenSegmentMetadataOmitsThem()
     {
         string path = Path.Combine(Extract(), "loose");
         using var directory = new MMapDirectory(path);
@@ -281,6 +281,10 @@ public sealed class BbqRetirementTests : IClassFixture<TestDirectoryFixture>
         var committed = IndexRecovery.RecoverLatestCommit(path);
 
         Assert.NotNull(committed);
+        Assert.False(committed.WasFallback);
+        Assert.Equal(IndexRecovery.NewestCommitGenerationOnDisk(path), committed.Generation);
+        Assert.Equal(SegmentFileSet.FindSegmentIds(Directory.GetFiles(path).Select(Path.GetFileName).OfType<string>()).Order(StringComparer.Ordinal), committed.SegmentIds.Order(StringComparer.Ordinal));
+        Assert.Equal(committed.SegmentIds, committed.SegmentInfos.Select(static segment => segment.SegmentId));
         Assert.Equal(before, Snapshot(path));
     }
 

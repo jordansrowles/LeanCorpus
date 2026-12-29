@@ -70,6 +70,39 @@ public sealed class AdvancedFilterTests
         Assert.Equal([1, 0], tokens.Select(static token => token.PositionIncrement));
     }
 
+    [Theory(DisplayName = "Metaphone Filter: Words Get The Code Of Their Sound")]
+    [InlineData("ghost", "KST")]
+    [InlineData("night", "NT")]
+    [InlineData("high", "H")]
+    [InlineData("daughter", "TTR")]
+    [InlineData("why", "W")]
+    [InlineData("who", "W")]
+    [InlineData("white", "WT")]
+    [InlineData("school", "SKL")]
+    [InlineData("science", "SNS")]
+    [InlineData("church", "XRX")]
+    [InlineData("cyan", "SYN")]
+    [InlineData("bridge", "BRJ")]
+    [InlineData("match", "MX")]
+    [InlineData("knight", "NT")]
+    [InlineData("wright", "RT")]
+    [InlineData("thames", "0MS")]
+    [InlineData("phone", "FN")]
+    [InlineData("signal", "SNL")]
+    [InlineData("xavier", "SFR")]
+    [InlineData("lamb", "LM")]
+    [InlineData("quick", "KK")]
+    [InlineData("station", "STXN")]
+    [InlineData("aesop", "ESP")]
+    [InlineData("windsor", "WNTSR")]
+    public void MetaphoneFilter_GivesTheCodeOfTheSound(string word, string code)
+    {
+        var sink = new MaterialisingTokenSink();
+        new MetaphoneFilter(inject: false).Apply(word, 0, word.Length, Token.DefaultType, 1, null, sink);
+
+        Assert.Equal(code, Assert.Single(sink.Tokens).Text);
+    }
+
     [Fact(DisplayName = "Phonetic Alternates Filter: Emits Alternates At Same Position")]
     public void PhoneticAlternatesFilter_EmitsAlternatesAtSamePosition()
     {
@@ -83,7 +116,40 @@ public sealed class AdvancedFilterTests
 
         Assert.True(tokens.Count >= 2);
         Assert.Equal("schwarz", tokens[0].Text);
-        Assert.All(tokens.Skip(1), static token => Assert.Equal(0, token.PositionIncrement));
+        Assert.All(tokens.Skip(1), static token => Assert.Equal((0, 0, 7), (token.PositionIncrement, token.StartOffset, token.EndOffset)));
+        Assert.Equal(tokens.Count, tokens.Select(static token => token.Text).Distinct().Count());
+        // Another spelling of the name has a sound in common with it, and another name has none.
+        Assert.NotEmpty(Sounds("schulz").Intersect(Sounds("shulz")));
+        Assert.Empty(Sounds("schulz").Intersect(Sounds("miller")));
+
+        static IEnumerable<string> Sounds(string name)
+        {
+            var sink = new MaterialisingTokenSink();
+            new PhoneticAlternatesFilter(inject: false).Apply(name, 0, name.Length, Token.DefaultType, 1, null, sink);
+            return sink.Tokens.Select(static token => token.Text);
+        }
+    }
+
+    [Theory(DisplayName = "Phonetic Alternates Filter: Names Get The Codes Of Their Other Spellings")]
+    [InlineData("schmidt", 4, "SKMTT XMTT")]
+    [InlineData("jung", 4, "JNK YNK")]
+    [InlineData("jung", 1, "JNK")]
+    [InlineData("khan", 4, "KHN HN")]
+    [InlineData("kowalczyk", 4, "KWLKSK KFLKSK KWLTSK KWLXK")]
+    [InlineData("kowalczyk", 3, "KWLKSK KFLKSK KWLTSK")]
+    [InlineData("kowalczyk", 10, "KWLKSK KFLKSK KWLTSK KWLXK KFLTSK KFLXK")]
+    [InlineData("philip", 4, "FLP")]
+    [InlineData("katz", 4, "KTS")]
+    [InlineData("Jäger", 4, "JJR YJR")]
+    [InlineData("1845", 4, "1845")]
+    public void PhoneticAlternatesFilter_GivesTheCodesOfOtherSpellings(string name, int most, string codes)
+    {
+        var sink = new MaterialisingTokenSink();
+        new PhoneticAlternatesFilter(inject: false, most).Apply(name, 0, name.Length, Token.DefaultType, 1, null, sink);
+
+        Assert.Equal(codes.Split(' '), sink.Tokens.Select(static token => token.Text));
+        Assert.Equal(1, sink.Tokens[0].PositionIncrement);
+        Assert.All(sink.Tokens.Skip(1), static token => Assert.Equal(0, token.PositionIncrement));
     }
 
     [Fact(DisplayName = "Hunspell Dictionary: Bracketed Suffix Condition Is Honoured")]
@@ -258,7 +324,7 @@ play/D
         tokens.Clear();
         tokens.AddRange(matSink.Tokens);
 
-        Assert.Equal("play", tokens[0].Text);
+        Assert.Equal("play", Assert.Single(tokens).Text);
     }
 
     [Fact(DisplayName = "Hunspell Dictionary: AF Alias Resolves Numeric Flag References")]

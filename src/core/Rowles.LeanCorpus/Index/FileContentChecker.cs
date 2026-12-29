@@ -157,6 +157,33 @@ internal sealed class FileContentChecker : IDisposable
         }
     }
 
+    /// <summary>
+    /// Refuses to merge a segment that has a damaged file, because the merge would write what is left of it with a new
+    /// checksum. A file that was written or checked here and has not changed since is not read again.
+    /// </summary>
+    /// <exception cref="InvalidDataException">A file's contents do not match its checksum.</exception>
+    internal static void EnsureMergeable(MMapDirectory directory, SegmentDescriptor segment, CodecCatalog catalog, CancellationToken cancellationToken)
+    {
+        var pacer = new FileReadPacer(bytesPerSecond: 0, cancellationToken);
+        foreach (string fileName in PhysicalFiles(directory, segment, catalog))
+        {
+            var stamp = FileStamp.Of(Path.Combine(directory.DirectoryPath, fileName));
+            if (DirtyFileTracker.TryGetWrittenStamp(directory.DirectoryPath, fileName, out FileStamp written) && written == stamp)
+                continue;
+            if (!directory.CheckedFiles.TryGet(fileName, stamp, out string? damage))
+            {
+                damage = FindDamage(directory, segment, fileName, catalog, pacer);
+                if (damage is null)
+                    directory.CheckedFiles.RecordValid(fileName, stamp);
+                else
+                    directory.CheckedFiles.RecordDamaged(fileName, stamp, damage);
+            }
+
+            if (damage is not null)
+                throw new InvalidDataException($"Index file '{fileName}' is damaged and cannot be merged: {damage}");
+        }
+    }
+
     private static IEnumerable<string> PhysicalFiles(MMapDirectory directory, SegmentDescriptor segment, CodecCatalog catalog)
     {
         using var files = new LooseSegmentFileSource(directory, segment.SegmentId);
@@ -190,7 +217,7 @@ internal sealed class FileContentChecker : IDisposable
             if (!IsContainer(segment, fileName))
             {
                 if (IsChecked(segment, fileName, catalog, out var descriptor))
-                    IndexRecovery.CheckContents(directory.OpenInput(fileName), descriptor, segment.DocCount, pacer);
+                    CheckFile(segment, fileName, directory.OpenInput(fileName), descriptor, pacer);
                 return null;
             }
 
@@ -199,7 +226,7 @@ internal sealed class FileContentChecker : IDisposable
             {
                 if (!IsChecked(segment, member, catalog, out var descriptor))
                     continue;
-                try { IndexRecovery.CheckContents(compound.OpenInput(directory, member), descriptor, segment.DocCount, pacer); }
+                try { CheckFile(segment, member, compound.OpenInput(directory, member), descriptor, pacer); }
                 catch (Exception exception) when (IsDamage(exception)) { return $"{member}: {exception.Message}"; }
             }
 
@@ -209,6 +236,15 @@ internal sealed class FileContentChecker : IDisposable
         {
             return exception.Message;
         }
+    }
+
+    /// <summary>Checks a file's version number, which its checksum does not cover, and its contents. Disposes the input.</summary>
+    private static void CheckFile(SegmentDescriptor segment, string fileName, IndexInput input, CodecFileDescriptor descriptor, FileReadPacer pacer)
+    {
+        using var inputLifetime = input;
+        if (SegmentFormatVersions.FindMismatch(segment, fileName, input) is { } mismatch)
+            throw new InvalidDataException(mismatch);
+        IndexRecovery.CheckContents(input, descriptor, segment.DocCount, pacer);
     }
 
     private static bool IsDamage(Exception exception)

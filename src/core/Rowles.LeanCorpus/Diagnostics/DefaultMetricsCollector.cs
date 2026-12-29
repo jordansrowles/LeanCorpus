@@ -6,29 +6,30 @@ namespace Rowles.LeanCorpus.Diagnostics;
 public sealed class DefaultMetricsCollector : IMetricsCollector
 {
 #pragma warning disable CS0169 // padding fields for false-sharing prevention
-    // ── Cache line 1: Search counters (updated on every search) ──
+    // Cache line 1: Search counters (updated on every search)
     private long _searchCount;
     private long _searchTotalMs;
     private long _searchMaxMs;
     private long _pad1_0, _pad1_1, _pad1_2, _pad1_3, _pad1_4; // pad to 64 B
 
-    // ── Cache line 2: Cache counters (updated on every query) ──
+    // Cache line 2: Cache counters (updated on every query)
     private long _cacheHits;
     private long _cacheMisses;
     private long _pad2_0, _pad2_1, _pad2_2, _pad2_3, _pad2_4, _pad2_5;
 
-    // ── Cache line 3: Flush counters ──
+    // Cache line 3: Flush counters
     private long _flushCount;
     private long _flushTotalMs;
     private long _pad3_0, _pad3_1, _pad3_2, _pad3_3, _pad3_4, _pad3_5;
 
-    // ── Cache line 4: Merge counters ──
+    // Cache line 4: Merge counters
     private long _mergeCount;
     private long _mergeSegments;
     private long _mergeTotalMs;
     private long _pad4_0, _pad4_1, _pad4_2, _pad4_3, _pad4_4;
 
-    // ── Cache line 5: Commit counters ──
+    #region Cache line 5: Commit counters
+
     private long _commitCount;
     private long _commitTotalMs;
     private long _fileSyncOperationCount;
@@ -37,7 +38,10 @@ public sealed class DefaultMetricsCollector : IMetricsCollector
     private long _fileSyncFileCount;
     private long _pad5_0, _pad5_1;
 
-    // ── Cache line 6: HNSW counters ──
+    #endregion
+
+    #region Cache line 6: HNSW counters
+
     private long _hnswSearchCount;
     private long _hnswSearchTotalMs;
     private long _hnswNodesVisited;
@@ -61,7 +65,10 @@ public sealed class DefaultMetricsCollector : IMetricsCollector
 
 #pragma warning restore CS0169
 
-    // ── Cache line 7: Latency histogram (8-long array = 64 B, already aligned) ──
+    #endregion
+
+    #region Cache line 7: Latency histogram (8-long array = 64 B, already aligned)
+
     private readonly long[] _latencyBuckets = new long[8];
     private static readonly int[] BucketThresholdsMs = [1, 5, 10, 50, 100, 500, 1000];
 
@@ -250,4 +257,6 @@ public sealed class DefaultMetricsCollector : IMetricsCollector
             current = prev;
         }
     }
+
+    #endregion
 }

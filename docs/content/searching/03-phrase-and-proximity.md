@@ -4,13 +4,13 @@ Phrase, multi-phrase, span, and interval queries use indexed positions. Configur
 
 ## `PhraseQuery`
 
-`PhraseQuery` matches terms in order:
+`PhraseQuery` matches terms that stand next to each other, in order:
 
 ```csharp
 var exact = new PhraseQuery("title", "quick", "brown", "fox");
 ```
 
-Slop is the maximum number of positional gaps allowed across the phrase:
+Slop is how far the words may stand from their places in the phrase, counted once for the whole phrase:
 
 ```csharp
 var loose = new PhraseQuery(
@@ -20,13 +20,19 @@ var loose = new PhraseQuery(
     "fox");
 ```
 
-Slop `0` requires adjacent positions. A positive slop allows intervening positions, but `PhraseQuery` still uses the supplied term order. Use an unordered `SpanNearQuery` or `IntervalsUnorderedSource` when order must not matter.
+| Slop | Text that `"quick fox"` also matches |
+| --- | --- |
+| `0` | Only `quick fox` |
+| `1` | `quick brown fox` |
+| `2` | `quick little brown fox`, and `fox quick`, the two words swapped |
+
+A slop of `2` or more can therefore match words in another order. When the order matters, use `SpanNearQuery` with `inOrder: true` or `IntervalsOrderedSource`. When it does not matter at all, use `SpanNearQuery` with `inOrder: false` or `IntervalsUnorderedSource`.
 
 `PhraseQuery` copies term and position arrays passed to its constructors. Its
 `Terms` and `Positions` properties expose read-only views, so later changes to
 the caller's arrays cannot change the query.
 
-The scorer first intersects documents containing every term, choosing a rare term as the lead, then verifies positions. Matching terms contribute their scoring factors. Slop is a match condition, not an extra proximity bonus, so a tighter occurrence does not automatically outrank a looser occurrence solely because of distance.
+The scorer first intersects documents containing every term, choosing a rare term as the lead, then verifies positions. A phrase scores by how often it occurs. With a slop, an occurrence counts for less the further its words are from their places: an exact one counts as `1`, one that needs a slop of `1` as `1/2`, one that needs `2` as `1/3`.
 
 ## `MultiPhraseQuery`
 
@@ -59,6 +65,8 @@ var query = new MultiPhraseQuery(
     slop: 0);
 ```
 
+A slop on a `MultiPhraseQuery` never changes the order of the words. It allows only for the distance between them.
+
 Every group must contain at least one term. Terms within a group are de-duplicated. All groups target the query field.
 
 Multi-phrase scoring currently uses the query boost as its base score, with field boosts applied where present. Do not assume it has the same BM25 score distribution as `PhraseQuery`.
@@ -79,6 +87,8 @@ var technique = new SpanOrQuery(
     new SpanTermQuery("body", "learning"),
     new SpanTermQuery("body", "training"));
 ```
+
+Each of these words that a document has adds to its score, so their order does not matter.
 
 ## `SpanNearQuery`
 

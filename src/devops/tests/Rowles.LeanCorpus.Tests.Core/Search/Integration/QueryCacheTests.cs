@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
@@ -52,7 +53,8 @@ public sealed class QueryCacheTests : IDisposable
         var first = searcher.Search(q, 10, TestContext.Current.CancellationToken);
         var second = searcher.Search(q, 10, TestContext.Current.CancellationToken);
 
-        Assert.Equal(first.TotalHits, second.TotalHits);
+        Assert.Equal(1, first.TotalHits);
+        Assert.Equal(first.ScoreDocs, second.ScoreDocs);
         Assert.NotNull(searcher.Cache);
         Assert.Equal(1, searcher.Cache.Hits);
         Assert.Equal(1, searcher.Cache.Misses);
@@ -153,11 +155,16 @@ public sealed class QueryCacheTests : IDisposable
 
         cache.Put(q1, 10, TopDocs.Empty);
         cache.Put(q2, 10, TopDocs.Empty);
+        Assert.NotNull(cache.TryGet(q1, 10));
+        Assert.NotNull(cache.TryGet(q2, 10));
         cache.Put(q3, 10, TopDocs.Empty); // exceeds soft cap: triggers generation swap
 
         Assert.Null(cache.TryGet(q1, 10));
         Assert.Null(cache.TryGet(q2, 10));
         Assert.Null(cache.TryGet(q3, 10)); // lost as well; added to the pre-swap dictionary
+        // The new generation keeps what comes next.
+        cache.Put(q3, 10, TopDocs.Empty);
+        Assert.NotNull(cache.TryGet(q3, 10));
     }
 
     /// <summary>
@@ -189,13 +196,8 @@ public sealed class QueryCacheTests : IDisposable
     [Fact(DisplayName = "Query Equality: Term Query")]
     public void QueryEquality_TermQuery()
     {
-        var a = new TermQuery("body", "hello");
-        var b = new TermQuery("body", "hello");
-        var c = new TermQuery("body", "world");
-
-        Assert.Equal(a, b);
-        Assert.Equal(a.GetHashCode(), b.GetHashCode());
-        Assert.NotEqual(a, c);
+        QueryIdentity.AssertEquality(() => new TermQuery("body", "hello"),
+            new TermQuery("body", "world"), new TermQuery("title", "hello"), new TermQuery("hello", "body"));
     }
 
     /// <summary>
@@ -204,12 +206,9 @@ public sealed class QueryCacheTests : IDisposable
     [Fact(DisplayName = "Query Equality: Phrase Query")]
     public void QueryEquality_PhraseQuery()
     {
-        var a = new PhraseQuery("body", "hello", "world");
-        var b = new PhraseQuery("body", "hello", "world");
-        var c = new PhraseQuery("body", 1, "hello", "world");
-
-        Assert.Equal(a, b);
-        Assert.NotEqual(a, c); // different slop
+        QueryIdentity.AssertEquality(() => new PhraseQuery("body", "hello", "world"),
+            new PhraseQuery("body", 1, "hello", "world"), new PhraseQuery("title", "hello", "world"), new PhraseQuery("body", "world", "hello"),
+            new PhraseQuery("body", "hello"), new PhraseQuery("body", "hello", "world", "again"), new PhraseQuery("body", ["hello", "world"], [0, 2]));
     }
 
     /// <summary>
@@ -235,6 +234,7 @@ public sealed class QueryCacheTests : IDisposable
         var cached = new TopDocs(1, [new ScoreDoc(123, 1.0f)]);
 
         cache.Put(query, 10, cached);
+        Assert.Equal(123, Assert.Single(cache.TryGet(query, 10)!.ScoreDocs).DocId);
         query.Boost = 2.0f;
 
         Assert.Null(cache.TryGet(query, 10));

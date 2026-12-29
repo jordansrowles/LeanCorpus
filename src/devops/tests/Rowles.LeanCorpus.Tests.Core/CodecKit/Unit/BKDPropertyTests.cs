@@ -82,7 +82,7 @@ public sealed class BKDPropertyTests
 
         using var reader = BKDReader.Open(path);
         var hits = reader.RangeQuery("x", double.NegativeInfinity, double.PositiveInfinity);
-        Assert.Equal(200, hits.Count);
+        Assert.Equal(points.Select(static point => (point.Item2, point.Item1)), hits.Select(static hit => (hit.DocId, hit.Value)).Order());
     }
 
     /// <summary>

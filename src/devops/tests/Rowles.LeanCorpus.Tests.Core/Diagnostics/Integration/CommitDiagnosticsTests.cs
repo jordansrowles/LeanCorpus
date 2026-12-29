@@ -172,6 +172,8 @@ public sealed class CommitDiagnosticsTests : IDisposable
             writer.Commit();
         }
 
+        int files = Directory.GetFiles(_dir).Count(static file => Path.GetFileName(file).StartsWith("seg_", StringComparison.Ordinal));
+
         // A new process has no record of the generation being durable.
         DirtyFileTracker.ForgetDirectory(_dir);
 
@@ -182,7 +184,7 @@ public sealed class CommitDiagnosticsTests : IDisposable
             var first = writer.LastCommitDiagnostics!;
             Assert.Equal(1, first.DurabilityBaseline.OpenedGeneration);
             Assert.True(first.DurabilityBaseline.Required);
-            Assert.True(first.DurabilityBaseline.FilesExamined > 0);
+            Assert.Equal(files, first.DurabilityBaseline.FilesExamined);
             Assert.Equal(first.DurabilityBaseline.FilesExamined, first.DurabilityBaseline.FilesRegistered);
             Assert.True(first.DurabilityBaseline.ConsumedByOperation);
             Assert.True(first.Durability.CandidateFiles > first.DurabilityBaseline.FilesRegistered);
@@ -208,7 +210,18 @@ public sealed class CommitDiagnosticsTests : IDisposable
     [Fact(DisplayName = "Commit Diagnostics: Prepared Commit Publishes Only On The Second Phase")]
     public void PreparedCommit_PublishesOnlyOnTheSecondPhase()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { DurableCommits = true });
+        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { DurableCommits = true }))
+            PrepareAndPublish(writer);
+
+        // The published commit is known to be on disk, so the next writer has nothing to flush again.
+        using var next = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { DurableCommits = true });
+        AddDocuments(next, 1);
+        next.Commit();
+        Assert.False(next.LastCommitDiagnostics!.DurabilityBaseline.Required);
+    }
+
+    private void PrepareAndPublish(IndexWriter writer)
+    {
         AddDocuments(writer, 2);
 
         writer.PrepareCommit();
@@ -219,12 +232,18 @@ public sealed class CommitDiagnosticsTests : IDisposable
         Assert.Equal(CommitPhaseStatus.NotApplicable, prepared.GetPhase(CommitPhase.Cleanup).Status);
         Assert.DoesNotContain(writer.LastCommitCheckpoints, static record => record.Checkpoint == StoreCheckpoint.BeforeCommitPublication);
 
+        // A reader does not see it yet.
+        Assert.Equal(0, CommittedDocuments());
+
         writer.Commit();
+        Assert.Equal(2, CommittedDocuments());
         var published = writer.LastCommitDiagnostics!;
         Assert.Equal(CommitOperation.PublishPreparedCommit, published.Operation);
         Assert.Equal(prepared.Generation, published.Generation);
         Assert.Equal(CommitPhaseStatus.NotApplicable, published.GetPhase(CommitPhase.Flush).Status);
         Assert.Equal(CommitPhaseStatus.Completed, published.GetPhase(CommitPhase.Publication).Status);
+        Assert.Equal(CommitPhaseStatus.Completed, published.GetPhase(CommitPhase.Cleanup).Status);
+        Assert.Empty(DirtyFileTracker.Snapshot(_dir, static name => name.StartsWith("segments_", StringComparison.Ordinal)));
         Assert.Equal(
         [
             StoreCheckpoint.BeforeCommitPublication,
@@ -307,8 +326,18 @@ public sealed class CommitDiagnosticsTests : IDisposable
         writer.Commit();
         var committed = writer.LastCommitDiagnostics;
 
+        string[] files = [.. Directory.GetFiles(_dir).Order(StringComparer.Ordinal)];
+
         Assert.Equal(0, writer.Compact());
         Assert.Same(committed, writer.LastCommitDiagnostics);
+        Assert.Equal(files, Directory.GetFiles(_dir).Order(StringComparer.Ordinal));
+
+        // Nothing waits for the next commit either.
+        AddDocuments(writer, 1);
+        writer.Commit();
+        using var directory = new MMapDirectory(_dir);
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal([2, 1], searcher.GetSegmentReaders().Select(static reader => reader.MaxDoc));
     }
 
     [Fact(DisplayName = "Commit Diagnostics: Compaction Reports Its Merge Phase")]
@@ -328,6 +357,9 @@ public sealed class CommitDiagnosticsTests : IDisposable
         Assert.Equal(4, diagnostics.Generation);
         Assert.Equal(CommitPhaseStatus.Completed, diagnostics.GetPhase(CommitPhase.Merge).Status);
         Assert.Equal(CommitPhaseStatus.Completed, diagnostics.GetPhase(CommitPhase.Publication).Status);
+        using var directory = new MMapDirectory(_dir);
+        using var searcher = new IndexSearcher(directory);
+        Assert.Equal(6, Assert.Single(searcher.GetSegmentReaders()).MaxDoc);
     }
 
     [Fact(DisplayName = "Commit Diagnostics: Commit Metrics Use Only Bounded Tags")]
@@ -353,6 +385,16 @@ public sealed class CommitDiagnosticsTests : IDisposable
         {
             AddDocuments(writer, 3);
             writer.Commit();
+            // The files of the first two commits go away, and one commit fails.
+            AddDocuments(writer, 3);
+            writer.Commit();
+            Assert.Equal(2, writer.Compact());
+            AddDocuments(writer, 1);
+            using var hooks = new WriterTestHooks(writer)
+            {
+                CommitBeforePublication = static _ => throw new InvalidOperationException("injected before publication")
+            };
+            Assert.Throws<InvalidOperationException>(() => writer.Commit());
         }
 
         var observed = measurements.ToArray();
@@ -383,6 +425,8 @@ public sealed class CommitDiagnosticsTests : IDisposable
             ["kind"] = ["mapped", "shared_slice"],
             ["durable"] = ["True", "False"],
         };
+        Assert.Contains(observed, static measurement => measurement.Tags.Any(static tag => tag is { Key: "result", Value: "failure" }));
+        Assert.Contains(observed, static measurement => measurement.Instrument == "leancorpus.store.deletes");
         foreach (var (instrument, tags) in observed)
         {
             foreach (var tag in tags)
@@ -399,6 +443,14 @@ public sealed class CommitDiagnosticsTests : IDisposable
         DirectoryPersistenceResult.Unsupported,
         DirectoryPersistenceResult.SkippedUnsupported,
     ];
+
+    /// <summary>How many documents a new reader of the folder sees.</summary>
+    private int CommittedDocuments()
+    {
+        using var directory = new MMapDirectory(_dir);
+        using var searcher = new IndexSearcher(directory);
+        return searcher.Count(new MatchAllDocsQuery());
+    }
 
     private static void AddDocuments(IndexWriter writer, int count)
     {

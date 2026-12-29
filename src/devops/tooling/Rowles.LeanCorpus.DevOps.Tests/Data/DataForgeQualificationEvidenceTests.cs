@@ -17,6 +17,16 @@ public sealed class DataForgeQualificationEvidenceTests
         var failed = DataForgeQualificationEvidence.ReadMtpTestTrx(trxPath);
         var missing = DataForgeQualificationEvidence.ReadMtpTestTrx(Path.Combine(directory.Path, "missing.trx"));
 
+        File.WriteAllText(trxPath, Trx("Aborted", total: 2, failed: 0));
+        var aborted = DataForgeQualificationEvidence.ReadMtpTestTrx(trxPath);
+        File.WriteAllText(trxPath, Trx("Completed", total: 0, failed: 0));
+        var empty = DataForgeQualificationEvidence.ReadMtpTestTrx(trxPath);
+
+        Assert.False(aborted.Passed);
+        Assert.Contains("not Completed", aborted.Failure, StringComparison.Ordinal);
+        Assert.False(empty.Passed);
+        Assert.Contains("no executed tests", empty.Failure, StringComparison.Ordinal);
+        Assert.Contains("records 1 failed", failed.Failure, StringComparison.Ordinal);
         Assert.True(passed.Passed, passed.Failure);
         Assert.Equal(2, passed.TotalTests);
         Assert.False(failed.Passed);
@@ -39,6 +49,30 @@ public sealed class DataForgeQualificationEvidenceTests
         WriteReferenceManifest(directory.Path, datasetVersion: 2);
         Assert.Null(DataForgeQualificationEvidence.ReadReferenceIdentity(directory.Path, out failure));
         Assert.Contains("required 20,000-record", failure, StringComparison.Ordinal);
+        string path = Path.Combine(directory.Path, "manifest.json");
+        WriteReferenceManifest(directory.Path, datasetVersion: 1);
+        string pinned = File.ReadAllText(path);
+        foreach (var (field, other) in new (string, string)[]
+        {
+            ("\"Imported\"", "\"Synthetic\""), ("\"leancorpus-wikipedia-en\"", "\"leancorpus-wikipedia-de\""),
+            ("\"20260901\"", "\"20260801\""), ("20000", "19999"),
+            ($"\"{new string('a', 64)}\"", "\"abc\""), ($"\"{new string('b', 64)}\"", "\"abc\""),
+        })
+        {
+            string changed = pinned.Replace(field, other, StringComparison.Ordinal);
+            Assert.NotEqual(pinned, changed);
+            File.WriteAllText(path, changed);
+            Assert.Null(DataForgeQualificationEvidence.ReadReferenceIdentity(directory.Path, out failure));
+            Assert.Contains("required 20,000-record", failure, StringComparison.Ordinal);
+        }
+
+        // Unreadable values are reported too, not thrown.
+        foreach (string version in new[] { "{}", "99999999999", "\"99999999999\"" })
+        {
+            File.WriteAllText(path, pinned.Replace("\"datasetVersion\": \"1\"", $"\"datasetVersion\": {version}", StringComparison.Ordinal));
+            Assert.Null(DataForgeQualificationEvidence.ReadReferenceIdentity(directory.Path, out failure));
+            Assert.Contains("identity validation failed", failure, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -61,6 +95,23 @@ public sealed class DataForgeQualificationEvidenceTests
 
         File.WriteAllText(Path.Combine(core001, "report.json"), BuildReport("other-dataset"));
         Assert.Contains("does not match", DataForgeQualificationEvidence.ReadWikipediaReportError(directory.Path, identity), StringComparison.Ordinal);
+        foreach (var different in new[]
+        {
+            identity with { DatasetVersion = 2 }, identity with { RecordCount = 19_999 }, identity with { ContentSha256 = new string('c', 64) },
+        })
+        {
+            File.WriteAllText(Path.Combine(core001, "report.json"), BuildReport(identity.DatasetId));
+            Assert.Null(DataForgeQualificationEvidence.ReadWikipediaReportError(directory.Path, identity));
+            Assert.Contains("does not match", DataForgeQualificationEvidence.ReadWikipediaReportError(directory.Path, different), StringComparison.Ordinal);
+        }
+        foreach (var (field, other) in new[] { ("\"Imported\"", "\"Synthetic\""), ("\"dataForgeVersion\":1", "\"dataForgeVersion\":2") })
+        {
+            string report = BuildReport(identity.DatasetId);
+            string changed = report.Replace(field, other, StringComparison.Ordinal);
+            Assert.NotEqual(report, changed);
+            File.WriteAllText(Path.Combine(core001, "report.json"), changed);
+            Assert.Contains("does not match", DataForgeQualificationEvidence.ReadWikipediaReportError(directory.Path, identity), StringComparison.Ordinal);
+        }
     }
 
     [Fact]

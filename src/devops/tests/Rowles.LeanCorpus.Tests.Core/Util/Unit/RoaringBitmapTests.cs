@@ -9,9 +9,21 @@ using Rowles.LeanCorpus.Util;
 [Area(TestArea.Util)]
 public sealed class RoaringBitmapTests
 {
-    /// <summary>
-    /// Verifies the Add: Contains Single Value scenario.
-    /// </summary>
+    /// <summary>Counts, lists and finds exactly these values, and not those next to them.</summary>
+    private static void AssertHolds(RoaringBitmap bitmap, params int[] expected)
+    {
+        Assert.Equal(expected.Order(), bitmap.ToList());
+        Assert.Equal(expected.Length, bitmap.Cardinality);
+        Assert.Equal(expected.Length == 0, bitmap.IsEmpty);
+        var values = expected.ToHashSet();
+        foreach (int v in expected)
+        {
+            Assert.True(bitmap.Contains(v), $"{v} is missing.");
+            Assert.Equal(values.Contains(v + 1), bitmap.Contains(v + 1));
+            Assert.Equal(v > 0 && values.Contains(v - 1), v > 0 && bitmap.Contains(v - 1));
+        }
+    }
+
     [Fact(DisplayName = "Add: Contains Single Value")]
     public void Add_Contains_SingleValue()
     {
@@ -21,69 +33,55 @@ public sealed class RoaringBitmapTests
         Assert.False(rb.Contains(43));
     }
 
-    /// <summary>
-    /// Verifies the Add: Contains Multiple Values scenario.
-    /// </summary>
     [Fact(DisplayName = "Add: Contains Multiple Values")]
     public void Add_Contains_MultipleValues()
     {
         var rb = new RoaringBitmap();
-        var values = new[] { 5, 100, 999, 65536, 200_000, 1_000_000 };
-        foreach (var v in values)
+        int[] values = [5, 100, 999, 65536, 200_000, 1_000_000];
+        foreach (int v in values)
             rb.Add(v);
 
-        foreach (var v in values)
-            Assert.True(rb.Contains(v), $"Should contain {v}");
-
-        Assert.False(rb.Contains(6));
-        Assert.False(rb.Contains(101));
+        AssertHolds(rb, values);
     }
 
-    /// <summary>
-    /// Verifies the Cardinality: Reflects Added Values scenario.
-    /// </summary>
     [Fact(DisplayName = "Cardinality: Reflects Added Values")]
     public void Cardinality_ReflectsAddedValues()
     {
         var rb = new RoaringBitmap();
         for (int i = 0; i < 50; i++)
-            rb.Add(i * 7);
-
-        Assert.Equal(50, rb.Cardinality);
+        {
+            rb.Add(i * 7_000);
+            rb.Add(i * 7_000);
+            Assert.Equal(i + 1, rb.Cardinality);
+        }
     }
 
-    /// <summary>
-    /// Verifies the Remove: Decreases Cardinality scenario.
-    /// </summary>
-    [Fact(DisplayName = "Remove: Decreases Cardinality")]
-    public void Remove_DecreasesCardinality()
+    [Fact(DisplayName = "Remove: Takes out one value and no other")]
+    public void Remove_TakesOutOneValue()
     {
         var rb = new RoaringBitmap();
         rb.Add(10);
         rb.Add(20);
         rb.Add(30);
-        Assert.Equal(3, rb.Cardinality);
 
         Assert.True(rb.Remove(20));
-        Assert.Equal(2, rb.Cardinality);
-        Assert.False(rb.Contains(20));
+
+        AssertHolds(rb, 10, 30);
     }
 
-    /// <summary>
-    /// Verifies the Remove: Non Existent Returns False scenario.
-    /// </summary>
     [Fact(DisplayName = "Remove: Non Existent Returns False")]
     public void Remove_NonExistent_ReturnsFalse()
     {
         var rb = new RoaringBitmap();
+        Assert.False(rb.Remove(1));
         rb.Add(1);
+
         Assert.False(rb.Remove(999));
-        Assert.Equal(1, rb.Cardinality);
+        Assert.False(rb.Remove(65536 + 1));
+
+        AssertHolds(rb, 1);
     }
 
-    /// <summary>
-    /// Verifies the Array Container: Converts To Bitmap Above 4096 scenario.
-    /// </summary>
     [Fact(DisplayName = "Array Container: Converts To Bitmap Above 4096")]
     public void ArrayContainer_ConvertsToBitmap_Above4096()
     {
@@ -96,11 +94,22 @@ public sealed class RoaringBitmapTests
         // Verify all values present
         for (int i = 0; i < 4097; i++)
             Assert.True(rb.Contains(i), $"Should contain {i}");
+        AssertForm(rb, form: 1, bytes: 8192);
+        rb.Remove(0);
+        AssertForm(rb, form: 0, bytes: 2 + 2 * 4096);
     }
 
-    /// <summary>
-    /// Verifies the Bitmap Container: Converts To Array Below 4096 scenario.
-    /// </summary>
+    /// <summary>The one chunk is stored as a list (0), as bits (1) or as runs (2), and takes this many bytes.</summary>
+    private static void AssertForm(RoaringBitmap bitmap, byte form, int bytes)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream))
+            bitmap.Serialise(writer);
+        // At the end: one chunk (four bytes), its key (two), its form (one), the values and a checksum (four).
+        byte[] end = stream.ToArray()[^(4 + 2 + 1 + bytes + 4)..];
+        Assert.Equal([1, 0, 0, 0, 0, 0, form], end[..7]);
+    }
+
     [Fact(DisplayName = "Bitmap Container: Converts To Array Below 4096")]
     public void BitmapContainer_ConvertsToArray_Below4096()
     {
@@ -116,11 +125,9 @@ public sealed class RoaringBitmapTests
         Assert.Equal(4000, rb.Cardinality);
         for (int i = 0; i < 4000; i++)
             Assert.True(rb.Contains(i));
+        AssertForm(rb, form: 0, bytes: 2 + 2 * 4000);
     }
 
-    /// <summary>
-    /// Verifies the Add Range: Adds Consecutive Doc IDs scenario.
-    /// </summary>
     [Fact(DisplayName = "Add Range: Adds Consecutive Doc IDs")]
     public void AddRange_AddsConsecutiveDocIds()
     {
@@ -134,71 +141,45 @@ public sealed class RoaringBitmapTests
         Assert.False(rb.Contains(2000));
     }
 
-    /// <summary>
-    /// Verifies the Cross Container: Values In Multiple Chunks scenario.
-    /// </summary>
     [Fact(DisplayName = "Cross Container: Values In Multiple Chunks")]
     public void CrossContainer_ValuesInMultipleChunks()
     {
         var rb = new RoaringBitmap();
-        // Values in chunks 0, 1, 5, and 100
-        int[] vals = { 0, 65536, 5 * 65536, 100 * 65536 };
-        foreach (var v in vals)
+        foreach (int v in new[] { 5 * 65536, 0, 100 * 65536, 65536, 65535 })
             rb.Add(v);
 
-        Assert.Equal(4, rb.Cardinality);
-        foreach (var v in vals)
-            Assert.True(rb.Contains(v));
+        AssertHolds(rb, 0, 65535, 65536, 5 * 65536, 100 * 65536);
     }
 
-    /// <summary>
-    /// Verifies the Enumeration: Yields In Sorted Order scenario.
-    /// </summary>
     [Fact(DisplayName = "Enumeration: Yields In Sorted Order")]
     public void Enumeration_YieldsInSortedOrder()
     {
         var rb = new RoaringBitmap();
-        // Add out of order, across multiple chunks
-        rb.Add(200_000);
-        rb.Add(10);
-        rb.Add(100_000);
-        rb.Add(5);
-        rb.Add(65536);
+        foreach (int v in new[] { 200_000, 10, 100_000, 5, 65536 })
+            rb.Add(v);
 
-        var result = rb.ToList();
-        Assert.Equal(5, result.Count);
-        for (int i = 1; i < result.Count; i++)
-            Assert.True(result[i] > result[i - 1], $"Not sorted: {result[i - 1]} >= {result[i]}");
+        Assert.Equal([5, 10, 65536, 100_000, 200_000], rb.ToList());
     }
 
-    /// <summary>
-    /// Verifies the Large Scale: One Million Doc IDs scenario.
-    /// </summary>
     [Fact(DisplayName = "Large Scale: One Million Doc IDs")]
     public void LargeScale_OneMillion_DocIds()
     {
+        const int range = 10_000_000;
         var rb = new RoaringBitmap();
-        var rng = new Random(42);
-        var added = new HashSet<int>();
-
+        var rng = new Random(42); // NOSONAR - a fixed seed repeats the same test data.
+        var added = new bool[range];
         for (int i = 0; i < 1_000_000; i++)
         {
-            int v = rng.Next(0, 10_000_000);
-            if (added.Add(v))
-                rb.Add(v);
+            int v = rng.Next(0, range);
+            added[v] = true;
+            rb.Add(v);
         }
 
-        Assert.Equal(added.Count, rb.Cardinality);
-
-        // Spot-check 1000 random values
-        var sample = added.Take(1000).ToList();
-        foreach (var v in sample)
-            Assert.True(rb.Contains(v));
+        Assert.Equal(added.Count(static present => present), rb.Cardinality);
+        int wrong = Enumerable.Range(0, range).Count(v => rb.Contains(v) != added[v]);
+        Assert.Equal(0, wrong);
     }
 
-    /// <summary>
-    /// Verifies the Optimise Runs: Converts Consecutive Ranges scenario.
-    /// </summary>
     [Fact(DisplayName = "Optimise Runs: Converts Consecutive Ranges")]
     public void OptimiseRuns_ConvertsConsecutiveRanges()
     {
@@ -212,11 +193,9 @@ public sealed class RoaringBitmapTests
         Assert.True(rb.Contains(100));
         Assert.True(rb.Contains(599));
         Assert.False(rb.Contains(600));
+        AssertForm(rb, form: 2, bytes: 2 + 4);
     }
 
-    /// <summary>
-    /// Verifies the Is Empty: When New Is True scenario.
-    /// </summary>
     [Fact(DisplayName = "Is Empty: When New Is True")]
     public void IsEmpty_WhenNew_IsTrue()
     {
@@ -224,9 +203,6 @@ public sealed class RoaringBitmapTests
         Assert.True(rb.IsEmpty);
     }
 
-    /// <summary>
-    /// Verifies the Is Empty: After Add And Remove All Is True scenario.
-    /// </summary>
     [Fact(DisplayName = "Is Empty: After Add And Remove All Is True")]
     public void IsEmpty_AfterAddAndRemoveAll_IsTrue()
     {
@@ -234,12 +210,11 @@ public sealed class RoaringBitmapTests
         rb.Add(42);
         Assert.False(rb.IsEmpty);
         rb.Remove(42);
+
         Assert.True(rb.IsEmpty);
+        AssertHolds(rb);
     }
 
-    /// <summary>
-    /// Verifies the Duplicate Add: Does Not Increase Cardinality scenario.
-    /// </summary>
     [Fact(DisplayName = "Duplicate Add: Does Not Increase Cardinality")]
     public void DuplicateAdd_DoesNotIncreaseCardinality()
     {
@@ -250,45 +225,46 @@ public sealed class RoaringBitmapTests
         Assert.Equal(1, rb.Cardinality);
     }
 
-    /// <summary>
-    /// Verifies the And: Returns Intersection scenario.
-    /// </summary>
-    [Fact(DisplayName = "And: Returns Intersection")]
-    public void And_ReturnsIntersection()
+    [Theory(DisplayName = "And, Or: The same as for sets, whatever form the chunks have")]
+    [InlineData("list", "list")]
+    [InlineData("list", "bits")]
+    [InlineData("list", "runs")]
+    [InlineData("bits", "bits")]
+    [InlineData("bits", "runs")]
+    [InlineData("runs", "runs")]
+    public void AndOr_MatchSets(string first, string second)
     {
-        var a = new RoaringBitmap();
-        var b = new RoaringBitmap();
-        for (int i = 0; i < 100; i++) a.Add(i);
-        for (int i = 50; i < 150; i++) b.Add(i);
+        var (a, inA) = Create(first, offset: 0);
+        var (b, inB) = Create(second, offset: 50);
+        int[] both = [.. inA.Intersect(inB).Order()], either = [.. inA.Union(inB).Order()];
+        Assert.NotEmpty(both);
 
-        var result = RoaringBitmap.And(a, b);
-        Assert.Equal(50, result.Cardinality);
-        for (int i = 50; i < 100; i++)
-            Assert.True(result.Contains(i));
-        Assert.False(result.Contains(49));
-        Assert.False(result.Contains(100));
+        AssertHolds(RoaringBitmap.And(a, b), both);
+        AssertHolds(RoaringBitmap.And(b, a), both);
+        AssertHolds(RoaringBitmap.Or(a, b), either);
+        AssertHolds(RoaringBitmap.Or(b, a), either);
+        AssertHolds(a, inA);
+        AssertHolds(b, inB);
+
+        static (RoaringBitmap, int[]) Create(string form, int offset)
+        {
+            // Chunks 0, 1 and one that the other bitmap does not have.
+            int[] inChunk = form switch
+            {
+                "list" => [.. Enumerable.Range(0, 100).Select(i => offset + i * 5)],
+                "bits" => [.. Enumerable.Range(0, 6_000).Select(i => offset + i * 2)],
+                _ => [.. Enumerable.Range(offset, 500), .. Enumerable.Range(offset + 1_000, 300)],
+            };
+            int[] values = [.. new[] { 0, 1, 2 + offset }.SelectMany(chunk => inChunk.Select(v => chunk * 65536 + v))];
+            var bitmap = new RoaringBitmap();
+            foreach (int v in values)
+                bitmap.Add(v);
+            if (form == "runs")
+                bitmap.OptimiseRuns();
+            return (bitmap, values);
+        }
     }
 
-    /// <summary>
-    /// Verifies the Or: Returns Union scenario.
-    /// </summary>
-    [Fact(DisplayName = "Or: Returns Union")]
-    public void Or_ReturnsUnion()
-    {
-        var a = new RoaringBitmap();
-        var b = new RoaringBitmap();
-        for (int i = 0; i < 100; i++) a.Add(i);
-        for (int i = 50; i < 150; i++) b.Add(i);
-
-        var result = RoaringBitmap.Or(a, b);
-        Assert.Equal(150, result.Cardinality);
-        for (int i = 0; i < 150; i++)
-            Assert.True(result.Contains(i));
-    }
-
-    /// <summary>
-    /// Verifies the And Not: Returns Difference scenario.
-    /// </summary>
     [Fact(DisplayName = "And Not: Returns Difference")]
     public void AndNot_ReturnsDifference()
     {
@@ -304,9 +280,6 @@ public sealed class RoaringBitmapTests
         Assert.False(result.Contains(50));
     }
 
-    /// <summary>
-    /// Verifies the Xor: Returns Symmetric Difference scenario.
-    /// </summary>
     [Fact(DisplayName = "Xor: Returns Symmetric Difference")]
     public void Xor_ReturnsSymmetricDifference()
     {
@@ -356,51 +329,48 @@ public sealed class RoaringBitmapTests
         Assert.Equal(expected, Members(RoaringBitmap.Or(new RoaringBitmap(), a)));
     }
 
-    /// <summary>
-    /// Verifies the And: With Empty Returns Empty scenario.
-    /// </summary>
     [Fact(DisplayName = "And: With Empty Returns Empty")]
     public void And_WithEmpty_ReturnsEmpty()
     {
         var a = new RoaringBitmap();
-        for (int i = 0; i < 100; i++) a.Add(i);
-        var empty = new RoaringBitmap();
+        a.AddRange(0, 100);
 
-        var result = RoaringBitmap.And(a, empty);
-        Assert.Equal(0, result.Cardinality);
+        AssertHolds(RoaringBitmap.And(a, new RoaringBitmap()));
+        AssertHolds(RoaringBitmap.And(new RoaringBitmap(), a));
     }
 
-    /// <summary>
-    /// Verifies the Set Ops: Cross Chunk scenario.
-    /// </summary>
     [Fact(DisplayName = "Set Ops: Cross Chunk")]
     public void SetOps_CrossChunk()
     {
         var a = new RoaringBitmap();
         var b = new RoaringBitmap();
-        // a: chunk 0 + chunk 1
         a.AddRange(0, 100);
         a.AddRange(65536, 65636);
-        // b: chunk 0 + chunk 2
         b.AddRange(50, 150);
         b.AddRange(131072, 131172);
 
-        var and = RoaringBitmap.And(a, b);
-        Assert.Equal(50, and.Cardinality); // overlap in chunk 0 only
-
-        var or = RoaringBitmap.Or(a, b);
-        Assert.Equal(350, or.Cardinality); // 150 + 100 + 100
+        AssertHolds(RoaringBitmap.And(a, b), [.. Enumerable.Range(50, 50)]);
+        AssertHolds(RoaringBitmap.Or(a, b), [.. Enumerable.Range(0, 150), .. Enumerable.Range(65536, 100), .. Enumerable.Range(131072, 100)]);
     }
 
-    /// <summary>
-    /// Verifies the Serialise: Round-trip Array Container scenario.
-    /// </summary>
-    [Fact(DisplayName = "Serialise: Round-trip Array Container")]
-    public void Serialise_RoundTrip_ArrayContainer()
+    [Theory(DisplayName = "Serialise: Every form of chunk round-trips")]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Serialise_RoundTrips(byte form)
     {
+        int[] values = form switch
+        {
+            0 => [.. Enumerable.Range(0, 100).Select(static i => i * 7)],
+            1 => [.. Enumerable.Range(0, 5_000).Select(static i => i * 3)],
+            _ => [.. Enumerable.Range(1_000, 1_000)],
+        };
         var rb = new RoaringBitmap();
-        for (int i = 0; i < 100; i++)
-            rb.Add(i * 7);
+        foreach (int v in values)
+            rb.Add(v);
+        if (form == 2)
+            rb.OptimiseRuns();
+        AssertForm(rb, form, form switch { 0 => 2 + 2 * 100, 1 => 8192, _ => 2 + 4 });
 
         var path = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("tests"), $"roaring_test_{Guid.NewGuid():N}.bin");
         try
@@ -408,71 +378,12 @@ public sealed class RoaringBitmapTests
             rb.Serialise(path);
             var loaded = RoaringBitmap.Deserialise(path);
 
-            Assert.Equal(rb.Cardinality, loaded.Cardinality);
-            for (int i = 0; i < 100; i++)
-            {
-                Assert.True(loaded.Contains(i * 7));
-                Assert.False(loaded.Contains(i * 7 + 1));
-            }
+            AssertHolds(loaded, values);
+            AssertForm(loaded, form, form switch { 0 => 2 + 2 * 100, 1 => 8192, _ => 2 + 4 });
         }
         finally { File.Delete(path); }
     }
 
-    /// <summary>
-    /// Verifies the Serialise: Round-trip Bitmap Container scenario.
-    /// </summary>
-    [Fact(DisplayName = "Serialise: Round-trip Bitmap Container")]
-    public void Serialise_RoundTrip_BitmapContainer()
-    {
-        var rb = new RoaringBitmap();
-        // Add >4096 values in same chunk → triggers bitmap container
-        for (int i = 0; i < 5000; i++)
-            rb.Add(i);
-
-        var path = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("tests"), $"roaring_test_{Guid.NewGuid():N}.bin");
-        try
-        {
-            rb.Serialise(path);
-            var loaded = RoaringBitmap.Deserialise(path);
-
-            Assert.Equal(5000, loaded.Cardinality);
-            for (int i = 0; i < 5000; i++)
-                Assert.True(loaded.Contains(i));
-            Assert.False(loaded.Contains(5000));
-        }
-        finally { File.Delete(path); }
-    }
-
-    /// <summary>
-    /// Verifies the Serialise: Round-trip Run Container scenario.
-    /// </summary>
-    [Fact(DisplayName = "Serialise: Round-trip Run Container")]
-    public void Serialise_RoundTrip_RunContainer()
-    {
-        var rb = new RoaringBitmap();
-        // Consecutive range → after Optimise, should use RunContainer
-        for (int i = 1000; i < 2000; i++)
-            rb.Add(i);
-        rb.OptimiseRuns();
-
-        var path = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("tests"), $"roaring_test_{Guid.NewGuid():N}.bin");
-        try
-        {
-            rb.Serialise(path);
-            var loaded = RoaringBitmap.Deserialise(path);
-
-            Assert.Equal(1000, loaded.Cardinality);
-            Assert.False(loaded.Contains(999));
-            Assert.True(loaded.Contains(1000));
-            Assert.True(loaded.Contains(1999));
-            Assert.False(loaded.Contains(2000));
-        }
-        finally { File.Delete(path); }
-    }
-
-    /// <summary>
-    /// Verifies the Serialise: Round-trip Multiple Chunks scenario.
-    /// </summary>
     [Fact(DisplayName = "Serialise: Round-trip Multiple Chunks")]
     public void Serialise_RoundTrip_MultipleChunks()
     {
@@ -498,9 +409,6 @@ public sealed class RoaringBitmapTests
         finally { File.Delete(path); }
     }
 
-    /// <summary>
-    /// Verifies the Serialise: Empty Round Trips scenario.
-    /// </summary>
     [Fact(DisplayName = "Serialise: Empty Round Trips")]
     public void Serialise_Empty_RoundTrips()
     {
@@ -522,9 +430,6 @@ public sealed class RoaringBitmapTests
         finally { File.Delete(path); }
     }
 
-    /// <summary>
-    /// Verifies the Deserialise: Rejects Corrupt CRC scenario.
-    /// </summary>
     [Fact(DisplayName = "Deserialise: Rejects Corrupt CRC")]
     public void Deserialise_RejectsCorruptCrc()
     {
@@ -535,9 +440,11 @@ public sealed class RoaringBitmapTests
         try
         {
             rb.Serialise(path);
-            // Flip a single byte inside the payload to invalidate the CRC.
-            var bytes = File.ReadAllBytes(path);
-            bytes[10] ^= 0xFF;
+            // The last value, 297, becomes 299. Only the checksum can tell.
+            byte[] bytes = File.ReadAllBytes(path);
+            int last = bytes.Length - 4 - 2;
+            Assert.Equal(297, BitConverter.ToUInt16(bytes, last));
+            bytes[last] ^= 2;
             File.WriteAllBytes(path, bytes);
 
             Assert.Throws<InvalidDataException>(() => RoaringBitmap.Deserialise(path));
@@ -545,9 +452,6 @@ public sealed class RoaringBitmapTests
         finally { File.Delete(path); }
     }
 
-    /// <summary>
-    /// Verifies the Deserialise: Rejects Truncated File scenario.
-    /// </summary>
     [Fact(DisplayName = "Deserialise: Rejects Truncated File")]
     public void Deserialise_RejectsTruncatedFile()
     {

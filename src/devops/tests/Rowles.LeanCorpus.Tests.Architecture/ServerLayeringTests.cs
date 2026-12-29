@@ -73,11 +73,12 @@ public sealed class ServerLayeringTests
     {
         string[] references = GetProjectReferences(project);
         foreach (string forbidden in forbiddenProjects)
-            Assert.DoesNotContain(references, reference => reference.Contains(forbidden, StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(references, reference => reference.Contains(forbidden["Rowles.".Length..], StringComparison.OrdinalIgnoreCase));
     }
 
     private static string[] GetProjectReferences(string project) => LoadProject(project)
-        .Descendants("ProjectReference")
+        .Descendants()
+        .Where(static element => element.Name.LocalName is "ProjectReference" or "PackageReference" or "Reference")
         .Select(static reference => (string?)reference.Attribute("Include"))
         .OfType<string>()
         .ToArray();

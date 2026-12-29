@@ -15,7 +15,7 @@ namespace Rowles.LeanCorpus.Codecs.DocValues;
 /// </summary>
 internal static class SortedDocValuesWriter
 {
-    public static void Write(string filePath, IReadOnlyDictionary<string, string?[]> fields, int docCount, bool durable = false)
+    public static void Write(string filePath, IReadOnlyCollection<KeyValuePair<string, string?[]>> fields, int docCount, bool durable = false)
     {
         CodecFileWriter.WriteAtomically(filePath, DocValuesCodecFiles.Sorted, durable, bodyOutput =>
         {

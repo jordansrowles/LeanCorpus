@@ -25,7 +25,8 @@ internal sealed class ThenCodec<TFirst, TSecond> : ICodec<TSecond>
         try
         {
             using var depthGuard = context.PushDepth();
-            _first.Decode(ref reader, context);
+            using (context.FollowedByMore())
+                _first.Decode(ref reader, context);
             return _second.Decode(ref reader, context);
         }
         catch

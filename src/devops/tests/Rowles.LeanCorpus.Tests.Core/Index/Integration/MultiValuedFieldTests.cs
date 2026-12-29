@@ -244,10 +244,10 @@ public sealed class MultiValuedFieldTests : IClassFixture<TestDirectoryFixture>
     }
 
     /// <summary>
-    /// Verifies the Multi Valued Field: Empty List Not Created scenario.
+    /// Verifies the Multi Valued Field: A field that no document has gets no stored entry scenario.
     /// </summary>
-    [Fact(DisplayName = "Multi Valued Field: Empty List Not Created")]
-    public void MultiValuedField_EmptyListNotCreated()
+    [Fact(DisplayName = "Multi Valued Field: A field that no document has gets no stored entry")]
+    public void AbsentField_HasNoStoredEntry()
     {
         var dir = new MMapDirectory(SubDir("multival_empty"));
         using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });

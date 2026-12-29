@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using System.Collections.Concurrent;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
@@ -54,6 +55,7 @@ public sealed class ConcurrentIndexingTests : IDisposable
         var results = searcher.Search(new TermQuery("body", "document"), 200, TestContext.Current.CancellationToken);
 
         Assert.Equal(100, results.TotalHits);
+        AssertEveryDocument(searcher, 100, static id => new TermQuery("body", id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
     }
 
     [Fact(DisplayName = "Concurrent Producers: Single DWPT Unique Field Accounting Is Safe", Timeout = 30_000)]
@@ -95,6 +97,14 @@ public sealed class ConcurrentIndexingTests : IDisposable
         var results = searcher.Search(new TermQuery("body", "shared"), expectedDocuments,
             TestContext.Current.CancellationToken);
         Assert.Equal(expectedDocuments, results.TotalHits);
+        for (int producer = 0; producer < producerCount; producer++)
+        {
+            for (int i = 0; i < documentsPerProducer; i++)
+            {
+                var hit = Assert.Single(searcher.Search(new TermQuery($"field-{producer}-{i}", "term"), 2, TestContext.Current.CancellationToken).ScoreDocs);
+                Assert.Equal([$"shared unique-{(producer * documentsPerProducer) + i}"], searcher.GetStoredFields(hit.DocId)["body"]);
+            }
+        }
     }
 
     /// <summary>
@@ -111,7 +121,7 @@ public sealed class ConcurrentIndexingTests : IDisposable
         {
             var doc = new LeanDocument();
             doc.Add(new StringField("id", i.ToString()));
-            doc.Add(new TextField("body", "hello world"));
+            doc.Add(new TextField("body", $"hello world {i}"));
             docs.Add(doc);
         }
 
@@ -123,12 +133,12 @@ public sealed class ConcurrentIndexingTests : IDisposable
 
         Assert.Equal(50, results.TotalHits);
 
-        // Verify stored fields for first hit
-        var stored = searcher.GetStoredFields(results.ScoreDocs[0].DocId);
-        Assert.True(stored.ContainsKey("id"));
-        Assert.True(stored.ContainsKey("body"));
-        Assert.True(stored["id"].Count > 0);
-        Assert.True(stored["body"].Count > 0);
+        Assert.All(results.ScoreDocs, hit =>
+        {
+            var stored = searcher.GetStoredFields(hit.DocId);
+            Assert.Equal([$"hello world {Assert.Single(stored["id"])}"], stored["body"]);
+        });
+        AssertEveryDocument(searcher, 50, static id => new TermQuery("id", id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
     }
 
     /// <summary>
@@ -144,8 +154,8 @@ public sealed class ConcurrentIndexingTests : IDisposable
         writer.Commit();
 
         using var searcher = new IndexSearcher(directory);
-        var results = searcher.Search(new TermQuery("body", "anything"), 10, TestContext.Current.CancellationToken);
-        Assert.Equal(0, results.TotalHits);
+        Assert.Equal(0, searcher.Stats.TotalDocCount);
+        searcher.AssertFinds(new MatchAllDocsQuery());
     }
 
     /// <summary>
@@ -161,6 +171,7 @@ public sealed class ConcurrentIndexingTests : IDisposable
         for (int i = 0; i < 30; i++)
         {
             var doc = new LeanDocument();
+            doc.Add(new StringField("id", i.ToString()));
             doc.Add(new TextField("body", "product listing"));
             doc.Add(new NumericField("price", i * 10.0));
             docs.Add(doc);
@@ -173,6 +184,7 @@ public sealed class ConcurrentIndexingTests : IDisposable
         var results = searcher.Search(new TermQuery("body", "product"), 100, TestContext.Current.CancellationToken);
 
         Assert.Equal(30, results.TotalHits);
+        AssertEveryDocument(searcher, 30, static id => new RangeQuery("price", id * 10.0, id * 10.0));
     }
 
     /// <summary>
@@ -200,7 +212,8 @@ public sealed class ConcurrentIndexingTests : IDisposable
         writer.Commit();
 
         using var searcher = new IndexSearcher(directory);
-        Assert.Equal(DocCount, searcher.Stats.LiveDocCount);
+        Assert.Equal((DocCount, DocCount), (searcher.Stats.TotalDocCount, searcher.Stats.LiveDocCount));
+        var found = new HashSet<int>();
 
         // Every unique term must resolve to exactly one document whose stored id matches
         for (int i = 0; i < DocCount; i++)
@@ -209,6 +222,8 @@ public sealed class ConcurrentIndexingTests : IDisposable
             Assert.True(hits.TotalHits == 1,
                 $"Expected exactly 1 hit for uniqueterm{i}, got {hits.TotalHits}");
 
+            Assert.True(found.Add(hits.ScoreDocs[0].DocId));
+            Assert.InRange(hits.ScoreDocs[0].DocId, 0, DocCount - 1);
             var stored = searcher.GetStoredFields(hits.ScoreDocs[0].DocId);
             Assert.True(stored.TryGetValue("id", out var idValues) && idValues.Count == 1,
                 $"Missing stored 'id' for uniqueterm{i}");
@@ -403,7 +418,8 @@ public sealed class ConcurrentIndexingTests : IDisposable
         TopDocs hits = searcher.Search(new TermQuery("body", "overlap"), successfulAdds, TestContext.Current.CancellationToken);
         Assert.Equal(successfulAdds, hits.TotalHits);
         string[] ids = hits.ScoreDocs.Select(hit => searcher.GetStoredFields(hit.DocId)["id"][0]).ToArray();
-        Assert.Equal(successfulAdds, ids.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(Enumerable.Range(0, successfulAdds), ids.Select(static id => int.Parse(id, System.Globalization.CultureInfo.InvariantCulture)).Order());
+        Assert.All(hits.ScoreDocs, hit => searcher.AssertFinds(new TermQuery("body", $"uniquedoc{searcher.GetStoredFields(hit.DocId)["id"][0]}"), hit.DocId));
     }
 
     /// <summary>
@@ -532,12 +548,25 @@ public sealed class ConcurrentIndexingTests : IDisposable
             MergeThreshold = 4,
         }))
         {
+            using var merging = new ManualResetEventSlim();
+            using var added = new ManualResetEventSlim();
+            using var hooks = new WriterTestHooks(writer)
+            {
+                MergeStarting = () =>
+                {
+                    merging.Set();
+                    added.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+                },
+            };
+
             for (int i = 0; i < 20; i++)
                 writer.AddDocument(BuildDoc(i, "merge baseline"));
             writer.Commit();
+            Assert.True(merging.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken), "The four full buffers are merged.");
 
             for (int i = 0; i < 50; i++)
                 writer.AddDocument(BuildDoc(1000 + i, "merge concurrent"));
+            added.Set();
             writer.Commit();
         }
 
@@ -546,6 +575,10 @@ public sealed class ConcurrentIndexingTests : IDisposable
         var concurrent = searcher.Search(new TermQuery("body", "concurrent"), 1000, TestContext.Current.CancellationToken).TotalHits;
         Assert.Equal(20, baseline);
         Assert.Equal(50, concurrent);
+        Assert.Equal(
+            Enumerable.Range(0, 20).Concat(Enumerable.Range(1000, 50)),
+            Enumerable.Range(0, searcher.Stats.TotalDocCount)
+                .Select(document => int.Parse(Assert.Single(searcher.GetStoredFields(document)["id"]), System.Globalization.CultureInfo.InvariantCulture)).Order());
     }
 
     private static Dictionary<string, float> IndexAndScoreSingleThreaded(string path, IReadOnlyList<LeanDocument> docs)
@@ -601,5 +634,15 @@ public sealed class ConcurrentIndexingTests : IDisposable
         doc.Add(new StringField("id", id.ToString()));
         doc.Add(new TextField("body", $"{body} uniquedoc{id}"));
         return doc;
+    }
+
+    // Every id from the first on is stored once, and leads back to its document.
+    private static void AssertEveryDocument(IndexSearcher searcher, int count, Func<int, Query> find)
+    {
+        Assert.Equal((count, count), (searcher.Stats.TotalDocCount, searcher.Stats.LiveDocCount));
+        var ids = Enumerable.Range(0, count).Select(document => Assert.Single(searcher.GetStoredFields(document)["id"])).ToArray();
+        Assert.Equal(Enumerable.Range(0, count), ids.Select(static id => int.Parse(id, System.Globalization.CultureInfo.InvariantCulture)).Order());
+        for (int document = 0; document < count; document++)
+            searcher.AssertFinds(find(int.Parse(ids[document], System.Globalization.CultureInfo.InvariantCulture)), document);
     }
 }

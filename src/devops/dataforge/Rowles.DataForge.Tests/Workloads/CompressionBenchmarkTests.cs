@@ -59,7 +59,7 @@ public sealed class CompressionBenchmarkTests
     }
 
     [Fact]
-    public void Corrupt_or_empty_codec_output_cannot_create_passing_evidence()
+    public void A_wrong_decoded_payload_or_empty_output_cannot_create_passing_evidence()
     {
         Assert.Throws<InvalidDataException>(() => CompressionFixture.Measure(FieldCompressionPolicy.None,
             [1, 2, 3], [1, 2, 3], [1, 2, 4]));

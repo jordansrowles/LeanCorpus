@@ -10,9 +10,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit;
 [Area(TestArea.CodecKit)]
 public sealed class CombinatorCodecTests
 {
-    // ═══════════════════════════════════════════════════
-    //  LengthPrefixedCodec
-    // ═══════════════════════════════════════════════════
+    #region LengthPrefixedCodec
 
     [Fact(DisplayName = "LengthPrefixedCodec empty body (len=0)")]
     public void LengthPrefixed_EmptyBody()
@@ -65,9 +63,9 @@ public sealed class CombinatorCodecTests
         Assert.Equal(new byte[] { 0xAA }, result);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  FixedFrameCodec
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region FixedFrameCodec
 
     [Fact(DisplayName = "FixedFrameCodec exact-match body")]
     public void FixedFrame_ExactMatch()
@@ -130,9 +128,9 @@ public sealed class CombinatorCodecTests
         Assert.NotNull(ex.ActualByte);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  VersionEnvelopeCodec
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region VersionEnvelopeCodec
 
     [Fact(DisplayName = "VersionEnvelopeCodec known version dispatches to correct decoder")]
     public void VersionEnvelope_KnownVersion_DecodesCorrectly()
@@ -140,18 +138,14 @@ public sealed class CombinatorCodecTests
         var codec = Codec.VersionEnvelope<byte[], byte>(
             Codec.UInt8,
             Codec.VarInt64,
-            unknown: (byte ver, byte[] body) => body,
+            unknown: static (byte version, byte[] _) => throw new InvalidOperationException($"Version {version} is known."),
             Codec.VersionCase<byte[], byte[]>((byte)1, "v1", Codec.BytesOwnedRemaining()));
+        byte[] body = [42, 0, 0, 0];
 
-        // Write: version=1, bodyLen=4, body = uint 42 LE
-        byte[] body = Codec.EncodeToArray(Codec.UInt32LE, 42u);
-
-        // Encode whole envelope
         byte[] encoded = Codec.EncodeToArray(codec, body);
 
-        // Decode
-        byte[] decoded = Codec.Decode(codec, encoded);
-        Assert.Equal(body, decoded);
+        Assert.Equal([1, .. Codec.EncodeToArray(Codec.VarInt64, 4L), .. body], encoded);
+        Assert.Equal(body, Codec.Decode(codec, encoded));
     }
 
     [Fact(DisplayName = "VersionEnvelopeCodec unknown version invokes unknown delegate")]
@@ -160,24 +154,16 @@ public sealed class CombinatorCodecTests
         var codec = Codec.VersionEnvelope<byte[], byte>(
             Codec.UInt8,
             Codec.VarInt64,
-            unknown: (byte ver, byte[] body) => body,
+            unknown: static (byte version, byte[] body) => [version, 0xFF, .. body],
             Codec.VersionCase<byte[], byte[]>((byte)1, "v1", Codec.BytesOwnedRemaining()));
-        // Write with version=5 (unknown)
-        byte[] body = [0xAA, 0xBB, 0xCC];
-        // Construct: version=5, proper VarInt64(bodyLen=3), body
-        byte[] lenBytes = Codec.EncodeToArray(Codec.VarInt64, 3L);
-        byte[] data = new byte[1 + lenBytes.Length + body.Length];
-        data[0] = 5;
-        Array.Copy(lenBytes, 0, data, 1, lenBytes.Length);
-        Array.Copy(body, 0, data, 1 + lenBytes.Length, body.Length);
+        byte[] encoded = [5, .. Codec.EncodeToArray(Codec.VarInt64, 3L), 0xAA, 0xBB, 0xCC];
 
-        byte[] decoded = Codec.Decode(codec, data);
-        Assert.Equal(body, decoded);
+        Assert.Equal([5, 0xFF, 0xAA, 0xBB, 0xCC], Codec.Decode(codec, encoded));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  WithChecksumCodec
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region WithChecksumCodec
 
     [Fact(DisplayName = "WithChecksumCodec Header round-trip")]
     public void WithChecksum_Header_RoundTrip()
@@ -214,44 +200,14 @@ public sealed class CombinatorCodecTests
     }
 
     [Fact(DisplayName = "WithChecksumCodec corrupt body throws ChecksumMismatchException (Header)")]
-    public void WithChecksum_CorruptBody_Header_Throws()
-    {
-        var codec = Codec.WithChecksum(
-            Codec.BytesOwned(64),
-            ChecksumAlgorithms.Crc32,
-            ChecksumPlacement.Header);
-
-        byte[] value = new byte[64];
-        Random.Shared.NextBytes(value);
-
-        byte[] encoded = Codec.EncodeToArray(codec, value);
-        // Corrupt a byte in the body (after the 4-byte checksum header)
-        encoded[4 + 10] ^= 0xFF;
-
-        Assert.Throws<ChecksumMismatchException>(() => Codec.Decode(codec, encoded));
-    }
+    public void WithChecksum_CorruptBody_Header_Throws() => AssertEveryDamagedByteIsFound(ChecksumPlacement.Header);
 
     [Fact(DisplayName = "WithChecksumCodec corrupt body throws ChecksumMismatchException (Trailer)")]
-    public void WithChecksum_CorruptBody_Trailer_Throws()
-    {
-        var codec = Codec.WithChecksum(
-            Codec.BytesOwned(64),
-            ChecksumAlgorithms.Crc32,
-            ChecksumPlacement.Trailer);
+    public void WithChecksum_CorruptBody_Trailer_Throws() => AssertEveryDamagedByteIsFound(ChecksumPlacement.Trailer);
 
-        byte[] value = new byte[64];
-        Random.Shared.NextBytes(value);
+    #endregion
 
-        byte[] encoded = Codec.EncodeToArray(codec, value);
-        // Corrupt a byte in the body
-        encoded[10] ^= 0xFF;
-
-        Assert.Throws<ChecksumMismatchException>(() => Codec.Decode(codec, encoded));
-    }
-
-    // ═══════════════════════════════════════════════════
-    //  WithCompressionCodec
-    // ═══════════════════════════════════════════════════
+    #region WithCompressionCodec
 
     [Fact(DisplayName = "WithCompressionCodec round-trip empty body")]
     public void WithCompression_EmptyBody()
@@ -311,9 +267,9 @@ public sealed class CombinatorCodecTests
         Assert.Equal(CodecErrorCode.DecompressionLimitExceeded, ex.ErrorCode);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ChoiceCodec
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ChoiceCodec
 
     [Fact(DisplayName = "Choice case definitions retain their historical public type identity")]
     public void Choice_CaseDefinition_RetainsHistoricalPublicTypeIdentity()
@@ -338,13 +294,18 @@ public sealed class CombinatorCodecTests
     [Fact(DisplayName = "ChoiceCodec correct discriminator round-trip")]
     public void Choice_CorrectDiscriminator_RoundTrip()
     {
-        var codec = Codec.Choice<int, int>(
+        var codec = Codec.Choice<object, int>(
             Codec.Int32LE,
-            Codec.Case<int, int>(1, "case1", Codec.Int32LE));
+            Codec.Case<object, int>(1, "number", Codec.Int32LE),
+            Codec.Case<object, byte>(2, "byte", Codec.UInt8));
 
-        byte[] encoded = Codec.EncodeToArray(codec, 42);
-        int decoded = Codec.Decode(codec, encoded);
-        Assert.Equal(42, decoded);
+        byte[] number = Codec.EncodeToArray<object>(codec, 42);
+        byte[] small = Codec.EncodeToArray<object>(codec, (byte)43);
+
+        Assert.Equal([1, 0, 0, 0, 42, 0, 0, 0], number);
+        Assert.Equal([2, 0, 0, 0, 43], small);
+        Assert.Equal(42, Codec.Decode(codec, number));
+        Assert.Equal((byte)43, Codec.Decode(codec, small));
     }
 
     [Fact(DisplayName = "ChoiceCodec unknown discriminator throws UnknownDiscriminatorException")]
@@ -362,9 +323,9 @@ public sealed class CombinatorCodecTests
         _ = ex.DiscriminatorValue; // DiscriminatorValue is populated
     }
 
-    // ═══════════════════════════════════════════════════
-    //  OptionalCodec
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region OptionalCodec
 
     [Fact(DisplayName = "OptionalCodec value present round-trip")]
     public void Optional_Present_RoundTrip()
@@ -386,9 +347,9 @@ public sealed class CombinatorCodecTests
         Assert.Null(decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  RepeatCodec
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region RepeatCodec
 
     [Fact(DisplayName = "RepeatCodec 0 elements")]
     public void Repeat_ZeroElements()
@@ -411,13 +372,13 @@ public sealed class CombinatorCodecTests
     [Fact(DisplayName = "RepeatPrefixedCodec N elements from count-prefix")]
     public void RepeatPrefixed_N_Elements()
     {
-        var codec = Codec.Int32LE.RepeatPrefixed(Codec.VarInt32);
+        var codec = Codec.Int32LE.RepeatPrefixed(Codec.UInt16BE.Map(static count => (int)count, static count => (ushort)count));
         int[] value = [10, 20, 30];
 
         byte[] encoded = Codec.EncodeToArray(codec, value);
-        var decoded = Codec.Decode(codec, encoded);
 
-        Assert.Equal(value, decoded);
+        Assert.Equal([0, 3, 10, 0, 0, 0, 20, 0, 0, 0, 30, 0, 0, 0], encoded);
+        Assert.Equal(value, Codec.Decode(codec, encoded));
     }
 
     [Fact(DisplayName = "RepeatPrefixedCodec max elements exceeded throws SequenceTooLarge")]
@@ -435,17 +396,18 @@ public sealed class CombinatorCodecTests
         Assert.Equal(CodecErrorCode.SequenceTooLarge, ex.ErrorCode);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ValidateCodec
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ValidateCodec
 
     [Fact(DisplayName = "ValidateCodec predicate passes → value returned")]
     public void Validate_Passes_ReturnsValue()
     {
-        var codec = Codec.Int32LE.Validate(x => x >= 0, "must be non-negative");
-        byte[] encoded = Codec.EncodeToArray(codec, 42);
-        int decoded = Codec.Decode(codec, encoded);
-        Assert.Equal(42, decoded);
+        var asked = new List<int>();
+        var codec = Codec.Int32LE.Validate(value => { asked.Add(value); return value >= 0; }, "must be non-negative");
+
+        Assert.Equal(42, Codec.Decode(codec, [42, 0, 0, 0]));
+        Assert.Equal([42], asked);
     }
 
     [Fact(DisplayName = "ValidateCodec predicate fails throws CodecValidationException")]
@@ -455,11 +417,14 @@ public sealed class CombinatorCodecTests
 
         var ex = Assert.Throws<CodecValidationException>(() => Codec.EncodeToArray(codec, -1));
         Assert.Equal("must be non-negative", ex.ValidationMessage);
+
+        var reading = Assert.Throws<CodecValidationException>(() => Codec.Decode(codec, [0xFF, 0xFF, 0xFF, 0xFF]));
+        Assert.Equal("must be non-negative", reading.ValidationMessage);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  MapCodec
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region MapCodec
 
     [Fact(DisplayName = "MapCodec decode and encode transform (round-trip)")]
     public void Map_RoundTrip()
@@ -469,13 +434,14 @@ public sealed class CombinatorCodecTests
             encode: x => x / 2);
 
         byte[] encoded = Codec.EncodeToArray(codec, 42);
+        Assert.Equal(21, Codec.Decode(Codec.Int32LE, encoded));
         int decoded = Codec.Decode(codec, encoded);
         Assert.Equal(42, decoded);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  ThenCodec
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region ThenCodec
 
     [Fact(DisplayName = "ThenCodec chaining two codecs (both succeed)")]
     public void Then_BothSucceed()
@@ -491,15 +457,15 @@ public sealed class CombinatorCodecTests
     [Fact(DisplayName = "ThenCodec first codec fails propagates error")]
     public void Then_FirstFails_Propagates()
     {
-        var codec = Codec.UInt8.Then(Codec.Int32LE);
-        byte[] data = []; // truncated
+        var codec = Codec.Int32LE.Validate(static value => value == 7, "must be seven").Then(Codec.Int32LE);
 
-        Assert.Throws<InsufficientDataException>(() => Codec.Decode(codec, data));
+        Assert.Equal(2, Codec.Decode(codec, [7, 0, 0, 0, 2, 0, 0, 0]));
+        Assert.Throws<CodecValidationException>(() => Codec.Decode(codec, [8, 0, 0, 0, 2, 0, 0, 0]));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  RecordBuilder
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region RecordBuilder
 
     private record SimpleRecord(int Count, string Name);
 
@@ -544,9 +510,9 @@ public sealed class CombinatorCodecTests
         });
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Nesting
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Nesting
 
     [Fact(DisplayName = "Nested LengthPrefixed → WithChecksum → FixedFrame round-trip")]
     public void Nested_LP_Checksum_FixedFrame_RoundTrip()
@@ -562,5 +528,30 @@ public sealed class CombinatorCodecTests
         byte[] decoded = Codec.Decode(outer, encoded);
 
         Assert.Equal(value, decoded);
+        Assert.Equal([12, .. value, .. Codec.EncodeToArray(withChecksum, value)[8..]], encoded);
+        for (int i = 1; i < encoded.Length; i++)
+        {
+            byte[] damaged = [.. encoded];
+            damaged[i] ^= 0x01;
+            Assert.Throws<ChecksumMismatchException>(() => Codec.Decode(outer, damaged));
+        }
     }
+
+    private static void AssertEveryDamagedByteIsFound(ChecksumPlacement placement)
+    {
+        var codec = Codec.WithChecksum(Codec.BytesOwned(64), ChecksumAlgorithms.Crc32, placement);
+        byte[] value = [.. Enumerable.Range(0, 64).Select(static i => (byte)(i * 7))];
+        byte[] encoded = Codec.EncodeToArray(codec, value);
+
+        Assert.Equal(value, placement == ChecksumPlacement.Header ? encoded[4..] : encoded[..64]);
+        Assert.Equal(value, Codec.Decode(codec, encoded));
+        for (int i = 0; i < encoded.Length; i++)
+        {
+            byte[] damaged = [.. encoded];
+            damaged[i] ^= 0x01;
+            Assert.Throws<ChecksumMismatchException>(() => Codec.Decode(codec, damaged));
+        }
+    }
+
+    #endregion
 }

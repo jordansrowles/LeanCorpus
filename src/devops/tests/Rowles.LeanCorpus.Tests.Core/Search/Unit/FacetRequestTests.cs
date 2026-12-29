@@ -43,6 +43,7 @@ public sealed class FacetRequestTests
         var buckets = new[] { new FacetBucket("books", 2) };
 
         Assert.Empty(FacetBucketHelpers.Page(buckets, offset: 0, limit: 0));
+        Assert.Equal(0, new FacetRequest("category", limit: 0).Limit);
     }
 
     [Fact(DisplayName = "FacetBucket: Missing Marker Does Not Collide With Empty Value")]

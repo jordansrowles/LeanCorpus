@@ -39,9 +39,11 @@ internal static class ServerDocumentMapper
         mapped.Add(new StringField(DocumentIdField, documentId));
         foreach (JsonProperty property in document.EnumerateObject())
         {
-            if (!schema.Fields.TryGetValue(property.Name, out CompiledFieldDefinition? field))
-                return Fail("unknown_field", $"Field '{property.Name}' is not present in the index schema.", out code, out message);
-            if (!TryMapValue(mapped, property.Name, property.Value, field, maximumShapePoints, out code, out message))
+            if (!TryGetName(property, out string name))
+                return Fail("invalid_document", "A field name is not valid Unicode text.", out code, out message);
+            if (!schema.Fields.TryGetValue(name, out CompiledFieldDefinition? field))
+                return Fail("unknown_field", $"Field '{name}' is not present in the index schema.", out code, out message);
+            if (!TryMapValue(mapped, name, property.Value, field, maximumShapePoints, out code, out message))
                 return false;
         }
 
@@ -49,6 +51,21 @@ internal static class ServerDocumentMapper
         mapped.Add(new TextField(RawDocumentField, document.GetRawText(), stored: true));
         result = mapped;
         return true;
+    }
+
+    private static bool TryGetName(JsonProperty property, out string name)
+    {
+        try
+        {
+            name = property.Name;
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            // JSON may escape half of a surrogate pair, which is not text.
+            name = string.Empty;
+            return false;
+        }
     }
 
     private static bool TryMapValue(LeanDocument target, string name, JsonElement value, CompiledFieldDefinition field, int maximumShapePoints, out string code, out string message)
@@ -144,7 +161,7 @@ internal static class ServerDocumentMapper
                 case ServerFieldType.Vector:
                     if (value.ValueKind != JsonValueKind.Array)
                         return Fail("schema_validation", $"Vector field '{name}' requires a JSON number array.", out code, out message);
-                    float[] vector = value.EnumerateArray().Select(item => item.TryGetSingle(out float component) && float.IsFinite(component) ? component : float.NaN).ToArray();
+                    float[] vector = value.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.Number && item.TryGetSingle(out float component) && float.IsFinite(component) ? component : float.NaN).ToArray();
                     if (vector.Length != field.Source.VectorDimensions || vector.Any(float.IsNaN))
                         return Fail("schema_validation", $"Vector field '{name}' requires exactly {field.Source.VectorDimensions} finite numbers.", out code, out message);
                     target.Add(new VectorField(name, vector));
@@ -153,7 +170,7 @@ internal static class ServerDocumentMapper
                     return Fail("schema_validation", $"Field '{name}' has an unsupported type.", out code, out message);
             }
         }
-        catch (Exception exception) when (exception is FormatException or OverflowException or ArgumentException)
+        catch (Exception exception) when (exception is FormatException or OverflowException or ArgumentException or InvalidOperationException)
         {
             return Fail("schema_validation", $"Field '{name}' is invalid: {exception.Message}", out code, out message);
         }

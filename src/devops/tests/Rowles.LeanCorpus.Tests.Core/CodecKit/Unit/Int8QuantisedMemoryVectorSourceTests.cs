@@ -46,15 +46,20 @@ public sealed class Int8QuantisedMemoryVectorSourceTests
             for (int d = 0; d < dim; d++)
                 maxErr = MathF.Max(maxErr, MathF.Abs(deq[d] - orig[d]));
         }
-        Assert.True(maxErr <= alpha * 0.55f, $"Max error {maxErr:E4} exceeds alpha/2 ({alpha / 2f:E4})");
+        Assert.True(maxErr <= alpha * 0.5f + 1e-6f, $"Max error {maxErr:E4} exceeds alpha/2 ({alpha / 2f:E4})");
     }
 
-    [Fact(DisplayName = "Int8MemorySource: Missing docId throws")]
+    [Fact(DisplayName = "Int8MemorySource: A document beyond the last one throws")]
     public void MissingDocId_Throws()
     {
-        var dict = new Dictionary<int, ReadOnlyMemory<float>> { [0] = new float[] { 1f, 2f } };
+        var dict = new Dictionary<int, ReadOnlyMemory<float>> { [0] = new float[] { 1f, 2f }, [2] = new float[] { 3f, 4f } };
         var src = new Int8QuantisedMemoryVectorSource(dict, 2, 0f, 0.1f);
+        Assert.Throws<ArgumentOutOfRangeException>(() => src.GetVector(-1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => src.GetVector(3));
         Assert.Throws<ArgumentOutOfRangeException>(() => src.GetVector(99));
+
+        // A gap between two documents is not a document with a vector.
+        Assert.Equal([true, false, true, false], Enumerable.Range(0, 4).Select(src.HasVector));
     }
 
     [Fact(DisplayName = "Int8MemorySource: Single vector round-trips")]

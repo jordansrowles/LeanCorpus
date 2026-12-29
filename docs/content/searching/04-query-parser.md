@@ -69,6 +69,7 @@ string.
 | `wild?card` | Wildcard query |
 | `fuzzy~1` | Fuzzy, with 0, 1 or 2 edits. The number is required |
 | `term^2.5` | Boost |
+| `(term^2)^3` | Nested boosts multiply, here to 6 |
 | `[a TO z]` | Inclusive text range |
 | `{a TO z}` | Exclusive text range |
 | `/pattern/` | Regular expression |

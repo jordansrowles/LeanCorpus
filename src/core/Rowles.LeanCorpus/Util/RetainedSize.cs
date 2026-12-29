@@ -14,7 +14,11 @@ internal static class RetainedSize
     {
         long bytes = OfArray(values.LongLength, IntPtr.Size);
         foreach (string value in values)
-            bytes += ObjectOverheadBytes + value.Length * sizeof(char);
+            bytes += OfString(value);
         return bytes;
     }
+
+    /// <summary>Estimates a string.</summary>
+    internal static long OfString(string? value)
+        => value is null ? 0 : ObjectOverheadBytes + (long)value.Length * sizeof(char);
 }

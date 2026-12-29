@@ -27,7 +27,7 @@ public sealed class KeywordMarkerFilterTests
         foreach (var t in tokens) filter.Apply(t.Text.AsSpan(), t.StartOffset, t.EndOffset, t.Type, t.PositionIncrement, t.Payload, matSink);
         tokens.Clear();
         tokens.AddRange(matSink.Tokens);
-        Assert.Single(tokens);
+        Assert.Equal("stop", Assert.Single(tokens).Text);
     }
 
     /// <summary>Verifies IsKeyword(string) returns true for a registered keyword.</summary>

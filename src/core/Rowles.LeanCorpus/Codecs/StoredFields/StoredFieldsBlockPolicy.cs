@@ -51,6 +51,10 @@ internal static class StoredFieldsBlockPolicy
         => documentCount > 0 &&
             (documentCount >= maximumDocumentCount || nextDocumentRawBytes > TargetRawBytes - (long)rawBytes);
 
+    /// <summary>Whether a block is large enough to compress well, so that a merge can keep it as it is.</summary>
+    internal static bool IsWellFilled(int documentCount, int rawBytes, int maximumDocumentCount)
+        => documentCount == maximumDocumentCount || rawBytes >= TargetRawBytes / 2;
+
     internal static bool ShouldFlushAfterAdd(int documentCount, int rawBytes, int maximumDocumentCount)
         => documentCount >= maximumDocumentCount || rawBytes >= TargetRawBytes;
 }

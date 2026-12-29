@@ -63,6 +63,8 @@ Returns `true` when a newer commit was loaded.
 
 The manager opens and validates the replacement before publication. A failed refresh leaves the previous healthy searcher available.
 
+The replacement keeps what the previous searcher loaded of every segment that is in both commits, also when documents were deleted from it. The first search after a refresh only has to load the new segments.
+
 ## Query cache across refresh
 
 When query caching is enabled, the manager owns one `QueryCache` for its searchers. A searcher only reuses results that it stored itself, so old document IDs cannot be returned after a refresh, while hit and miss counters continue across replacement searchers.

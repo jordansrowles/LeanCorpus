@@ -29,6 +29,10 @@ public sealed class BenchmarkSemanticProofTests
     [InlineData("failed", "EngineOutputsDiffer")]
     [InlineData("digest", "ConflictingProofs")]
     [InlineData("dataset", "ConflictingProofs")]
+    [InlineData("version", "ConflictingProofs")]
+    [InlineData("id", "ConflictingProofs")]
+    [InlineData("fixture", "ConflictingProofs")]
+    [InlineData("commit", "ConflictingProofs")]
     [InlineData("unverified", "ProofHasNoVerification")]
     public void Any_failed_conflicting_or_unverified_proof_fails_the_row(string defect, string reason)
     {
@@ -41,6 +45,18 @@ public sealed class BenchmarkSemanticProofTests
                 break;
             case "digest":
                 other.DigestSha256 = new string('e', 64);
+                break;
+            case "version":
+                other.ProofVersion++;
+                break;
+            case "id":
+                other.ProofId = "other";
+                break;
+            case "fixture":
+                other.FixtureId = "other";
+                break;
+            case "commit":
+                other.SourceCommit = new string('b', 40);
                 break;
             case "dataset":
                 other.DatasetContentSha256 = new string('f', 64);
@@ -98,6 +114,12 @@ public sealed class BenchmarkReportTimestampTests
 
             BenchmarkRunReportWriter.WriteReport(Path.Combine(root, "core"), root, report);
 
+            string file = Assert.Single(Directory.EnumerateFiles(root, "report.json", SearchOption.AllDirectories));
+            using (var written = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(file)))
+            {
+                Assert.Equal(report.GeneratedAtUtc, written.RootElement.GetProperty("generatedAtUtc").GetString());
+                Assert.Equal(report.ProcessStartedAtUtc, written.RootElement.GetProperty("processStartedAtUtc").GetString());
+            }
             Assert.Equal(started, DateTimeOffset.Parse(report.ProcessStartedAtUtc, System.Globalization.CultureInfo.InvariantCulture));
             Assert.True(DateTimeOffset.Parse(report.GeneratedAtUtc, System.Globalization.CultureInfo.InvariantCulture) >= beforeWrite);
         }

@@ -69,7 +69,7 @@ public sealed class VectorGraphRobustnessTests
             var results = new List<VectorGraphHit>();
             graph.Search(query, new ArrayVectorSource(vectors), k: vectors.Length, ef: vectors.Length, eligible: null,
                 evaluationBudget: long.MaxValue, results);
-            Assert.Equal(vectors.Length, results.Count);
+            Assert.Equal(Enumerable.Range(0, vectors.Length), results.Select(static hit => hit.DocId).Order());
             Assert.All(results, hit => Assert.Equal(-Cosine(query, vectors[hit.DocId]), hit.Distance, 1e-6));
         }
     }

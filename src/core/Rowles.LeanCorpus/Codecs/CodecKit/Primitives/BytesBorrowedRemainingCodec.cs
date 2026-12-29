@@ -15,13 +15,13 @@ internal sealed class BytesBorrowedRemainingCodec : ICodec<ReadOnlySequence<byte
             throw new InvalidScopeException(offset, context.CurrentPath,
                 "BytesBorrowedRemaining requires a delimited scope.");
 
-        long remaining = context.RemainingInScope;
+        long remaining = context.GetRemainingInScope(ref reader);
         if (reader.Remaining < remaining)
             throw new InsufficientDataException(offset, context.CurrentPath, (int)remaining, (int)reader.Remaining);
 
         var slice = reader.Sequence.Slice(reader.Position, remaining);
         reader.Advance(remaining);
-        context.ConsumeScope(remaining);
+        context.FinishScope();
         return slice;
     }
 

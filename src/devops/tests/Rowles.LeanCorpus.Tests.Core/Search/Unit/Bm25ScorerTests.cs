@@ -85,15 +85,19 @@ public sealed class Bm25ScorerTests
     [Fact(DisplayName = "Bm25Scorer: batch scoring handles a scalar tail")]
     public void ScorePrecomputedBatch_HandlesScalarTail()
     {
-        int length = Math.Max(1, Vector<float>.Count - 1);
-        var termFrequencies = Enumerable.Repeat(2, length).ToArray();
-        var documentLengths = Enumerable.Repeat(10, length).ToArray();
-        var scores = new float[length];
+        // Shorter than a vector, one whole vector, and whole vectors with a tail.
+        int width = Vector<float>.Count;
+        foreach (int length in new[] { 1, width - 1, width, width + 1, (2 * width) + 3 })
+        {
+            int[] termFrequencies = Enumerable.Range(0, length).Select(static i => 1 + (i % 5)).ToArray();
+            int[] documentLengths = Enumerable.Range(0, length).Select(static i => 10 + (7 * i)).ToArray();
+            var scores = new float[length];
 
-        Bm25Scorer.ScorePrecomputedBatch(0.8f, 0.1f, termFrequencies, documentLengths, scores);
+            Bm25Scorer.ScorePrecomputedBatch(0.8f, 0.1f, termFrequencies, documentLengths, scores);
 
-        float expected = Bm25Scorer.ScorePrecomputed(0.8f, 0.1f, 2, 10);
-        Assert.All(scores, score => Assert.Equal(expected, score, precision: 5));
+            for (int i = 0; i < length; i++)
+                Assert.Equal(Bm25Scorer.ScorePrecomputed(0.8f, 0.1f, termFrequencies[i], documentLengths[i]), scores[i], precision: 5);
+        }
     }
 
     [Fact(DisplayName = "Bm25Scorer: BM25F normalisation applies field weight")]
@@ -112,6 +116,8 @@ public sealed class Bm25ScorerTests
         float score = Bm25Scorer.NormaliseFieldTermFrequency(2.0f, -1, 1.0f);
 
         Assert.Equal(0.0f, score);
+        // A length of minus a third of the average makes the denominator exactly zero.
+        Assert.Equal(0.0f, Bm25Scorer.NormaliseFieldTermFrequency(2.0f, -1, 3.0f));
     }
 
     [Fact(DisplayName = "Bm25Scorer: combined score rejects non-positive pseudo frequency")]

@@ -162,7 +162,7 @@ public sealed class RecordBuilder<T>
                 $"Build factory expects {expected} parameter(s), but {actual} non-constant field(s) were defined.");
     }
 
-    // --- Build overloads for arities 1-16 ---
+    #region Build overloads for arities 1-16
 
     public ICodec<T> Build<T1>(Func<T1, T> factory)
     {
@@ -334,4 +334,6 @@ public sealed class RecordBuilder<T>
             OutputType = outputType;
         }
     }
+
+    #endregion
 }

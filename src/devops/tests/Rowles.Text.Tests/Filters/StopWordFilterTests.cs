@@ -50,7 +50,7 @@ public class StopWordFilterTests
         tokens.Clear();
         tokens.AddRange(matSink.Tokens);
 
-        Assert.Equal(2, tokens.Count);
+        Assert.Equal([("quick", 0, 5), ("fox", 6, 9)], tokens.Select(static token => (token.Text, token.StartOffset, token.EndOffset)));
     }
 
     /// <summary>

@@ -33,6 +33,7 @@ public sealed class LeanQueryProviderTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(typeof(int), projectedQuery.ElementType);
         Assert.Same(provider, projectedQuery.Provider);
         Assert.Equal(typeof(Article), nonGenericQuery.ElementType);
+        Assert.Same(provider, nonGenericQuery.Provider);
     }
 
     [Fact(DisplayName = "LeanQueryProvider: executes the root expression through both provider overloads")]
@@ -44,9 +45,9 @@ public sealed class LeanQueryProviderTests : IClassFixture<TestDirectoryFixture>
         var untyped = Assert.IsType<List<Article>>(provider.Execute(context.Queryable.Expression));
         var typed = provider.Execute<IEnumerable<Article>>(context.Queryable.Expression).ToList();
 
-        Assert.Equal(10, untyped.Count);
-        Assert.Equal(10, typed.Count);
-        Assert.All(typed, article => Assert.NotNull(article.Title));
+        Assert.Equal(Titles, untyped.Select(static article => article.Title));
+        Assert.Equal(Titles, typed.Select(static article => article.Title));
+        Assert.Equal(Years, typed.Select(static article => article.Year));
     }
 
     [Fact(DisplayName = "LeanQueryProvider: supports Count Any and LongCount predicates")]
@@ -60,6 +61,9 @@ public sealed class LeanQueryProviderTests : IClassFixture<TestDirectoryFixture>
         Assert.True(query.Any(article => article.Status == "draft"));
         Assert.False(query.Any(article => article.Status == "missing"));
         Assert.Equal(10L, query.LongCount());
+        Assert.Equal(7L, query.LongCount(article => article.Status == "active"));
+        Assert.True(query.Any());
+        Assert.False(query.Where(article => article.Status == "missing").Any());
     }
 
     [Fact(DisplayName = "LeanQueryProvider: executes projected Select Take and Skip terminals")]
@@ -72,10 +76,9 @@ public sealed class LeanQueryProviderTests : IClassFixture<TestDirectoryFixture>
         var firstYears = query.Select(article => article.Year).Take(2).ToList();
         var finalYears = query.Select(article => article.Year).Skip(8).ToList();
 
-        Assert.Equal(10, titles.Count);
-        Assert.All(titles, title => Assert.False(string.IsNullOrWhiteSpace(title)));
-        Assert.Equal(2, firstYears.Count);
-        Assert.Equal(2, finalYears.Count);
+        Assert.Equal(Titles, titles);
+        Assert.Equal(Years[..2], firstYears);
+        Assert.Equal(Years[8..], finalYears);
     }
 
     [Fact(DisplayName = "LeanQueryProvider: projected scalar terminals handle empty and non-empty sequences")]
@@ -96,7 +99,7 @@ public sealed class LeanQueryProviderTests : IClassFixture<TestDirectoryFixture>
         var singleOrDefault = query.Where(article => article.Status == "missing")
             .Select(article => article.Year)
             .SingleOrDefault();
-        var last = query.Where(article => article.Status == "archived")
+        var last = query.Where(article => article.Status == "active")
             .Select(article => article.Title!)
             .Last();
         var lastOrDefault = query.Where(article => article.Status == "missing")
@@ -109,13 +112,13 @@ public sealed class LeanQueryProviderTests : IClassFixture<TestDirectoryFixture>
             .Select(article => article.Year)
             .ElementAtOrDefault(1);
 
-        Assert.False(string.IsNullOrWhiteSpace(first));
+        Assert.Equal("lean corpus search", first);
         Assert.Null(firstOrDefault);
         Assert.Equal(2020, single);
         Assert.Equal(0, singleOrDefault);
-        Assert.Equal("archived old manual", last);
+        Assert.Equal("linq query overview", last);
         Assert.Null(lastOrDefault);
-        Assert.InRange(elementAt, 2023, 2025);
+        Assert.Equal(2024, elementAt);
         Assert.Equal(0, elementAtOrDefault);
     }
 
@@ -129,10 +132,8 @@ public sealed class LeanQueryProviderTests : IClassFixture<TestDirectoryFixture>
         var yearQuery = context.Queryable.Select(article => article.Year);
         var yearArray = provider.Execute<int[]>(CreateToArrayExpression<int>(yearQuery.Expression));
 
-        Assert.Equal(10, rootArray.Length);
-        Assert.Equal(10, yearArray.Length);
-        Assert.All(rootArray, article => Assert.NotNull(article.Status));
-        Assert.All(yearArray, year => Assert.InRange(year, 2020, 2025));
+        Assert.Equal(Titles, rootArray.Select(static article => article.Title));
+        Assert.Equal(Years, yearArray);
     }
 
     [Fact(DisplayName = "LeanQueryProvider: rejects unsupported projected array element types")]
@@ -146,23 +147,27 @@ public sealed class LeanQueryProviderTests : IClassFixture<TestDirectoryFixture>
             provider.Execute<ArticleSummary[]>(CreateToArrayExpression<ArticleSummary>(projection.Expression)));
 
         Assert.Contains("AOT-compatible", exception.Message, StringComparison.Ordinal);
+
+        var pairs = context.Queryable.Select(article => new KeyValuePair<string, int>(article.Title!, article.Year));
+        Assert.Throws<NotSupportedException>(() =>
+            provider.Execute<KeyValuePair<string, int>[]>(CreateToArrayExpression<KeyValuePair<string, int>>(pairs.Expression)));
     }
 
-    [Fact(DisplayName = "LeanQueryProvider: applies descending ordering with search options")]
+    [Fact(DisplayName = "LeanQueryProvider: sorts from high to low, and runs with the search options")]
     public void OrderByDescending_WithSearchOptions_SortsMaterialisedDocuments()
     {
         using var context = BuildContext(
             nameof(OrderByDescending_WithSearchOptions_SortsMaterialisedDocuments),
             new SearchOptions { Timeout = TimeSpan.FromSeconds(30) });
 
-        var results = context.Queryable
-            .OrderByDescending(article => article.Year)
-            .Take(5)
-            .ToList();
+        Assert.Equal(
+            ["lean corpus search", "native aot deployment", "compression codecs", "hnsw vector search", "linq query overview", "fast indexing guide"],
+            context.Queryable.OrderByDescending(article => article.Year).Take(6).ToList().Select(static article => article.Title));
 
-        Assert.Equal(5, results.Count);
-        for (int i = 1; i < results.Count; i++)
-            Assert.True(results[i - 1].Year >= results[i].Year);
+        using var stopped = new CancellationTokenSource();
+        stopped.Cancel();
+        using var cancelled = BuildContext("cancelled-options", new SearchOptions { CancellationToken = stopped.Token });
+        Assert.ThrowsAny<OperationCanceledException>(() => cancelled.Queryable.OrderByDescending(article => article.Year).Take(6).ToList());
     }
 
     [Fact(DisplayName = "LeanQueryProvider: resolves captured predicates and chained queryables")]
@@ -177,13 +182,8 @@ public sealed class LeanQueryProviderTests : IClassFixture<TestDirectoryFixture>
             .Where(article => article.Year == 2025)
             .ToList();
 
-        Assert.Equal(7, capturedResults.Count);
-        Assert.NotEmpty(chainedResults);
-        Assert.All(chainedResults, article =>
-        {
-            Assert.Equal("active", article.Status);
-            Assert.Equal(2025, article.Year);
-        });
+        Assert.Equal(Titles.Where(static (_, i) => i is not (3 or 5 or 8)), capturedResults.Select(static article => article.Title));
+        Assert.Equal(["lean corpus search", "native aot deployment", "linq query overview"], chainedResults.Select(static article => article.Title));
     }
 
     [Fact(DisplayName = "LeanQueryProvider: rejects unsupported terminals and unmapped sort fields")]
@@ -193,6 +193,9 @@ public sealed class LeanQueryProviderTests : IClassFixture<TestDirectoryFixture>
 
         var terminalException = Assert.Throws<NotSupportedException>(() =>
             context.Queryable.Sum(article => article.Year));
+        Assert.Throws<NotSupportedException>(() => context.Queryable.Average(article => article.Year));
+        Assert.Throws<NotSupportedException>(() => context.Queryable.Max(article => article.Year));
+        Assert.Throws<NotSupportedException>(() => context.Queryable.Min(article => article.Year));
         var sortException = Assert.Throws<NotSupportedException>(() =>
             context.Queryable.OrderBy(article => article.Unmapped).ToList());
 
@@ -225,6 +228,14 @@ public sealed class LeanQueryProviderTests : IClassFixture<TestDirectoryFixture>
             new[] { typeof(T) },
             source);
     }
+
+    private static readonly string[] Titles =
+    [
+        "lean corpus search", "fast indexing guide", "native aot deployment", "archived old manual", "benchmarking with bdn",
+        "compression codecs", "stored field roundtrip", "geo spatial queries", "hnsw vector search", "linq query overview",
+    ];
+
+    private static readonly int[] Years = [2025, 2024, 2025, 2020, 2024, 2025, 2023, 2024, 2025, 2025];
 
     private static void IndexArticles(IndexWriter writer)
     {

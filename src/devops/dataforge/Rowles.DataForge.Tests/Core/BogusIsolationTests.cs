@@ -14,6 +14,8 @@ public sealed class BogusIsolationTests
 
         Assert.Equal(firstValues, secondValues);
         Assert.Equal(new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc), first.DateTimeReference);
+        var other = DataForgeFakerFactory.Create("en_GB", 987654322);
+        Assert.NotEqual(firstValues, (other.FirstName(), other.LastName(), other.CompanyName(), other.LoremWords(8)));
     }
 
     [Fact]

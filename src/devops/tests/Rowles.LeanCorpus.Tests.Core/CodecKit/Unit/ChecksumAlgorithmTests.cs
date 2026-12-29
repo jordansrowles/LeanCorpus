@@ -17,20 +17,28 @@ public sealed class ChecksumAlgorithmTests
     public void Crc32_WrongChecksum_FailsVerification()
     {
         var provider = new Crc32Provider();
-        byte[] data = [0x01, 0x02, 0x03, 0x04];
-        byte[] wrongChecksum = [0xFF, 0xFF, 0xFF, 0xFF];
+        var data = new ReadOnlySequence<byte>([0x01, 0x02, 0x03, 0x04]);
+        byte[] checksum = provider.Compute(data);
+        Assert.True(provider.Verify(data, checksum));
 
-        Assert.False(provider.Verify(new ReadOnlySequence<byte>(data), wrongChecksum));
+        for (int bit = 0; bit < 32; bit++)
+        {
+            byte[] wrong = [.. checksum];
+            wrong[bit / 8] ^= (byte)(1 << bit % 8);
+            Assert.False(provider.Verify(data, wrong));
+        }
     }
 
     [Fact(DisplayName = "Crc32Provider wrong checksum length fails verification")]
     public void Crc32_WrongChecksumLength_FailsVerification()
     {
         var provider = new Crc32Provider();
-        byte[] data = [0x01];
+        var data = new ReadOnlySequence<byte>([0x01]);
+        byte[] checksum = provider.Compute(data);
 
-        Assert.False(provider.Verify(new ReadOnlySequence<byte>(data), [0x00]));
-        Assert.False(provider.Verify(new ReadOnlySequence<byte>(data), [0x00, 0x00, 0x00, 0x00, 0x00]));
+        for (int length = 0; length < 4; length++)
+            Assert.False(provider.Verify(data, checksum[..length]));
+        Assert.False(provider.Verify(data, [.. checksum, 0]));
     }
 
     [Fact(DisplayName = "Crc32Provider consistent hash for same data")]

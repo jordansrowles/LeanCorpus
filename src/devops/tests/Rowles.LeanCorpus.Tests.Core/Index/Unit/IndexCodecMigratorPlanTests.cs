@@ -155,8 +155,8 @@ public sealed class IndexCodecMigratorPlanTests
         Assert.Empty(plan.Actions);
     }
 
-    [Fact(DisplayName = "Plan: Orphan files produce actions")]
-    public void Plan_OrphanFiles_ProduceActions()
+    [Fact(DisplayName = "Plan: An unused file is converted only when no segment owns it")]
+    public void Plan_UnusedFile_IsConvertedOnlyWhenNoSegmentOwnsIt()
     {
         var descriptor = CreateDescriptor(
             "unit-test.plan.reframe", "unit-test.plan.family", ".rfr",
@@ -164,12 +164,17 @@ public sealed class IndexCodecMigratorPlanTests
         var catalog = BuildCatalog("unit-test.plan.family", "plan family", descriptor, coordinator: null);
         var inventory = BuildInventory(
             segmentFiles: [],
-            orphanFiles: [CreateFile("unit-test.plan.reframe", "unit-test.plan.family", "orphan.rfr", "seg1", 1, 2)]);
+            orphanFiles:
+            [
+                CreateFile("unit-test.plan.reframe", "unit-test.plan.family", "seg_9.rfr", "seg_9", 1, 2),
+                CreateFile("unit-test.plan.reframe", "unit-test.plan.family", ".rfr", null, 1, 2),
+            ]);
 
         var plan = IndexCodecMigrator.Plan(inventory, catalog);
 
         var action = Assert.Single(plan.Actions);
-        Assert.Equal(IndexCodecMigrationActionKind.Reframe, action.Kind);
+        Assert.Equal((IndexCodecMigrationActionKind.Reframe, ".rfr"), (action.Kind, action.FileName));
+        Assert.True(plan.CanExecute);
     }
 
     [Fact(DisplayName = "Plan: CanExecute is false when any action is unsupported")]

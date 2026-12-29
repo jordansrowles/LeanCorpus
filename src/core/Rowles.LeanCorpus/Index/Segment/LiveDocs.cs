@@ -79,6 +79,10 @@ internal sealed class LiveDocs
     /// </summary>
     internal Dictionary<int, long>? SoftDeleteTimestamps => _softDeleteTimestamps;
 
+    /// <summary>The estimated memory: two bytes for each deletion, or one bit for each document if that is less.</summary>
+    internal long EstimatedBytes
+        => Math.Min(DeletedCount * 2L, (_maxDoc / 8L) + 1) + (_softDeleteTimestamps?.Count ?? 0) * 32L;
+
     /// <summary>
     /// Returns the earliest soft-delete timestamp (Unix millis) across all soft-deleted docs,
     /// or null if no soft-deleted documents exist.

@@ -1,4 +1,6 @@
-﻿namespace Rowles.LeanCorpus.Document.Fields;
+﻿using System.Globalization;
+
+namespace Rowles.LeanCorpus.Document.Fields;
 
 /// <summary>
 /// Indexed geo-point field. Stores latitude and longitude as two numeric fields
@@ -23,7 +25,7 @@ public sealed class GeoPointField : IField
         Name = FieldNameValidator.Validate(name, nameof(name));
         Latitude = latitude;
         Longitude = longitude;
-        Value = $"{latitude},{longitude}";
+        Value = string.Create(CultureInfo.InvariantCulture, $"{latitude},{longitude}");
         Boost = FieldBoostValidator.Validate(boost, nameof(boost));
     }
 

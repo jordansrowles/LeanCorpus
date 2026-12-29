@@ -209,7 +209,34 @@ public sealed class SpatialRelationReferenceTests
         }
     }
 
+    [Fact(DisplayName = "Spatial relations: Boxes over the Date Line hold their own corners")]
+    public void BoxOverTheDateLine_HoldsItsOwnCorners()
+    {
+        var random = new Random(12); // NOSONAR: S2245, repeatable test shapes.
+        for (int round = 0; round < 5000; round++)
+        {
+            double west = round == 0 ? 170 : random.NextDouble() * 180, east = round == 0 ? -127.84 : random.NextDouble() * 180 - 180;
+            var box = new GeoRectangle(-10, west, 10, east);
+            var query = PreparedShapeQuery.Prepare(new GeoShapeQuery("field", SpatialRelation.Intersects, box));
+            foreach (double longitude in new[] { west, east, 180, -180 })
+                Assert.True(ShapeTessellator.PrepareGeo(new GeoPoint(0, longitude), 0).All(query.Covers), $"{longitude:R} is in W{west:R} E{east:R}");
+        }
+    }
+
     #region Circles
+
+    [Theory(DisplayName = "Spatial relations: A gap that is small beside the shapes around it is noticed")]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    public void GapBesideLongEdges_IsNoticed(float half, bool covered)
+    {
+        const float h = 68_719_476_736f;
+        IXYGeometry[] boxes = half == 0
+            ? [new XYRectangle(-2, -h, 0, h), new XYRectangle(0, -h, 2, 0), new XYRectangle(0, 0, 2, h)]
+            : [new XYRectangle(-2, -h, 0, h), new XYRectangle(0, -h, 2, -half), new XYRectangle(0, half, 2, h)];
+        var query = PreparedShapeQuery.Prepare(new XYShapeQuery("field", SpatialRelation.Contains, new XYCircle(-0.25f, 0, 0.5f)));
+        Assert.Equal(covered, query.WithinRelation(ShapeTessellator.PrepareXY(new XYGeometryCollection(boxes), 0)) == SpatialWithinRelation.Candidate);
+    }
 
     [Fact(DisplayName = "Spatial relations: Flat circles match a fine grid of points")]
     public void FlatCircles_MatchTheGrid()
@@ -261,6 +288,39 @@ public sealed class SpatialRelationReferenceTests
         }
 
         RequireOutcomes(outcomes);
+    }
+
+    [Fact(DisplayName = "Spatial relations: A circle on the globe ends at its radius")]
+    public void GlobeCircles_EndAtTheirRadius()
+    {
+        var random = new Random(8); // NOSONAR: S2245, repeatable test places.
+        for (int round = 0; round < 4000; round++)
+        {
+            var centre = new GeoPoint(random.NextDouble() * 180 - 90, random.NextDouble() * 360 - 180);
+            var place = new GeoPoint(random.NextDouble() * 180 - 90, random.NextDouble() * 360 - 180);
+            double distance = GlobeDistance(centre, place);
+            foreach (double part in new[] { 0.999, 1.001 })
+            {
+                var query = PreparedShapeQuery.Prepare(new GeoShapeQuery("field", SpatialRelation.Intersects, new GeoCircle(centre.Latitude, centre.Longitude, distance * part)));
+                Assert.True((part > 1) == ShapeTessellator.PrepareGeo(place, 0).Any(query.Intersects), $"Round {round}, {part} of {distance} m from {centre} to {place}");
+            }
+        }
+    }
+
+    /// <summary>The distance along the globe from the angle between two directions, not from the engine's formula.</summary>
+    private static double GlobeDistance(GeoPoint a, GeoPoint b)
+    {
+        static (double X, double Y, double Z) Direction(GeoPoint point)
+        {
+            var (sinLat, cosLat) = Math.SinCos(point.Latitude * Math.PI / 180);
+            var (sinLon, cosLon) = Math.SinCos(point.Longitude * Math.PI / 180);
+            return (cosLat * cosLon, cosLat * sinLon, sinLat);
+        }
+
+        var (ax, ay, az) = Direction(a);
+        var (bx, by, bz) = Direction(b);
+        var (cx, cy, cz) = (ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
+        return 6_371_000d * Math.Atan2(Math.Sqrt(cx * cx + cy * cy + cz * cz), ax * bx + ay * by + az * bz);
     }
 
     [Theory(DisplayName = "Spatial relations: A flat shape holds a circle when it holds all its points")]

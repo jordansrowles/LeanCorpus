@@ -37,14 +37,14 @@ public sealed class MetadataClassificationTests
     [Fact]
     public void Area_and_category_enums_cover_only_declared_values()
     {
-        Assert.True(Enum.GetValues<TestCategory>().All(static c => c is TestCategory.Unit or TestCategory.Integration or TestCategory.Chaos));
-        Assert.True(Enum.GetValues<TestArea>().All(static a => a is
-            TestArea.Foundation or TestArea.CodecKit or TestArea.Diagnostics or TestArea.Document or
-            TestArea.Index or TestArea.Linq or TestArea.Mapping or TestArea.Search or
-            TestArea.Serialisation or TestArea.Store or TestArea.TextIntegration or TestArea.Util or
-            TestArea.Analysers or TestArea.Filters or TestArea.Stemmers or TestArea.Tokenisers or
-            TestArea.Dictionaries or TestArea.Languages or TestArea.Server or TestArea.Orchard or
-            TestArea.Functional or TestArea.Performance));
+        Assert.Equal(["Unit", "Integration", "Chaos"], Enum.GetNames<TestCategory>());
+        Assert.Equal(
+            [
+                "Analysers", "CodecKit", "Diagnostics", "Dictionaries", "Document", "Filters", "Foundation", "Functional", "Index", "Languages", "Linq",
+                "Mapping", "Orchard", "Performance", "Search", "Serialisation", "Server", "Stemmers", "Store", "TextIntegration", "Tokenisers", "Util",
+            ], Enum.GetNames<TestArea>().Order(StringComparer.Ordinal));
+        Assert.Distinct(Enum.GetValues<TestCategory>());
+        Assert.Distinct(Enum.GetValues<TestArea>());
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class MetadataClassificationTests
     }
 
     [Fact]
-    public void Test_namespace_primary_area_and_category_match_its_metadata()
+    public void Test_source_folder_matches_its_area_and_category()
     {
         var offenders = new List<string>();
         foreach (var type in typeof(MetadataClassificationTests).Assembly.GetTypes())

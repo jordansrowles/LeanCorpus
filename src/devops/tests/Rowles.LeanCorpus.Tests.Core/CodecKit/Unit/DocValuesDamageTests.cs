@@ -273,7 +273,7 @@ public sealed class DocValuesDamageTests(TestDirectoryFixture fixture) : IClassF
     private static List<string> Write(Kind kind, string path)
     {
         // Documents 1 and 4 have no value in the first field.
-        var present = new Dictionary<string, IReadOnlySet<int>> { ["all"] = new HashSet<int> { 0, 2, 3, 5 } };
+        var present = new Dictionary<string, IReadOnlyCollection<int>> { ["all"] = new HashSet<int> { 0, 2, 3, 5 } };
         long[] whole = [long.MinValue, 0, long.MaxValue, -1, 0, 7];
         double[] fractions = [double.MinValue, 0, double.MaxValue, -0.0, 0, 0.5];
         string?[] words = ["pear", null, "apple", "pear", null, "élan"];

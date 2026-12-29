@@ -18,7 +18,7 @@ public sealed class RepositoryPathsTests
     }
 
     [Fact]
-    public void ResolvesWorktreeWithGitFileMarker()
+    public void ResolvesACheckoutWhoseGitMarkerIsAFile()
     {
         using var checkout = TemporaryCheckout.Create(gitFile: true);
 

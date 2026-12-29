@@ -47,7 +47,12 @@ public sealed class DataForgeQualificationPlanTests
         Assert.Equal(3, plan.Steps.Count(step => step.Group == "synthetic-benchmarks"));
         Assert.Equal(6, plan.Steps.Count(step => step.Group == "wikipedia-smoke"));
         Assert.Equal(6, plan.Steps.Count(step => step.Group == "wikipedia-benchmarks"));
-        Assert.All(plan.Steps, step => Assert.DoesNotContain("pwsh", step.Command, StringComparison.OrdinalIgnoreCase));
+        // Each step is one managed command, not a shell or a script.
+        Assert.All(plan.Steps, static step =>
+        {
+            Assert.StartsWith("./devops ", step.Command, StringComparison.Ordinal);
+            Assert.DoesNotMatch("(?i)pwsh|powershell|\\.ps1|[;&|]", step.Command);
+        });
     }
 
     [Fact]
@@ -69,7 +74,7 @@ public sealed class DataForgeQualificationPlanTests
     }
 
     [Fact]
-    public void PlanRejectsUnregisteredSuiteAndUnsupportedFrameworkBeforeExecution()
+    public void PlanValidationReportsAnUnregisteredSuiteAndAnUnsupportedFramework()
     {
         var checkout = RepositoryPaths.Resolve(null, Directory.GetCurrentDirectory(), AppContext.BaseDirectory);
         var configuration = new ConfigurationLoader(checkout.RepositoryRoot).Load();

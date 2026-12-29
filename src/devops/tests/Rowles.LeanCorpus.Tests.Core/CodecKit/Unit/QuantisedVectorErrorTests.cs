@@ -9,7 +9,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit.Vectors;
 [Area(TestArea.CodecKit)]
 public sealed class QuantisedVectorErrorTests
 {
-    // ── Construction and property ─────────────────────────────────────────
+    #region Construction and property
 
     [Fact(DisplayName = "QuantisedVectorError: Constructor sets Correction property")]
     public void Constructor_SetsCorrection()
@@ -53,7 +53,9 @@ public sealed class QuantisedVectorErrorTests
         Assert.Equal(1000.0f, error.Correction);
     }
 
-    // ── Infinity and NaN ──────────────────────────────────────────────────
+    #endregion
+
+    #region Infinity and NaN
 
     [Fact(DisplayName = "QuantisedVectorError: Correction can be PositiveInfinity")]
     public void Correction_PositiveInfinity()
@@ -79,7 +81,9 @@ public sealed class QuantisedVectorErrorTests
         Assert.True(error.Equals(new QuantisedVectorError(float.NaN)));
     }
 
-    // ── Equality (record struct value comparison) ─────────────────────────
+    #endregion
+
+    #region Equality (record struct value comparison)
 
     [Fact(DisplayName = "QuantisedVectorError: Equal instances (same Correction) are equal")]
     public void Equals_SameValue_ReturnsTrue()
@@ -125,7 +129,9 @@ public sealed class QuantisedVectorErrorTests
         Assert.Equal(boxedA, boxedB);
     }
 
-    // ── Hash code ─────────────────────────────────────────────────────────
+    #endregion
+
+    #region Hash code
 
     [Fact(DisplayName = "QuantisedVectorError: GetHashCode produces same value for equal instances")]
     public void GetHashCode_SameValue_ReturnsSame()
@@ -142,7 +148,9 @@ public sealed class QuantisedVectorErrorTests
         Assert.True(distinct > 900, $"Only {distinct} of 1,000 values have their own hash code.");
     }
 
-    // ── ToString ──────────────────────────────────────────────────────────
+    #endregion
+
+    #region ToString
 
     [Fact(DisplayName = "QuantisedVectorError: ToString includes the Correction value")]
     public void ToString_IncludesCorrection()
@@ -153,7 +161,9 @@ public sealed class QuantisedVectorErrorTests
         Assert.Contains("Correction", text, StringComparison.Ordinal);
     }
 
-    // ── Deconstruction ────────────────────────────────────────────────────
+    #endregion
+
+    #region Deconstruction
 
     [Fact(DisplayName = "QuantisedVectorError: Deconstruction yields Correction")]
     public void Deconstruct_ReturnsCorrection()
@@ -171,8 +181,9 @@ public sealed class QuantisedVectorErrorTests
         Assert.Equal(0.99f, corr);
     }
 
-    // ── Named parameters ──────────────────────────────────────────────────
+    #endregion
 
+    // Named parameters
     [Fact(DisplayName = "QuantisedVectorError: Named parameter syntax constructs correctly")]
     public void NamedParameters_ConstructsCorrectly()
     {
@@ -180,7 +191,7 @@ public sealed class QuantisedVectorErrorTests
         Assert.Equal(0.5f, error.Correction);
     }
 
-    // ── Default constructor ───────────────────────────────────────────────
+    #region Default constructor
 
     [Fact(DisplayName = "QuantisedVectorError: Default constructor gives Correction = 0f")]
     public void DefaultConstructor_SetsCorrectionToZero()
@@ -192,7 +203,9 @@ public sealed class QuantisedVectorErrorTests
         Assert.Equal(0f, alsoDefault.Correction);
     }
 
-    // ── With-expression ───────────────────────────────────────────────────
+    #endregion
+
+    #region With-expression
 
     [Fact(DisplayName = "QuantisedVectorError: With-expression creates a new instance with updated Correction")]
     public void WithExpression_CreatesNewValue()
@@ -205,7 +218,9 @@ public sealed class QuantisedVectorErrorTests
         Assert.NotEqual(original, modified);
     }
 
-    // ── Dictionary key ────────────────────────────────────────────────────
+    #endregion
+
+    #region Dictionary key
 
     [Fact(DisplayName = "QuantisedVectorError: Can be used as a dictionary key")]
     public void DictionaryKey_WorksAsExpected()
@@ -238,7 +253,9 @@ public sealed class QuantisedVectorErrorTests
         Assert.Equal("answer", dict[key2]);
     }
 
-    // ── Borderline: NaN in dictionary ─────────────────────────────────────
+    #endregion
+
+    #region Borderline: NaN in dictionary
 
     [Fact(DisplayName = "QuantisedVectorError: NaN Correction can be used as dictionary key (consistent Equals + GetHashCode)")]
     public void DictionaryKey_NaNCorrection()
@@ -253,4 +270,6 @@ public sealed class QuantisedVectorErrorTests
         Assert.True(dict.ContainsKey(same));
         Assert.Equal("nan", dict[same]);
     }
+
+    #endregion
 }

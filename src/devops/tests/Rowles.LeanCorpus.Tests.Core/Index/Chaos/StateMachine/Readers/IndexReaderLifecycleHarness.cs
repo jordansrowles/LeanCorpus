@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.StateMachine;
 using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
 
@@ -99,6 +100,14 @@ internal sealed class IndexReaderLifecycleHarness : IDisposable
         using var lease = _manager.AcquireLease();
         Assert.Equal(expectedGeneration, lease.CommitGeneration);
         _ = lease.Searcher.Search(new MatchAllDocsQuery(), 1);
+    }
+
+    /// <summary>A searcher opened now finds what was committed, whether or not the manager has refreshed.</summary>
+    public void AssertCommitted(IReadOnlyDictionary<string, ModelDocument> expected)
+    {
+        using var directory = new MMapDirectory(_indexPath);
+        using var searcher = new IndexSearcher(directory);
+        AssertSearch(searcher, new MatchAllDocsQuery(), expected.Keys.Order(StringComparer.Ordinal).ToArray());
     }
 
     public void AssertDiagnostics(IndexReaderLifecycleModel expected)

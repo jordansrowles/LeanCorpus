@@ -78,6 +78,12 @@ public sealed class NumericDocValuesTests : IDisposable
         var result = NumericDocValuesReader.Read(path);
 
         Assert.Equal(fields["score"], result.Values["score"]);
+        Assert.Equal(0, File.ReadAllBytes(path)[BitsPerValueByteOffset(path, "score")]);
+
+        // Without bits for each value, more documents take no more room.
+        var longer = Path.Combine(_dir, "const-longer.dvn");
+        NumericDocValuesWriter.Write(longer, new Dictionary<string, double[]> { ["score"] = [.. Enumerable.Repeat(42.0, 4_000)] }, 4_000);
+        Assert.Equal(new FileInfo(path).Length, new FileInfo(longer).Length);
     }
 
     /// <summary>
@@ -156,6 +162,14 @@ public sealed class NumericDocValuesTests : IDisposable
         File.WriteAllBytes(path, bytes.AsSpan(0, (int)offset).ToArray());
 
         Assert.Throws<CodecFileException>(() => NumericDocValuesReader.Read(path));
+
+        // The same in a frame that is whole, and only says too much about its values.
+        var descriptor = CodecCatalog.Default.GetFile("leancorpus.doc-values.numeric");
+        NumericDocValuesWriter.Write(path, new Dictionary<string, double[]> { [fieldName] = [1.0, 2.0, 3.0] }, 3);
+        byte[] body = bytes[(int)ComputeBodyOffset(path)..(int)offset];
+        CodecFileWriter.WriteAtomically(path, descriptor, durable: false, output => output.WriteBytes(body));
+        Assert.Equal(CodecFileErrorCode.SemanticValidationFailure,
+            Assert.Throws<CodecFileException>(() => NumericDocValuesReader.Read(path)).ErrorCode);
     }
 
     private static long BitsPerValueByteOffset(string path, string fieldName)

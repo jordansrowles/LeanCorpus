@@ -132,6 +132,14 @@ public sealed class VectorGraphPersistenceTests : IClassFixture<TestDirectoryFix
         Assert.True(VectorGraphBuilder.CanBuild(1_000_000, Config));
         Assert.False(VectorGraphBuilder.CanBuild(int.MaxValue / 4, new HnswBuildConfig { M = 16 }));
         Assert.False(VectorGraphBuilder.CanBuild(20_000_000, new HnswBuildConfig { M = 100 }));
+
+        // Each node takes its neighbours and one count.
+        var widest = new HnswBuildConfig { M0 = 200 };
+        int largest = Array.MaxLength / 201;
+        Assert.True(VectorGraphBuilder.CanBuild(largest, widest));
+        Assert.False(VectorGraphBuilder.CanBuild(largest + 1, widest));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            VectorGraphBuilder.Build(new ArrayVectorSource([[1f, 0f]]), new int[largest + 1], widest, seed: 1, normalised: true));
     }
 
     [Fact(DisplayName = "Scratch: Large Graphs Borrow From Their Own Pool")]
@@ -140,6 +148,10 @@ public sealed class VectorGraphPersistenceTests : IClassFixture<TestDirectoryFix
         var pool = new VectorGraphScratchPool();
         var first = VectorGraphSearchScratch.Borrow(VectorGraphSearchScratch.ThreadCacheMaxNodes + 1, pool);
         first.Dispose();
+        var otherPool = new VectorGraphScratchPool();
+        using (var other = VectorGraphSearchScratch.Borrow(VectorGraphSearchScratch.ThreadCacheMaxNodes + 1, otherPool))
+            Assert.NotSame(first, other);
+        otherPool.Clear();
         var second = VectorGraphSearchScratch.Borrow(VectorGraphSearchScratch.ThreadCacheMaxNodes + 1, pool);
         Assert.Same(first, second);
         second.Dispose();
@@ -249,6 +261,12 @@ public sealed class VectorGraphPersistenceTests : IClassFixture<TestDirectoryFix
             int record = Enumerable.Range(0, upper.Length / stride).First(r => upper[r * stride] >= 2);
             upper[record * stride + 2] = upper[record * stride + 1];
             AssertInvalid(Write(With(graph, upperLevel1: upper), "duplicate-upper.vgr"), expectation, "twice");
+
+            // A link to a node that is on level zero only.
+            int[] members = graph.LevelOrdinals(level).ToArray();
+            upper = graph.UpperAdjacency(level).ToArray();
+            upper[record * stride + 2] = Enumerable.Range(0, graph.NodeCount).First(o => Array.BinarySearch(members, o) < 0);
+            AssertInvalid(Write(With(graph, upperLevel1: upper), "wrong-level.vgr"), expectation, "is not on that level");
         }
 
         // Remove every in-edge of one node: each record stays valid, but the node is unreachable.
@@ -263,6 +281,9 @@ public sealed class VectorGraphPersistenceTests : IClassFixture<TestDirectoryFix
             kept.CopyTo(record[1..]);
         }
         AssertInvalid(Write(With(graph, level0: unreachable), "unreachable.vgr"), expectation, "unreachable from the entry point");
+
+        AssertInvalid(Write(graph, "no-vector.vgr"), expectation with { HasVector = docId => docId != 5 }, "document 5 has no stored vector");
+        AssertInvalid(Write(graph, "more-vectors.vgr"), expectation with { DocCount = vectors.Length + 1, HasVector = static _ => true }, "stored vectors");
 
         int notTop = Enumerable.Range(0, graph.NodeCount).First(o => Array.BinarySearch(graph.LevelOrdinals(graph.MaxLevel).ToArray(), o) < 0);
         AssertInvalid(Write(With(graph, entry: notTop), "entry.vgr"), expectation, "entry ordinal");

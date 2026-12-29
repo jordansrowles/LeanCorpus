@@ -24,6 +24,23 @@ public sealed class ShapeDocValuesReaderTests
 
             Assert.Empty(reader.FieldNames);
             reader.DeepValidate();
+
+            // Every byte of it counts.
+            byte[] whole = File.ReadAllBytes(path);
+            string damaged = GetPath();
+            for (int i = 0; i < whole.Length; i++)
+            {
+                byte[] bytes = [.. whole];
+                bytes[i] ^= 0x10;
+                File.WriteAllBytes(damaged, bytes);
+                Exception? refusal = Record.Exception(() =>
+                {
+                    using ShapeDocValuesReader refused = ShapeDocValuesReader.Open(damaged);
+                    refused.DeepValidate();
+                });
+                Assert.True(refusal is IOException or InvalidDataException, $"Byte {i}: {refusal?.GetType().Name ?? "accepted"}");
+            }
+            DeleteFile(damaged);
         }
         finally
         {
@@ -91,6 +108,8 @@ public sealed class ShapeDocValuesReaderTests
             byte[] eastPoint = EncodePoint(SpatialFieldKind.GeoShape, new ShapeVertex(-179, 4), 1);
             geo.AppendValue(1, 0, westPoint);
             geo.AppendValue(1, 1, eastPoint);
+            byte[] middlePoint = EncodePoint(SpatialFieldKind.GeoShape, new ShapeVertex(10, -20), 0);
+            geo.AppendValue(3, 0, middlePoint);
 
             using var xy = new ShapeDocValuesFieldBuffer("shape-prefix", SpatialFieldKind.XYShape);
             byte[] xyPoints = new byte[17 * ShapePrimitiveCodec.PackedValueLength];
@@ -101,7 +120,7 @@ public sealed class ShapeDocValuesReaderTests
             using var supplementary = new ShapeDocValuesFieldBuffer("shape-😀", SpatialFieldKind.XYShape);
             supplementary.AppendValue(0, 0, EncodePoint(SpatialFieldKind.XYShape, new ShapeVertex(1, 1), 0));
 
-            ShapeDocValuesWriter.Write(path, maxDoc: 3, new Dictionary<string, ShapeDocValuesFieldBuffer>
+            ShapeDocValuesWriter.Write(path, maxDoc: 5, new Dictionary<string, ShapeDocValuesFieldBuffer>
             {
                 [geo.FieldName] = geo,
                 [xy.FieldName] = xy,
@@ -111,22 +130,29 @@ public sealed class ShapeDocValuesReaderTests
             using ShapeDocValuesReader reader = ShapeDocValuesReader.Open(path);
             Assert.Equal(["shape", "shape-prefix", "shape-😀"], reader.FieldNames);
             Assert.Equal(SpatialFieldKind.GeoShape, reader.GetFieldMetadata("shape").Kind);
-            Assert.Equal(3, reader.GetFieldMetadata("shape").MaxDoc);
+            Assert.Equal(5, reader.GetFieldMetadata("shape").MaxDoc);
 
             Assert.True(reader.TryGetRecordMetadata("shape", 1, out ShapeDocValuesRecordMetadata geoRecord));
             Assert.Equal(2u, geoRecord.ValueCount);
             Assert.Equal((byte)1, (byte)(geoRecord.Flags & 1));
             Assert.True(geoRecord.Bound2 > geoRecord.Bound3);
-            Assert.False(reader.TryGetRecordMetadata("shape", 2, out _));
+            // Two documents have a shape and three have none.
+            Assert.Equal([1, 3], Enumerable.Range(0, 5).Where(doc => reader.TryGetRecordMetadata("shape", doc, out _)));
+            var middle = new List<ShapePrimitive>();
+            Assert.Equal(1, reader.VisitPrimitives("shape", 3, middle.Add));
+            Assert.Equal((10d, -20d), (Math.Round(middle[0].A.X, 5), Math.Round(middle[0].A.Y, 5)));
 
             var geoPrimitives = new List<ShapePrimitive>();
             Assert.Equal(2, reader.VisitPrimitives("shape", 1, geoPrimitives.Add));
             Assert.Equal([0u, 1u], geoPrimitives.Select(static primitive => primitive.ValueOrdinal));
+            Assert.Equal([(179d, 2d), (-179d, 4d)], geoPrimitives.Select(static primitive => (Math.Round(primitive.A.X, 5), Math.Round(primitive.A.Y, 5))));
 
             Assert.True(reader.TryGetRecordMetadata("shape-prefix", 2, out ShapeDocValuesRecordMetadata xyRecord));
             Assert.Equal(17u, xyRecord.PrimitiveCount);
             Assert.Equal(SpatialDimension.Point, xyRecord.HighestDimension);
-            Assert.Equal(17, reader.VisitPrimitives("shape-prefix", 2, static _ => { }));
+            var xyPrimitives = new List<ShapePrimitive>();
+            Assert.Equal(17, reader.VisitPrimitives("shape-prefix", 2, xyPrimitives.Add));
+            Assert.Equal(Enumerable.Range(0, 17).Select(static i => ((double)i, i * -2d)), xyPrimitives.Select(static primitive => (primitive.A.X, primitive.A.Y)).Order());
             reader.DeepValidate();
         }
         finally
@@ -221,6 +247,7 @@ public sealed class ShapeDocValuesReaderTests
             WriteByte(path, bodyStart + 16 + 72 + 8, (byte)(body[16 + 72 + 8] ^ 1));
 
             using ShapeDocValuesReader reader = ShapeDocValuesReader.Open(path);
+            Assert.Throws<InvalidDataException>(reader.ValidateChecksum);
             Assert.Throws<InvalidDataException>(reader.DeepValidate);
         }
         finally

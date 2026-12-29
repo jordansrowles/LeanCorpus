@@ -28,8 +28,7 @@ public sealed class SegmentDescriptor
             ? null
             : new ReadOnlyDictionary<string, Rowles.LeanCorpus.Index.Indexer.FieldUsage>(snapshot.FieldUsages);
         IndexSortFields = snapshot.IndexSortFields?.AsReadOnly();
-        HasFormatVersions = snapshot.FormatVersions is not null;
-        _recordedFiles = snapshot.FormatVersions?.Keys.ToHashSet(StringComparer.Ordinal);
+        FormatVersions = snapshot.FormatVersions is { } versions ? new ReadOnlyDictionary<string, int>(new Dictionary<string, int>(versions, StringComparer.Ordinal)) : null;
         VectorFields = snapshot.VectorFields.AsReadOnly();
         SpatialFields = snapshot.SpatialFields.AsReadOnly();
         DelGeneration = snapshot.DelGeneration;
@@ -39,12 +38,13 @@ public sealed class SegmentDescriptor
     internal bool HasPositionContract { get; }
 
     /// <summary>Whether 4.3 or later wrote this segment, and so recorded the version of each of its files (ADR067).</summary>
-    internal bool HasFormatVersions { get; }
+    internal bool HasFormatVersions => FormatVersions is not null;
 
-    private readonly HashSet<string>? _recordedFiles;
+    /// <summary>Gets the recorded format version of each file, by file name after the segment ID.</summary>
+    internal IReadOnlyDictionary<string, int>? FormatVersions { get; }
 
     /// <summary>Whether the segment was written with a file that has this suffix. Unknown, so false, for older segments.</summary>
-    internal bool RecordsFile(string suffix) => _recordedFiles?.Contains(suffix) == true;
+    internal bool RecordsFile(string suffix) => FormatVersions?.ContainsKey(suffix) == true;
 
     /// <summary>Gets the unique segment identifier.</summary>
     public string SegmentId { get; }
@@ -55,7 +55,7 @@ public sealed class SegmentDescriptor
     /// <summary>Gets the live document count captured for this reader.</summary>
     public int LiveDocCount { get; }
 
-    /// <summary>Gets the total byte size captured for this reader.</summary>
+    /// <summary>Gets the bytes of the data files captured for this reader. Metadata, deletion and statistics files do not count.</summary>
     public long TotalBytes { get; }
 
     /// <summary>Gets immutable byte counts grouped by file extension.</summary>

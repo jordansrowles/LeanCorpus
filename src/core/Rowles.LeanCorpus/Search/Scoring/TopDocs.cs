@@ -20,6 +20,12 @@ public sealed class TopDocs
     /// </summary>
     public bool IsPartial { get; }
 
+    /// <summary>
+    /// Whether <see cref="ScoreDocs"/> is complete even though <see cref="TotalHits"/> is not, because the index
+    /// is kept in the order asked for and the search could stop at the end of the page.
+    /// </summary>
+    internal bool HasWholePage { get; init; }
+
     /// <summary>Initialises a new <see cref="TopDocs"/> with the given total hit count and scored results.</summary>
     /// <param name="totalHits">Total number of matching documents across the entire index.</param>
     /// <param name="scoreDocs">Scored documents, typically the top-N by relevance.</param>

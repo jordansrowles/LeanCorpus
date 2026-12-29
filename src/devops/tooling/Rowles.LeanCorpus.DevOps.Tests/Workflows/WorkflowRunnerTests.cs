@@ -12,14 +12,15 @@ public sealed class WorkflowRunnerTests
         var targets = new[]
         {
             Target("prepare", [], executed),
-            Target("compile", ["prepare"], executed),
+            Target("restore", [], executed),
+            Target("compile", ["prepare", "restore"], executed),
             Target("unrelated", [], executed)
         };
 
         var result = await new WorkflowRunner().RunAsync(targets, ["compile"], cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(OutcomeKind.Success, result.Outcome);
-        Assert.Equal(["prepare", "compile"], executed);
+        Assert.Equal(["prepare", "restore", "compile"], executed);
         Assert.DoesNotContain("unrelated", executed);
         Assert.Contains(result.Events, item => item.Target == "prepare" && item.State == WorkflowTargetState.Succeeded);
     }
@@ -74,15 +75,27 @@ public sealed class WorkflowRunnerTests
     public async Task RejectsUnknownDependenciesAndCyclesBeforeRunningTargets()
     {
         var runner = new WorkflowRunner();
-        var unknown = new[] { new WorkflowTarget("build", ["missing"], _ => Task.CompletedTask, "build") };
+        int started = 0;
+        Task Count(CancellationToken _)
+        {
+            started++;
+            return Task.CompletedTask;
+        }
+        var unknown = new[]
+        {
+            new WorkflowTarget("restore", [], Count, "restore"),
+            new WorkflowTarget("build", ["restore", "missing"], Count, "build")
+        };
         var cycle = new[]
         {
-            new WorkflowTarget("first", ["second"], _ => Task.CompletedTask, "first"),
-            new WorkflowTarget("second", ["first"], _ => Task.CompletedTask, "second")
+            new WorkflowTarget("restore", [], Count, "restore"),
+            new WorkflowTarget("first", ["restore", "second"], Count, "first"),
+            new WorkflowTarget("second", ["first"], Count, "second")
         };
 
         await Assert.ThrowsAsync<ArgumentException>(() => runner.RunAsync(unknown, ["build"], cancellationToken: TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<ArgumentException>(() => runner.RunAsync(cycle, ["first"], cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal(0, started);
     }
 
     private static WorkflowTarget Target(string name, IReadOnlyList<string> dependencies, List<string> executed)

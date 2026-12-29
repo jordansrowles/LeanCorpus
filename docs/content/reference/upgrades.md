@@ -71,6 +71,43 @@ Code changes:
 - Adding a usage to a populated field applies to new documents. Reindex the
   older documents before sorting or faceting on it.
 
+## Upgrading from 4.3 to 4.4
+
+LeanCorpus 4.4 reads and writes indexes from 4.0 to 4.3 without a migration.
+
+Some calls now fail where they gave a wrong answer or damaged an index before:
+
+- A LINQ query throws `NotSupportedException` for an operator that LeanCorpus
+  cannot answer exactly, and throws when it is cancelled or runs out of time. A
+  query without `Take` returns every match, not the first 10,000.
+- `AddIndexes` refuses an index whose text was analysed in another way than the
+  writer would. Reindex it, or use the same analysers.
+- `IndexBackup.Restore` refuses to replace an index that a writer has open.
+
+Some searches return different results or scores, because they were wrong before:
+
+- `SpanOrQuery` adds up the scores of the words that a document has.
+- In query text, `(york^2)^3` has a boost of 6.
+- Sorting by a number that is only stored as text no longer reads commas as
+  digits.
+
+Index these fields again to get the corrected results:
+
+- Fields that use `KStemmer`. An index from before 4.4 kept words such as
+  `children` and `feet`, and searches now look for their stems.
+- Fields that use `MetaphoneFilter`.
+- Fields that use `HtmlStripCharFilter`, if their text has entities such as
+  `&eacute;` or a `<` that starts no tag.
+- Fields whose schema mapping names an analyser. It was ignored before, so the
+  writer now refuses the index. Index the documents again, or remove the analyser
+  from the mapping.
+
+A load with few commits takes somewhat longer, because segments are merged while
+documents are added. It leaves far fewer segments.
+
+Update `LeanCorpus.SourceGen` to 1.2.0 at the same time if you search dates with
+LINQ, and rebuild the generated maps.
+
 ## Upgrading from 4.2 to 4.3
 
 LeanCorpus 4.3 reads and writes indexes from 4.0 to 4.2 without a migration, and

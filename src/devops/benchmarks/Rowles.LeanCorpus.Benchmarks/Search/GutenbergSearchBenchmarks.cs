@@ -144,7 +144,7 @@ public class GutenbergSearchBenchmarks
             s_standardSearcher = new LeanIndexSearcher(new LeanMMapDirectory(s_standardIndexPath));
             s_englishSearcher  = new LeanIndexSearcher(new LeanMMapDirectory(s_englishIndexPath));
 
-            s_luceneDirectory  = Lucene.Net.Store.FSDirectory.Open(new DirectoryInfo(s_luceneIndexPath));
+            s_luceneDirectory  = new Lucene.Net.Store.MMapDirectory(new DirectoryInfo(s_luceneIndexPath));
             s_luceneReader     = DirectoryReader.Open(s_luceneDirectory);
             s_luceneSearcher   = new LuceneIndexSearcher(s_luceneReader);
 
@@ -205,7 +205,7 @@ public class GutenbergSearchBenchmarks
         var path = Path.Combine(BenchmarkHelpers.TempRoot, $"lucenenet-realdata-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
 
-        using var directory = Lucene.Net.Store.FSDirectory.Open(new DirectoryInfo(path));
+        using var directory = new Lucene.Net.Store.MMapDirectory(new DirectoryInfo(path));
         var analyser = new StandardAnalyzer(LuceneVersion.LUCENE_48);
         using (var writer = new Lucene.Net.Index.IndexWriter(
             directory,

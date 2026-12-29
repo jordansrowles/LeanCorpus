@@ -88,7 +88,10 @@ public sealed class CompoundFileWriterTests : IDisposable
         var checkpoints = new RecordingCheckpointSink();
         var statistics = new CompoundPackAccumulator();
 
-        Assert.True(CompoundFileWriter.Pack(_path, "measured.cfs", names, CompoundPackOrigin.Merge, statistics, checkpoints));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        string[] published = CompoundInstruments(() =>
+            Assert.True(CompoundFileWriter.Pack(_path, "measured.cfs", names, CompoundPackOrigin.Merge, statistics, checkpoints)));
+        clock.Stop();
 
         Assert.Equal(
         [
@@ -101,7 +104,10 @@ public sealed class CompoundFileWriterTests : IDisposable
         Assert.Equal(3, totals.Members);
         Assert.Equal(600, totals.InputBytes);
         Assert.Equal(new FileInfo(Path.Combine(_path, "measured.cfs")).Length, totals.OutputBytes);
-        Assert.True(totals.Elapsed > TimeSpan.Zero);
+        // Writing a file takes more than a microsecond, and never longer than the whole call.
+        Assert.InRange(totals.Elapsed, TimeSpan.FromMicroseconds(1), clock.Elapsed);
+        Assert.Contains("leancorpus.store.compound.packs", published);
+        Assert.Contains("leancorpus.store.compound.pack.duration", published);
     }
 
     [Fact]
@@ -110,8 +116,10 @@ public sealed class CompoundFileWriterTests : IDisposable
         var checkpoints = new RecordingCheckpointSink();
         var statistics = new CompoundPackAccumulator();
 
-        Assert.False(CompoundFileWriter.Pack(_path, "empty.cfs", [], CompoundPackOrigin.Flush, statistics, checkpoints));
+        Assert.Empty(CompoundInstruments(() =>
+            Assert.False(CompoundFileWriter.Pack(_path, "empty.cfs", [], CompoundPackOrigin.Flush, statistics, checkpoints))));
 
+        Assert.False(File.Exists(Path.Combine(_path, "empty.cfs")));
         Assert.Empty(checkpoints.Reached);
         Assert.Equal(default, statistics.Snapshot());
     }
@@ -123,5 +131,31 @@ public sealed class CompoundFileWriterTests : IDisposable
         public List<StoreCheckpoint> Reached { get; } = [];
 
         public void Reach(StoreCheckpoint checkpoint) => Reached.Add(checkpoint);
+    }
+
+    /// <summary>The compound instruments that this thread measured during the call; other tests pack at the same time.</summary>
+    private static string[] CompoundInstruments(Action action)
+    {
+        int thread = Environment.CurrentManagedThreadId;
+        var measured = new HashSet<string>(StringComparer.Ordinal);
+        using var listener = new System.Diagnostics.Metrics.MeterListener
+        {
+            InstrumentPublished = static (instrument, listener) =>
+            {
+                if (instrument.Name.StartsWith("leancorpus.store.compound.", StringComparison.Ordinal))
+                    listener.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, _, _, _) => Record(instrument));
+        listener.SetMeasurementEventCallback<double>((instrument, _, _, _) => Record(instrument));
+        listener.Start();
+        action();
+        return [.. measured];
+
+        void Record(System.Diagnostics.Metrics.Instrument instrument)
+        {
+            if (Environment.CurrentManagedThreadId == thread)
+                measured.Add(instrument.Name);
+        }
     }
 }

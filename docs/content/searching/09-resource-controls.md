@@ -11,7 +11,7 @@ var hits = searcher.Search(query, topN: 10, new SearchOptions
 });
 ```
 
-If the timeout fires before the search completes, partial results are returned and `TopDocs.IsPartial` is set to `true`. Materialised score and ordinary sorted searches check before precomputation and between segments. A segment query already in progress may finish; subsequent segments are skipped. Packed spatial nearest traversal also checks during its specialised BKD and missing-value scans.
+If the timeout fires before the search completes, partial results are returned and `TopDocs.IsPartial` is set to `true`. Every search checks between segments, and a combined ranking also between its queries. A segment query already in progress may finish; subsequent segments are skipped. Packed spatial nearest traversal also checks during its specialised BKD and missing-value scans.
 
 ## Memory budget
 
@@ -36,7 +36,7 @@ var hits = searcher.Search(query, topN: 10, new SearchOptions
 });
 ```
 
-When cancellation is supplied through `SearchOptions`, sorted searches return partial results with `TopDocs.IsPartial = true`, including an empty partial result when the token is already cancelled. The token is checked between segments. Combine with `Timeout` for a deadline plus external cancellation. Search overloads that accept a `CancellationToken` directly retain their throwing cancellation behaviour.
+When cancellation is supplied through `SearchOptions`, searches return partial results with `TopDocs.IsPartial = true`, including an empty partial result when the token is already cancelled. The token is checked between segments. Combine with `Timeout` for a deadline plus external cancellation. Search overloads that accept a `CancellationToken` directly throw `OperationCanceledException` instead, also between segments.
 
 ## Partial results
 
@@ -47,7 +47,7 @@ if (hits.IsPartial)
 
 For materialised score and ordinary sorted top-N searches, `IsPartial` is set when timeout or cancellation stops execution before precomputation or between segments. `TotalHits` counts matches established by work completed before stopping. Index-sort early termination also reports partial results on normal completion because it observes only the bounded candidates needed from each segment. An undersized result budget is rejected before searching rather than returned as partial.
 
-Cross-segment coordinators for `MoreLikeThisQuery`, `RrfQuery`, and `BlockJoinQuery` keep their existing execution and candidate-materialisation behaviour; their query coordination is not bounded by the sorted top-N collector.
+`MoreLikeThisQuery`, `RrfQuery` and `BlockJoinQuery` stop in the same places. When they are sorted, they still hold every match in memory before the first `topN` are chosen.
 
 ## Streaming results
 

@@ -29,7 +29,7 @@ public sealed class PatternReplaceCharFilter : ICharFilter
         if (matches.Count == 0)
             return new CharFilterResult(source);
 
-        var output = new CharFilterResultBuilder(source.Length);
+        var output = new CharFilterResultBuilder(source);
         int sourceOffset = 0;
         foreach (Match match in matches)
         {

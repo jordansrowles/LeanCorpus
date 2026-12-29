@@ -37,7 +37,7 @@ public sealed class AnalysisIntegrationTests : IClassFixture<TestDirectoryFixtur
         return path;
     }
 
-    // ── NGramTokeniser end-to-end───────────────────────────────────────────
+    #region NGramTokeniser end-to-end
 
     /// <summary>
     /// Verifies the NGram Tokeniser: Index Partial Word Search Finds Document scenario.
@@ -103,6 +103,7 @@ public sealed class AnalysisIntegrationTests : IClassFixture<TestDirectoryFixtur
         var results = searcher.Search(new TermQuery("body", "ca"), 10, TestContext.Current.CancellationToken);
         _output.WriteLine($"NGram bigram: TermQuery('ca') → {results.TotalHits} hits");
         Assert.Equal(2, results.TotalHits);
+        Assert.Equal([0, 1], results.ScoreDocs.Select(static hit => hit.DocId).Order());
     }
 
     /// <summary>
@@ -151,8 +152,9 @@ public sealed class AnalysisIntegrationTests : IClassFixture<TestDirectoryFixtur
         Assert.Equal(1, results.TotalHits);
     }
 
+    #endregion
 
-    // ── EdgeNGramTokeniser end-to-end ───────────────────────────────────────
+    #region EdgeNGramTokeniser end-to-end
 
     /// <summary>
     /// Verifies the EdgeNGram Tokeniser: Prefix Autocomplete Term Query Finds Doc scenario.
@@ -209,9 +211,15 @@ public sealed class AnalysisIntegrationTests : IClassFixture<TestDirectoryFixtur
         var results = searcher.Search(new TermQuery("body", "lo"), 10, TestContext.Current.CancellationToken);
         _output.WriteLine($"EdgeNGram: TermQuery('lo') on 'hello' → {results.TotalHits} hits (expected 0)");
         Assert.Equal(0, results.TotalHits);
+        foreach (string edge in new[] { "he", "hel" })
+            Assert.Equal(1, searcher.Search(new TermQuery("body", edge), 10, TestContext.Current.CancellationToken).TotalHits);
+        foreach (string other in new[] { "h", "el", "ell", "ll", "llo", "hell", "hello" })
+            Assert.Equal(0, searcher.Search(new TermQuery("body", other), 10, TestContext.Current.CancellationToken).TotalHits);
     }
 
-    // ── AccentFoldingFilter end-to-end ──────────────────────────────────────
+    #endregion
+
+    #region AccentFoldingFilter end-to-end
 
     /// <summary>
     /// Verifies the Accent Folding Filter: Index Accented Search Unaccented Finds Doc scenario.
@@ -290,4 +298,6 @@ public sealed class AnalysisIntegrationTests : IClassFixture<TestDirectoryFixtur
         public void Tokenise(ReadOnlySpan<char> input, ISpanTokenSink sink)
             => sink.Add("AB".AsSpan(), 0, 2);
     }
+
+    #endregion
 }

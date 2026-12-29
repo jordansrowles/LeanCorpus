@@ -5,7 +5,7 @@ using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 namespace Rowles.LeanCorpus.Tests.Core.Codecs;
 
 /// <summary>
-/// Stored-fields block cache: bounded by 16 blocks and 16 MiB, a cyclic working set within both
+/// Stored-fields block cache: bounded by 64 blocks and 16 MiB, a cyclic working set within both
 /// bounds is served without decompressing again, and concurrent misses share one decompression.
 /// </summary>
 [Category(TestCategory.Unit)]
@@ -16,10 +16,10 @@ public sealed class StoredFieldsBlockCacheTests : IClassFixture<TestDirectoryFix
 
     public StoredFieldsBlockCacheTests(TestDirectoryFixture fixture) => _fixture = fixture;
 
-    [Fact(DisplayName = "Stored Fields Cache: Cyclic Working Set Above Eight Blocks Is Served From Cache")]
-    public void CyclicWorkingSetAboveEightBlocks_IsServedFromCache()
+    [Fact(DisplayName = "Stored Fields Cache: Cyclic Working Set Of 64 Blocks Is Served From Cache")]
+    public void CyclicWorkingSetOf64Blocks_IsServedFromCache()
     {
-        const int Blocks = 16;
+        const int Blocks = 64;
         using var reader = Open("cyclic", documents: Blocks, payloadBytes: 64);
 
         for (int pass = 0; pass < 3; pass++)
@@ -35,7 +35,7 @@ public sealed class StoredFieldsBlockCacheTests : IClassFixture<TestDirectoryFix
     [Fact(DisplayName = "Stored Fields Cache: Retained Blocks Never Exceed The Count Cap")]
     public void RetainedBlocks_NeverExceedCountCap()
     {
-        const int Blocks = 64;
+        const int Blocks = 256;
         using var reader = Open("count", documents: Blocks, payloadBytes: 64);
 
         for (int docId = 0; docId < Blocks; docId++)
@@ -96,22 +96,22 @@ public sealed class StoredFieldsBlockCacheTests : IClassFixture<TestDirectoryFix
     [Fact(DisplayName = "Stored Fields Cache: Concurrent Readers Under Eviction Return Exact Values")]
     public async Task ConcurrentReadersUnderEviction_ReturnExactValues()
     {
-        const int Documents = 64;
+        const int Documents = 256;
         const int Payload = 32 * 1024;
         using var reader = Open("eviction", documents: Documents, payloadBytes: Payload, blockSize: 2);
 
         // Each worker reads every block, starting somewhere else. There are twice as many blocks as the cache holds.
         await Task.WhenAll(Enumerable.Range(0, 4).Select(worker => Task.Run(() =>
         {
-            for (int i = 0; i < Documents * 4; i++)
+            for (int i = 0; i < Documents * 2; i++)
             {
-                int docId = (i + worker * 16) % Documents;
+                int docId = (i + worker * 64) % Documents;
                 Assert.Equal(Value(docId, Payload), reader.ReadDocumentValues(docId)["body"][0].StringValue);
             }
         }, TestContext.Current.CancellationToken)));
 
         Assert.True(reader.DecompressionCount > Documents / 2, $"Only {reader.DecompressionCount} blocks were read, so none was evicted.");
-        Assert.InRange(reader.CachedBlockCount, 1, 16);
+        Assert.InRange(reader.CachedBlockCount, 1, StoredFieldsReader.MaxCachedBlocks);
         Assert.True(reader.CachedBytes <= StoredFieldsReader.MaxCachedBytes);
     }
 

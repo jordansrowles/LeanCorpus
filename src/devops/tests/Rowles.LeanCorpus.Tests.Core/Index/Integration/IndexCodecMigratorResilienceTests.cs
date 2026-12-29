@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 namespace Rowles.LeanCorpus.Tests.Core.Index.Migration;
 
 /// <summary>
@@ -15,9 +16,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
 
     public IndexCodecMigratorResilienceTests(TestDirectoryFixture fixture) => _fixture = fixture;
 
-    // ═══════════════════════════════════════════════════
-    //  Coordination failure
-    // ═══════════════════════════════════════════════════
+    #region Coordination failure
 
     [Fact(DisplayName = "Migrate: Throwing family coordinator leaves the source intact and marks Failed")]
     public void Migrate_CoordinatorThrows_LeavesSourceIntactAndMarksFailed()
@@ -205,15 +204,22 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         }
         AssertMigrationBlocksDefaultOpenButAllowsUnsafeInspection(path);
 
-        var recovered = IndexCodecMigrator.Migrate(
-            new MMapDirectory(path),
-            new IndexCodecMigrationOptions
-            {
-                DryRun = false,
-                ValidateBeforeMigration = false,
-                ValidateAfterMigration = false,
-            });
+        var recorder = new StagingAtSyncFileSystem(path, failed.StagingDirectory);
+        IndexCodecMigrationResult recovered;
+        using (PlatformFileSystem.OverrideForTesting(recorder))
+        {
+            recovered = IndexCodecMigrator.Migrate(
+                new MMapDirectory(path),
+                new IndexCodecMigrationOptions
+                {
+                    DryRun = false,
+                    ValidateBeforeMigration = false,
+                    ValidateAfterMigration = false,
+                });
+        }
 
+        // The folder is written to the disk before the copy goes away.
+        Assert.Contains(true, recorder.StagingAtSync);
         Assert.True(recovered.Succeeded);
         Assert.Equal(IndexMigrationState.Published, IndexMigrationRecovery.GetState(path).State);
         Assert.False(Directory.Exists(failed.StagingDirectory));
@@ -226,6 +232,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
     {
         var path = CreateCurrentVersionIndex("resilience_partial");
         DowngradeVersionByte(path, "*.fln", 0);
+        string segmentId = Assert.Single(IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.SegmentIds);
 
         var handlerDescriptor = CreateHandlerDescriptor(
             "unit-test.handler.throw", "unit-test.handler.family", ".zzfail",
@@ -234,7 +241,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
             .AddBuiltIns()
             .Add(new CodecFamilyDescriptor("unit-test.handler.family", "handler family", [handlerDescriptor]))
             .Build();
-        WriteLegacyEnvelope(Path.Combine(path, "orphan.zzfail"), 1, [42]);
+        WriteLegacyEnvelope(Path.Combine(path, segmentId + ".zzfail"), 1, [42]);
 
         var sourceBefore = SnapshotSourceFiles(path);
         var originalCommit = IndexFileInspector.FindCommitFiles(path)[0];
@@ -250,7 +257,7 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
             });
 
         Assert.False(result.Succeeded);
-        // The segment-file .fln Reframe executed before the orphan handler threw, so it is
+        // The .fln Reframe executed before the handler threw, so it is
         // recorded in ExecutedActions while the .zzfail action is not.
         Assert.Contains(result.ExecutedActions, action => action.FileName!.EndsWith(".fln", StringComparison.Ordinal));
         Assert.DoesNotContain(result.ExecutedActions, action => action.FileName!.EndsWith(".zzfail", StringComparison.Ordinal));
@@ -298,9 +305,39 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         Assert.Equal((byte)11, ReadSingleBodyByte(Path.Combine(path, migratedSegmentId + ".hnd"), handlerDescriptor));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Interrupted-migration resume
-    // ═══════════════════════════════════════════════════
+    [Theory(DisplayName = "Migrate: Files of a segment that no commit uses do not stop a migration")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Migrate_FilesOfAnUnusedSegment_DoNotStopIt(bool damaged)
+    {
+        var path = CreateCurrentVersionIndex("resilience_unused_" + damaged);
+        DowngradeVersionByte(path, "*.fln", 0);
+        string segmentId = Assert.Single(IndexRecovery.RecoverLatestCommit(path, cleanupOrphans: false)!.SegmentIds);
+        foreach (string file in Directory.GetFiles(path, segmentId + ".*"))
+        {
+            // As an interrupted merge leaves them: no commit names the segment, and its metadata was not written yet.
+            if (Path.GetExtension(file) is ".seg")
+                continue;
+            byte[] content = File.ReadAllBytes(file);
+            File.WriteAllBytes(Path.Combine(path, "seg_77" + Path.GetExtension(file)), damaged ? content[..(content.Length / 2)] : content);
+        }
+
+        using var directory = new MMapDirectory(path);
+        var check = IndexValidator.Check(directory, new IndexCheckOptions { Deep = true });
+        Assert.DoesNotContain(check.DetailedIssues, static issue => issue.Severity == IndexCheckSeverity.Error);
+        Assert.Equal(damaged, check.DetailedIssues.Any(static issue => issue.Severity == IndexCheckSeverity.Warning && issue.FileName!.StartsWith("seg_77", StringComparison.Ordinal)));
+        Assert.DoesNotContain(IndexCodecMigrator.Plan(directory).Actions, static action => action.FileName!.StartsWith("seg_77", StringComparison.Ordinal));
+        var result = IndexCodecMigrator.Migrate(directory, new IndexCodecMigrationOptions { DryRun = false });
+
+        Assert.True(result.Succeeded, string.Join("; ", result.Issues.Select(static issue => issue.Message)));
+        Assert.Contains(result.ExecutedActions, static action => action.FileName!.EndsWith(".fln", StringComparison.Ordinal));
+        Assert.Empty(Directory.GetFiles(path, "seg_77*"));
+        AssertIndexReadable(path);
+    }
+
+    #endregion
+
+    #region Interrupted-migration resume
 
     [Theory(DisplayName = "Migrate: Resume recovers from a stale marker")]
     [InlineData(IndexMigrationState.Prepared)]
@@ -400,9 +437,9 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         AssertIndexReadable(path);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Staging directory hygiene
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Staging directory hygiene
 
     [Fact(DisplayName = "Migrate: Staging directory excludes write.lock and the recovery marker")]
     public void Migrate_Staging_ExcludesWriteLockAndMarker()
@@ -435,14 +472,15 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
             file => Path.GetFileName(file) == IndexMigrationRecovery.MarkerFileName);
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Validation-before with a legacy-envelope term dictionary
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Validation-before with a legacy-envelope term dictionary
 
     [Fact(DisplayName = "Migrate: Validation-before proceeds with a legacy-envelope term dictionary")]
     public void Migrate_ValidateBefore_LegacyEnvelopeTermDictionary()
     {
         var path = CreateIndexWithMultipleDocuments("resilience_val_legacy_dic");
+        string[] before = Describe(path);
         DowngradeVersionByte(path, "*.dic", 0);
 
         var result = IndexCodecMigrator.Migrate(
@@ -458,11 +496,12 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
             string.Join("; ", result.Issues.Select(issue => $"{issue.Code}: {issue.Message}")));
         Assert.Equal(CodecConstants.TermDictionaryVersion, ReadVersionByte(path, "*.dic"));
         AssertIndexReadable(path, "document");
+        Assert.Equal(before, Describe(path));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Recovery marker edge states
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Recovery marker edge states
 
     [Fact(DisplayName = "Recovery: GetState with no marker returns the None defaults")]
     public void Recovery_GetState_NoMarker_ReturnsNoneDefaults()
@@ -485,11 +524,17 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
     public void Recovery_RollBack_NoneState_NoOp()
     {
         var path = Path.Combine(_fixture.Path, "recovery_rollback_none");
-        Directory.CreateDirectory(path);
+        Directory.CreateDirectory(Path.Combine(path, "folder"));
+        File.WriteAllText(Path.Combine(path, "segments_1"), "commit");
+        File.WriteAllText(Path.Combine(path, "folder", "notes.txt"), "notes");
 
         IndexMigrationRecovery.RollBack(path);
 
-        Assert.False(File.Exists(Path.Combine(path, IndexMigrationRecovery.MarkerFileName)));
+        Assert.Equal(
+            [Path.Combine(path, "folder"), Path.Combine(path, "folder", "notes.txt"), Path.Combine(path, "segments_1")],
+            Directory.GetFileSystemEntries(path, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+        Assert.Equal("commit", File.ReadAllText(Path.Combine(path, "segments_1")));
+        Assert.Equal("notes", File.ReadAllText(Path.Combine(path, "folder", "notes.txt")));
     }
 
     [Fact(DisplayName = "Recovery: RollBack on a Published marker throws")]
@@ -507,9 +552,9 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         Assert.True(File.Exists(Path.Combine(path, IndexMigrationRecovery.MarkerFileName)));
     }
 
-    // ═══════════════════════════════════════════════════
-    //  Helpers
-    // ═══════════════════════════════════════════════════
+    #endregion
+
+    #region Helpers
 
     private string CreateCurrentVersionIndex(string name, bool includeInt64DocValues = false)
     {
@@ -566,6 +611,24 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
 
         writer.Commit();
         return path;
+    }
+
+    private sealed class StagingAtSyncFileSystem(string indexDirectory, string stagingDirectory) : IPlatformFileSystem
+    {
+        public List<bool> StagingAtSync { get; } = [];
+
+        public void SyncFile(string path)
+        {
+        }
+
+        public DirectorySyncResult SyncDirectory(string path)
+        {
+            if (Path.GetFullPath(path) == Path.GetFullPath(indexDirectory))
+                StagingAtSync.Add(Directory.Exists(stagingDirectory));
+            return DirectorySyncResult.Succeeded;
+        }
+
+        public bool IsTransient(Exception exception) => false;
     }
 
     private sealed class FailOnceAfterCommitRenameFileSystem(string indexDirectory, string commitFileName) : IPlatformFileSystem
@@ -738,6 +801,12 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         stream.Write(body);
     }
 
+    private static string[] Describe(string indexPath)
+    {
+        using var directory = new MMapDirectory(indexPath);
+        return IndexDescription.OfOneSegment(directory);
+    }
+
     private static void AssertIndexReadable(string indexPath, string term = "hello")
     {
         using var directory = new MMapDirectory(indexPath);
@@ -887,15 +956,16 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         };
     }
 
+    /// <summary>Every file with a hash of its content.</summary>
     private static string[] SnapshotSourceFiles(string path)
         => Directory.GetFiles(path)
             .OrderBy(static file => file, StringComparer.Ordinal)
+            .Select(static file => $"{file} {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)))}")
             .ToArray();
 
     private static string[] SnapshotSourceFilesWithoutMarker(string path)
-        => Directory.GetFiles(path)
-            .Where(static file => Path.GetFileName(file) != IndexMigrationRecovery.MarkerFileName)
-            .OrderBy(static file => file, StringComparer.Ordinal)
+        => SnapshotSourceFiles(path)
+            .Where(static file => !file.Contains(Path.DirectorySeparatorChar + IndexMigrationRecovery.MarkerFileName + " ", StringComparison.Ordinal))
             .ToArray();
 
     private sealed class ThrowingMigrationHandler : ICodecFileMigrationHandler
@@ -917,4 +987,6 @@ public sealed class IndexCodecMigratorResilienceTests : IClassFixture<TestDirect
         public void Migrate(IndexInput sourceBody, IndexOutput targetBody)
             => targetBody.WriteByte(checked((byte)(sourceBody.ReadByte() + 1)));
     }
+
+    #endregion
 }

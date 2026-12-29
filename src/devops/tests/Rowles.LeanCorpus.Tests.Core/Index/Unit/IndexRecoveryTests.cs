@@ -78,6 +78,12 @@ public sealed class IndexRecoveryTests : IClassFixture<TestDirectoryFixture>
             () => IndexRecovery.RecoverLatestCommit(dir, cleanupOrphans: false));
 
         Assert.Contains("corrupt", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("commit records generation 1", exception.Message, StringComparison.Ordinal);
+
+        // The same commit under its own name is read.
+        WriteCommit(dir, "segments_1", 1, []);
+        File.Delete(Path.Combine(dir, "segments_2"));
+        Assert.Equal(1, IndexRecovery.RecoverLatestCommit(dir, cleanupOrphans: false)!.Generation);
     }
 
     [Fact]
@@ -141,12 +147,13 @@ public sealed class IndexRecoveryTests : IClassFixture<TestDirectoryFixture>
         File.WriteAllText(Path.Combine(dir, "orphan_99.seg"), "fake");
         File.WriteAllText(Path.Combine(dir, "orphan_99.dic"), "fake");
 
+        string[] before = Contents();
+
         Assert.Throws<InvalidDataException>(
             () => IndexRecovery.RecoverLatestCommit(dir, cleanupOrphans: false));
 
-        Assert.True(File.Exists(Path.Combine(dir, "segments_9.tmp")));
-        Assert.True(File.Exists(Path.Combine(dir, "segments_5.pending")));
-        Assert.True(File.Exists(Path.Combine(dir, "orphan_99.seg")));
-        Assert.True(File.Exists(Path.Combine(dir, "orphan_99.dic")));
+        Assert.Equal(before, Contents());
+
+        string[] Contents() => [.. Directory.GetFiles(dir).Order(StringComparer.Ordinal).Select(static file => $"{Path.GetFileName(file)}: {File.ReadAllText(file)} {File.GetLastWriteTimeUtc(file):O}")];
     }
 }

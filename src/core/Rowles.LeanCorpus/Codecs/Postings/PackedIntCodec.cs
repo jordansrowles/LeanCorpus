@@ -178,6 +178,9 @@ public static class PackedIntCodec
 
         if (numBits is < 1 or > 32)
             throw new ArgumentOutOfRangeException(nameof(numBits), "Bit width must be between 1 and 32.");
+        // The vector routes read a whole block without looking at the length again.
+        if (input.Length < numBits * (BlockSize / 8))
+            throw new ArgumentException($"Input must hold {numBits * (BlockSize / 8)} bytes for {BlockSize} values of {numBits} bits.", nameof(input));
 
         if (Vector128.IsHardwareAccelerated)
         {

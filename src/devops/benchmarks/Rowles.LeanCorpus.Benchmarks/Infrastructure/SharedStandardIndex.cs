@@ -54,15 +54,14 @@ internal static class SharedStandardIndex
     /// <summary>Cached document bodies, shared across all standard-search suites.</summary>
     private static string[] _documents = [];
 
-    // ── LeanCorpus ──
-
+    // LeanCorpus
     /// <summary>Path to the on-disk LeanCorpus MMapDirectory index.</summary>
     private static string _leanIndexPath = string.Empty;
 
     private static LeanMMapDirectory? _leanDirectory;
     private static LeanIndexSearcher? _leanSearcher;
 
-    // ── Lucene.NET ──
+    #region Lucene.NET
 
     private static string _luceneIndexPath = string.Empty;
     private static LuceneMMapDirectory? _luceneDirectory;
@@ -81,7 +80,9 @@ internal static class SharedStandardIndex
     private static string _luceneDirichletIndexPath = string.Empty;
     private static string _luceneJelinekMercerIndexPath = string.Empty;
 
-    // ── Public API ──
+    #endregion
+
+    #region Public API
 
     /// <summary>Document count currently loaded.</summary>
     public static int DocCount => _docCount;
@@ -148,7 +149,7 @@ internal static class SharedStandardIndex
             _ownsIndexDirectories = true;
             _documents = BenchmarkData.BuildDocuments(docCount);
 
-            // ── LeanCorpus index ──
+            // LeanCorpus index
             _leanIndexPath = Path.Combine(
                 BenchmarkHelpers.TempRoot,
                 $"leancorpus-shared-stdidx-{Guid.NewGuid():N}");
@@ -180,7 +181,7 @@ internal static class SharedStandardIndex
                 _leanSearcher = new LeanIndexSearcher(_leanDirectory);
                 RunSearchPreflight(docCount);
 
-                // ── Lucene.NET index ──
+                // Lucene.NET index
                 _luceneIndexPath = Path.Combine(
                     BenchmarkHelpers.TempRoot,
                     $"lucenenet-shared-stdidx-{Guid.NewGuid():N}");
@@ -969,4 +970,6 @@ internal static class SharedStandardIndex
             "jelinek-mercer" => Bval08JelinekMercerProfile,
             _ => throw new ArgumentOutOfRangeException(nameof(modelId), modelId, "Unknown BVAL-08 similarity model.")
         };
+
+    #endregion
 }

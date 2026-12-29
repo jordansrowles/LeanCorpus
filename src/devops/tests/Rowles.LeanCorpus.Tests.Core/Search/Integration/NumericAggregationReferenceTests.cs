@@ -176,6 +176,7 @@ public sealed class NumericAggregationReferenceTests : IClassFixture<NumericAggr
     [InlineData(0, -9.3e18)]
     [InlineData(0, 100_000)]
     [InlineData(double.MinValue, double.MaxValue)]
+    [InlineData(18014398509481984d, 18014398509481984d)] // Two to the power of 54, where the next whole number has no value of its own.
     public void Histogram_TooWide_IsRefused(double first, double second)
     {
         var state = new HistogramAggregationState(new AggregationRequest("h", "f", AggregationType.Histogram) { HistogramInterval = 1 });

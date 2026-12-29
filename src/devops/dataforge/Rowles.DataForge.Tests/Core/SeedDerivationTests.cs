@@ -42,6 +42,8 @@ public sealed class SeedDerivationTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => DataForgeSeedDerivation.Derive(1, new string('a', 129), 1, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => DataForgeSeedDerivation.Derive(1, "profile", 1, 0, new string('a', 65)));
+        Assert.ThrowsAny<ArgumentException>(() => DataForgeSeedDerivation.Derive(1, "", 1, 0));
+        Assert.ThrowsAny<ArgumentException>(() => DataForgeSeedDerivation.Derive(1, null!, 1, 0));
     }
 
     [Theory]

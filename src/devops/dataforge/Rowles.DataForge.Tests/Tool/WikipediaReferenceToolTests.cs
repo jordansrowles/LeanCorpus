@@ -392,6 +392,9 @@ public sealed class WikipediaReferenceToolTests
             Assert.Equal(File.ReadAllBytes(Path.Combine(first, "records.ndjson")), File.ReadAllBytes(Path.Combine(second, "records.ndjson")));
             Assert.Equal(File.ReadAllBytes(Path.Combine(first, "manifest.json")), File.ReadAllBytes(Path.Combine(second, "manifest.json")));
             Assert.Equal(File.ReadAllBytes(Path.Combine(first, "LICENSES", "attribution.txt")), File.ReadAllBytes(Path.Combine(second, "LICENSES", "attribution.txt")));
+            // The evidence of the build also has how long it took and the memory it used, and nothing else that differs.
+            Assert.Equal(Evidence(first), Evidence(second));
+            Assert.Equal(Files(first), Files(second));
             Assert.Equal(2, firstResult.SelectedCount);
             Assert.Equal(2, WikipediaReferenceVerifier.Verify(first, 2).RecordCount);
 
@@ -400,6 +403,11 @@ public sealed class WikipediaReferenceToolTests
             Directory.Delete(cache, recursive: true);
             Assert.Equal(firstResult.Manifest.ContentSha256, WikipediaReferenceVerifier.Verify(copied, 2).ContentSha256);
         });
+        static string[] Files(string directory) => [.. Directory.GetFiles(directory, "*", SearchOption.AllDirectories)
+            .Select(file => Path.GetRelativePath(directory, file)).Order(StringComparer.Ordinal)];
+
+        static string[] Evidence(string directory) => [.. File.ReadAllLines(Path.Combine(directory, "build-evidence.json"))
+            .Where(static line => !line.Contains("Milliseconds", StringComparison.Ordinal) && !line.Contains("PeakManagedBytes", StringComparison.Ordinal))];
     }
 
     [Fact]
@@ -668,5 +676,92 @@ public sealed class WikipediaReferenceToolTests
     private sealed class StubHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(request, cancellationToken);
+    }
+
+    [Fact]
+    public void Keeps_what_arrived_when_a_download_is_cancelled_part_way()
+    {
+        WithTempDirectory(root =>
+        {
+            var path = Path.Combine(root, WikipediaReferenceContract.IndexFilename);
+            using var cancellation = new CancellationTokenSource();
+            using (var client = new HttpClient(new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                   {
+                       Content = new StreamContent(new CancellingStream(Encoding.ASCII.GetBytes("first "), cancellation))
+                   }))))
+                Assert.ThrowsAny<OperationCanceledException>(() => new WikipediaReferenceDownloader(client).DownloadVerifiedFileAsync(
+                    WikipediaReferenceContract.IndexFilename, path, 12, Sha1("first second"), false, cancellation.Token).GetAwaiter().GetResult());
+            Assert.Equal("first ", File.ReadAllText(path + ".partial", Encoding.ASCII));
+            Assert.False(File.Exists(path));
+
+            // The next call asks for the rest only.
+            using (var client = new HttpClient(new StubHandler((request, _) =>
+                   {
+                       Assert.Equal("bytes=6-", request.Headers.Range?.ToString());
+                       var response = Response(HttpStatusCode.PartialContent, "second");
+                       response.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(6, 11, 12);
+                       return Task.FromResult(response);
+                   })))
+                new WikipediaReferenceDownloader(client).DownloadVerifiedFileAsync(
+                    WikipediaReferenceContract.IndexFilename, path, 12, Sha1("first second"), false, CancellationToken.None).GetAwaiter().GetResult();
+            Assert.Equal("first second", File.ReadAllText(path, Encoding.ASCII));
+            Assert.False(File.Exists(path + ".partial"));
+        });
+    }
+
+    /// <summary>Gives its bytes, and cancels when more are asked for.</summary>
+    private sealed class CancellingStream(byte[] bytes, CancellationTokenSource cancellation) : MemoryStream(bytes)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Position == Length)
+                await cancellation.CancelAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+            return await base.ReadAsync(buffer, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public void Page_text_is_kept_up_to_the_limit_and_not_past_it()
+    {
+        const int limit = 4 * 1024 * 1024;
+        Assert.Equal(limit, ParsePage(Page(limit), 11).RawText!.Length);
+        Assert.Null(ParsePage(Page(limit + 1), 11).RawText);
+
+        // Text four times as long costs no more memory to read: it is dropped at the limit.
+        string twice = Page(2 * limit), eight = Page(8 * limit);
+        long small = Allocated(twice), large = Allocated(eight);
+        Assert.InRange(large, 0, small + limit);
+
+        static string Page(int length) =>
+            $"<page><title>T</title><ns>0</ns><id>11</id><revision><id>1</id><timestamp>2026-09-01T00:00:00Z</timestamp><text>{new string('x', length)}</text></revision></page>";
+
+        static long Allocated(string xml)
+        {
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Assert.True(Assert.Single(WikipediaPageXmlParser.Parse(stream, new HashSet<ulong> { 11 })).RawTextTooLarge);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+    }
+
+    [Fact]
+    public void Reference_verifier_rejects_changed_support_files()
+    {
+        WithTempDirectory(root =>
+        {
+            var reference = BuildMiniatureReference(root);
+            foreach (var (file, key) in new[] { ("CC-BY-SA-4.0.txt", "licenceFileSha256"), ("attribution.txt", "attributionFileSha256") })
+            {
+                // Another text under the old hash, and then under its own.
+                var copy = CopyForMutation(reference, root, "changed-" + key);
+                var path = Path.Combine(copy, "LICENSES", file);
+                File.WriteAllText(path, "Anything goes.\n");
+                Assert.Contains("hash mismatch", Assert.Throws<InvalidDataException>(() => WikipediaReferenceVerifier.Verify(copy, 2)).Message, StringComparison.Ordinal);
+                RewriteSourceValue(copy, key, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant());
+                Assert.Contains(file.StartsWith("CC", StringComparison.Ordinal) ? "legal text" : "required line",
+                    Assert.Throws<InvalidDataException>(() => WikipediaReferenceVerifier.Verify(copy, 2)).Message, StringComparison.Ordinal);
+            }
+        });
     }
 }

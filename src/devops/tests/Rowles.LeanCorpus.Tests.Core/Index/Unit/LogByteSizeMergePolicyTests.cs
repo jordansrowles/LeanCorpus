@@ -16,8 +16,17 @@ public sealed class LogByteSizeMergePolicyTests
     public void DefaultConstructor_UsesDefaults()
     {
         var policy = new LogByteSizeMergePolicy();
-        // Verify it can be constructed without exceptions
-        Assert.NotNull(policy);
+
+        Assert.Empty(policy.FindMerges(Segments(9, 100), EmptyProtected));
+        Assert.Equal(10, policy.FindMerges(Segments(10, 100), EmptyProtected).Count);
+
+        // A segment counts as 256 bytes for each document: up to 1 MiB they are one group, and 2 MiB starts the next.
+        const int mebibyte = 4096;
+        Assert.Equal(10, policy.FindMerges([.. Segments(5, 1), .. Segments(5, mebibyte, "b")], EmptyProtected).Count);
+        Assert.Empty(policy.FindMerges([.. Segments(5, 1), .. Segments(5, 2 * mebibyte, "b")], EmptyProtected));
+
+        static List<SegmentInfo> Segments(int count, int documents, string name = "a") =>
+            [.. Enumerable.Range(0, count).Select(i => MakeSegment(name + i, documents))];
     }
 
     [Fact(DisplayName = "LogByteSizeMergePolicy: Custom threshold and minMergeMB are accepted")]
@@ -68,8 +77,8 @@ public sealed class LogByteSizeMergePolicyTests
         };
 
         var result = policy.FindMerges(segments, EmptyProtected);
-        Assert.NotEmpty(result);
-        Assert.Equal(3, result.Count);
+        // The smallest first.
+        Assert.Equal(["s1", "s3", "s2"], result.Select(static segment => segment.SegmentId));
     }
 
     [Fact(DisplayName = "LogByteSizeMergePolicy: Returns at most mergeThreshold segments")]
@@ -137,8 +146,12 @@ public sealed class LogByteSizeMergePolicyTests
         };
 
         var result = policy.FindMerges(segments, EmptyProtected);
-        Assert.NotEmpty(result); // both in bucket 0, same doc count
-        Assert.Equal(2, result.Count);
+        Assert.Equal(["s1", "s2"], result.Select(static segment => segment.SegmentId));
+
+        // Without a lowest size, only segments of no size at all stay in the first group.
+        policy = new LogByteSizeMergePolicy(mergeThreshold: 2, minMergeMB: 1.0 / 1024 / 1024);
+        Assert.Equal(2, policy.FindMerges(segments, EmptyProtected).Count);
+        Assert.Empty(policy.FindMerges([MakeSegment("s1", 0), MakeSegment("s2", 1)], EmptyProtected));
     }
 
     [Fact(DisplayName = "LogByteSizeMergePolicy: Implements IMergePolicy")]

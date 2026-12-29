@@ -86,13 +86,8 @@ public sealed class StemTokenFilter : ISpanTokenFilter, IReusableAnalysisFilter
                     $"within {maxSize} characters. A stem may be at most 8 times the word length plus 64 characters (see ISpanStemmer.Stem).");
             }
 
-            // When len == text.Length with KStemmer, the word was explicitly
-            // returned unchanged — skip the redundant SequenceEqual scan.
-            if (len == text.Length && ks is not null)
-            {
-                sink.Add(text, startOffset, endOffset, type, positionIncrement, payload);
-            }
-            else if (len == text.Length && buf[..len].SequenceEqual(text))
+            // A stem can be as long as its word and still be another one: "foot" for "feet".
+            if (len == text.Length && buf[..len].SequenceEqual(text))
             {
                 sink.Add(text, startOffset, endOffset, type, positionIncrement, payload);
             }

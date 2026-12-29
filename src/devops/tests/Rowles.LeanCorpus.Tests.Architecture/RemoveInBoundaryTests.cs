@@ -33,6 +33,8 @@ public sealed class RemoveInBoundaryTests
         Assert.Equal("all", (string?)reference.Attribute("PrivateAssets"));
         Assert.Contains(project.Descendants("CompilerVisibleProperty"), property => (string?)property.Attribute("Include") == "Version");
         Assert.Empty(project.Descendants("PackageReference"));
+        // Nothing switches either of them off.
+        Assert.All(source.AncestorsAndSelf().Concat(reference.AncestorsAndSelf()), static element => Assert.Null(element.Attribute("Condition")));
     }
 
     [Fact]
@@ -48,6 +50,20 @@ public sealed class RemoveInBoundaryTests
         var generator = XDocument.Load(RepositoryPaths.FromRoot("src", "core", "Rowles.LeanCorpus.SourceGen", "Rowles.LeanCorpus.SourceGen.csproj"));
         Assert.DoesNotContain(generator.Descendants("ProjectReference"), item =>
             ((string?)item.Attribute("Include"))?.Contains("Rowles.LeanCorpus.Analysers", StringComparison.Ordinal) == true);
+        // Whoever else refers to it does so as an analyser only.
+        string[] shipping = new[] { "core", "server" }
+            .SelectMany(static area => Directory.EnumerateFiles(RepositoryPaths.FromRoot("src", area), "*.csproj", SearchOption.AllDirectories))
+            .Where(static path => !path.Replace('\\', '/').Contains("/src/server/devops/", StringComparison.Ordinal)).ToArray();
+        Assert.True(shipping.Length > 10, $"Only {shipping.Length} projects.");
+        Assert.All(shipping, static path => Assert.All(
+            XDocument.Load(path).Descendants("ProjectReference")
+                .Where(static item => ((string?)item.Attribute("Include"))!.Contains("Rowles.LeanCorpus.Analysers", StringComparison.Ordinal)),
+            static item =>
+            {
+                Assert.Equal("Analyzer", (string?)item.Attribute("OutputItemType"));
+                Assert.Equal("false", (string?)item.Attribute("ReferenceOutputAssembly"));
+                Assert.Equal("all", (string?)item.Attribute("PrivateAssets"));
+            }));
     }
 
     [Fact]

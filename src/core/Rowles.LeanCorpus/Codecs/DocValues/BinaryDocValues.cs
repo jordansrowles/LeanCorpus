@@ -13,7 +13,7 @@ internal static class BinaryDocValuesWriter
 
     public static void Write(
         string filePath,
-        IReadOnlyDictionary<string, IReadOnlyList<byte[]>?[]> fields,
+        IReadOnlyCollection<KeyValuePair<string, IReadOnlyList<byte[]>?[]>> fields,
         int docCount,
         bool durable = false)
     {

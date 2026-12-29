@@ -47,71 +47,33 @@ public sealed class NamespaceContractTests
             "Rowles.LeanCorpus.Search.Geo",
             typeof(IGeoGeometry), typeof(GeoPoint), typeof(GeoRectangle), typeof(GeoCircle),
             typeof(GeoLineString), typeof(GeoPolygon), typeof(GeoGeometryCollection),
-            typeof(GeoEncodingUtils), typeof(GeoBoundingBoxQuery), typeof(GeoDistanceQuery));
+            typeof(GeoEncodingUtils), typeof(GeoBoundingBoxQuery), typeof(GeoDistanceQuery), typeof(GeoShapeQuery));
         AssertPublicSpatialTypes(
             "Rowles.LeanCorpus.Search.XY",
             typeof(IXYGeometry), typeof(XYPoint), typeof(XYRectangle), typeof(XYCircle),
-            typeof(XYLineString), typeof(XYPolygon), typeof(XYGeometryCollection), typeof(XYEncodingUtils));
+            typeof(XYLineString), typeof(XYPolygon), typeof(XYGeometryCollection), typeof(XYEncodingUtils),
+            typeof(XYBoundingBoxQuery), typeof(XYDistanceQuery), typeof(XYShapeQuery));
+
+        // A new one belongs there too, unless it is a field of a document, an aggregation or a simplifier.
+        RuleAssert.Empty("Public spatial types outside the public spatial namespaces:", ArchitectureContext.CoreAssembly.GetExportedTypes()
+            .Where(static type => type.Name.TrimStart('I').StartsWith("Geo", StringComparison.Ordinal) || type.Name.TrimStart('I').StartsWith("XY", StringComparison.Ordinal))
+            .Where(static type => !typeof(IField).IsAssignableFrom(type))
+            .Where(static type => type.Namespace is not ("Rowles.LeanCorpus.Search.Geo" or "Rowles.LeanCorpus.Search.XY" or "Rowles.LeanCorpus.Search.Aggregations" or "Rowles.LeanCorpus.Search.Spatial"))
+            .Select(static type => type.FullName ?? type.Name));
     }
 
     [Fact]
-    public void Packed_bkd_subsystem_contracts_must_remain_internal_in_the_root_namespace()
+    public void Packed_bkd_types_must_remain_internal()
     {
         const string namespaceName = "Rowles.LeanCorpus.Codecs.PackedBkd";
-        string[] typeNames =
-        [
-            "PackedBkdConfig",
-            "PackedBkdBuildOptions",
-            "PackedBkdFieldBuffer",
-            "PackedBkdReader",
-            "PackedBkdWriter",
-            "PackedBkdFieldMetadata",
-            "PackedBkdTraversalStats",
-            "PackedBkdCellRelation",
-            "IPackedBkdIntersectVisitor",
-            "PackedBkdCodecFiles",
-        ];
+        var types = ArchitectureContext.CoreAssembly.GetTypes()
+            .Where(static type => type.Namespace is namespaceName or namespaceName + ".Internal")
+            .ToArray();
 
-        var failures = typeNames
-            .Select(typeName => (TypeName: typeName, Type: ArchitectureContext.CoreAssembly.GetType($"{namespaceName}.{typeName}")))
-            .Where(static item => item.Type is null || item.Type.IsVisible || item.Type.Namespace != namespaceName)
-            .Select(static item => item.Type is null
-                ? $"{namespaceName}.{item.TypeName} is missing"
-                : $"{item.Type.FullName} must be non-public in {namespaceName}");
-
-        RuleAssert.Empty("Packed BKD subsystem contracts must remain internal:", failures);
-    }
-
-    [Fact]
-    public void Packed_bkd_implementation_helpers_must_remain_internal()
-    {
-        const string namespaceName = "Rowles.LeanCorpus.Codecs.PackedBkd.Internal";
-        string[] typeNames =
-        [
-            "IPackedBkdRecordSource",
-            "PackedBkdBuildMemoryTracker",
-            "PackedBkdBuilder",
-            "PackedBkdBuiltField",
-            "PackedBkdDocumentCounter",
-            "PackedBkdFieldCursor",
-            "PackedBkdFieldNameComparer",
-            "PackedBkdFormat",
-            "PackedBkdLeafDataStore",
-            "PackedBkdLeafEncoder",
-            "PackedBkdMemoryRecordSource",
-            "PackedBkdOrderedMemoryRecordSource",
-            "PackedBkdSpillRecordStore",
-            "PackedBkdTreeMath",
-        ];
-
-        var failures = typeNames
-            .Select(typeName => (TypeName: typeName, Type: ArchitectureContext.CoreAssembly.GetType($"{namespaceName}.{typeName}")))
-            .Where(static item => item.Type is null || item.Type.IsVisible || item.Type.Namespace != namespaceName)
-            .Select(static item => item.Type is null
-                ? $"{namespaceName}.{item.TypeName} is missing"
-                : $"{item.Type.FullName} must be non-public in {namespaceName}");
-
-        RuleAssert.Empty("Packed BKD implementation helpers must remain internal:", failures);
+        Assert.Contains(types, static type => type is { Name: "PackedBkdReader", Namespace: namespaceName });
+        Assert.Contains(types, static type => type is { Name: "PackedBkdBuilder", Namespace: namespaceName + ".Internal" });
+        RuleAssert.Empty("Packed BKD types must not be public:",
+            types.Where(static type => type.IsVisible).Select(static type => type.FullName ?? type.Name));
     }
 
     [Fact]

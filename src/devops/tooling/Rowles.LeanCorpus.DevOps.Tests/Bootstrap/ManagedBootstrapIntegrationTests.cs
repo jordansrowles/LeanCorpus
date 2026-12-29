@@ -25,7 +25,7 @@ public sealed class ManagedBootstrapIntegrationTests : IClassFixture<ManagedBoot
             var run = new ManagedBootstrapTestFixture.ScriptRun(
                 1,
                 new string('o', 32 * 1024),
-                "Exception: simulated PowerShell failure\nAuthorization: Bearer diagnostic-secret-value\n")
+                "Exception: simulated PowerShell failure\nAuthorization: Bearer diagnostic-secret-value\nNUGET_API_KEY=assigned-value-123\nghp_" + new string('a', 36) + "\n")
             {
                 Command = "pwsh -File /tmp/devops.ps1 bootstrap",
                 WorkingDirectory = "/tmp/checkout with spaces",
@@ -49,6 +49,9 @@ public sealed class ManagedBootstrapIntegrationTests : IClassFixture<ManagedBoot
             Assert.Contains("<redacted>", diagnostic, StringComparison.Ordinal);
             Assert.Contains("output truncated", diagnostic, StringComparison.Ordinal);
             Assert.DoesNotContain("diagnostic-secret-value", diagnostic, StringComparison.Ordinal);
+            Assert.DoesNotContain("assigned-value-123", diagnostic, StringComparison.Ordinal);
+            Assert.DoesNotContain("ghp_a", diagnostic, StringComparison.Ordinal);
+            Assert.Contains("<redacted-token>", diagnostic, StringComparison.Ordinal);
         }
         finally
         {
@@ -199,14 +202,14 @@ public sealed class ManagedBootstrapIntegrationTests : IClassFixture<ManagedBoot
     }
 
     [Theory]
-    [InlineData("tool-restore")]
-    [InlineData("restore")]
-    [InlineData("build")]
-    [InlineData("test")]
-    [InlineData("publish")]
-    [InlineData("staged-help")]
-    [InlineData("promoted-help")]
-    public async Task FailedBootstrapStagesPreserveThePreviousHostAndManifest(string failureStage)
+    [InlineData("tool-restore", "Repository tool restore failed")]
+    [InlineData("restore", "Restoring the managed DevOps test project graph in locked mode failed with exit code 32")]
+    [InlineData("build", "failed with exit code 33")]
+    [InlineData("test", "Running the managed DevOps test suite before publish failed with exit code 35")]
+    [InlineData("publish", "failed with exit code 34")]
+    [InlineData("staged-help", "Staged managed host --help probe failed with exit code 17")]
+    [InlineData("promoted-help", "Promoted managed host --help probe failed with exit code 18")]
+    public async Task FailedBootstrapStagesPreserveThePreviousHostAndManifest(string failureStage, string message)
     {
         using var checkout = await TemporaryCheckout.CreateAsync(_fixture);
         var previous = checkout.WritePreviousInstallation();
@@ -217,6 +220,7 @@ public sealed class ManagedBootstrapIntegrationTests : IClassFixture<ManagedBoot
         });
 
         AssertProcessFailed(run);
+        AssertProcessCombinedOutputContains(run, message, StringComparison.Ordinal);
         var cancellationToken = TestContext.Current.CancellationToken;
         Assert.Equal("previous apphost sentinel", await File.ReadAllTextAsync(previous.HostPath, cancellationToken));
         Assert.Equal("previous manifest sentinel", await File.ReadAllTextAsync(previous.ManifestPath, cancellationToken));
@@ -248,7 +252,9 @@ public sealed class ManagedBootstrapIntegrationTests : IClassFixture<ManagedBoot
             var run = await _fixture.RunScriptAsync(checkout, ["bootstrap"]);
 
             AssertProcessFailed(run);
-            AssertProcessCombinedOutputContains(run, "devops", StringComparison.OrdinalIgnoreCase);
+            // The staged host was built and tried; only its promotion failed.
+            AssertProcessCombinedOutputContains(run, "Staged managed host --version probe", StringComparison.Ordinal);
+            Assert.False(File.Exists(checkout.ExecutablePath));
             Assert.True(Directory.Exists(checkout.ExecutablePath));
             Assert.Equal("previous manifest sentinel", await File.ReadAllTextAsync(checkout.ManifestPath, TestContext.Current.CancellationToken));
         }
@@ -353,11 +359,7 @@ public sealed class ManagedBootstrapIntegrationTests : IClassFixture<ManagedBoot
         using var checkout = await TemporaryCheckout.CreateAsync(_fixture, includeDotNet: false, initialiseGit: false);
         checkout.InstallStubHost();
         WriteManifest(checkout.Root, checkout.ExecutablePath, checkout.ManifestPath);
-        if (mutation is "modified-template" or "modified-resource" or "added-resource" or "deleted-resource" or "renamed-resource")
-        {
-            var baseline = await _fixture.RunScriptAsync(checkout, ["--help"]);
-            AssertProcessExitCode(0, baseline);
-        }
+        AssertProcessExitCode(0, await _fixture.RunScriptAsync(checkout, ["--help"]));
 
         switch (mutation)
         {
@@ -487,28 +489,34 @@ public sealed class ManagedBootstrapIntegrationTests : IClassFixture<ManagedBoot
         using (var checkout = await TemporaryCheckout.CreateAsync(_fixture, initialiseGit: false))
         {
             var path = checkout.FakeBin;
+            string[] before = Files(checkout.Root);
             var run = await _fixture.RunScriptAsync(checkout, ["bootstrap"], pathOverride: path);
             AssertProcessFailed(run);
+            Assert.Equal(before, Files(checkout.Root));
             AssertProcessCombinedOutputContains(run, "Git was not found", StringComparison.Ordinal);
         }
 
         using (var checkout = await TemporaryCheckout.CreateAsync(_fixture, includeDotNet: false))
         {
             checkout.InstallGitWrapper();
+            string[] before = Files(checkout.Root);
             var run = await _fixture.RunScriptAsync(checkout, ["bootstrap"], pathOverride: checkout.FakeBin);
             AssertProcessFailed(run);
+            Assert.Equal(before, Files(checkout.Root));
             AssertProcessCombinedOutputContains(run, ".NET was not found", StringComparison.Ordinal);
         }
 
         using (var checkout = await TemporaryCheckout.CreateAsync(_fixture))
         {
             var restoreCapture = Path.Combine(checkout.Root, "restore-calls.txt");
+            string[] before = Files(checkout.Root);
             var run = await _fixture.RunScriptAsync(checkout, ["bootstrap"], new Dictionary<string, string?>
             {
                 ["BOOTSTRAP_FAKE_FAIL_STAGE"] = "missing-sdk",
                 ["BOOTSTRAP_RESTORE_CAPTURE_PATH"] = restoreCapture
             });
             AssertProcessFailed(run);
+            Assert.Equal(before, Files(checkout.Root));
             AssertProcessCombinedOutputContains(run, "SDK required by global.json was not found", StringComparison.Ordinal);
             Assert.False(File.Exists(restoreCapture));
         }
@@ -516,10 +524,17 @@ public sealed class ManagedBootstrapIntegrationTests : IClassFixture<ManagedBoot
         using (var checkout = await TemporaryCheckout.CreateAsync(_fixture))
         {
             File.Delete(Path.Combine(checkout.Root, "src", "Rowles.LeanCorpus.slnx"));
+            string[] before = Files(checkout.Root);
             var run = await _fixture.RunScriptAsync(checkout, ["bootstrap"]);
             AssertProcessFailed(run);
+            Assert.Equal(before, Files(checkout.Root));
             AssertProcessCombinedOutputContains(run, "not a LeanCorpus checkout", StringComparison.Ordinal);
         }
+
+        // PowerShell keeps a cache of its own in the home folder.
+        static string[] Files(string root) => [.. Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+            .Where(static file => !file.Contains($"{Path.DirectorySeparatorChar}fake home{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Select(static file => $"{file} {new FileInfo(file).Length}").Order(StringComparer.Ordinal)];
     }
 
     [Fact]

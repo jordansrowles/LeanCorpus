@@ -1,6 +1,4 @@
-﻿using System;
-
-namespace Rowles.LeanCorpus.Codecs.CodecKit.Codecs;
+﻿namespace Rowles.LeanCorpus.Codecs.CodecKit.Codecs;
 
 /// <summary>
 /// Describes a dependent field whose codec is created dynamically from a previously decoded field value.

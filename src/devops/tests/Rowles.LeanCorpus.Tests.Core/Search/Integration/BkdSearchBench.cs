@@ -25,16 +25,16 @@ public sealed class BkdSearchBench : IClassFixture<TestDirectoryFixture>
     }
 
     /// <summary>
-    /// Verifies the Numeric Range: Versus Linear Scan scenario.
+    /// Verifies the Numeric Range: Prints The Time Of A Narrow And An Open Range scenario.
     /// </summary>
-    [Fact(DisplayName = "Numeric Range: Versus Linear Scan")]
-    public void NumericRange_Versus_LinearScan()
+    [Fact(DisplayName = "Numeric Range: Prints The Time Of A Narrow And An Open Range")]
+    public void NumericRange_NarrowAndOpen_PrintsTimes()
     {
         const int docCount = 1_000_000;
         const int warmup = 3;
         const int iterations = 10;
 
-        var dir = Path.Combine(_fixture.Path, nameof(NumericRange_Versus_LinearScan));
+        var dir = Path.Combine(_fixture.Path, nameof(NumericRange_NarrowAndOpen_PrintsTimes));
         if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
         Directory.CreateDirectory(dir);
         var mmap = new MMapDirectory(dir);
@@ -81,6 +81,7 @@ public sealed class BkdSearchBench : IClassFixture<TestDirectoryFixture>
         _output.WriteLine($"pruning factor  : {openMs / Math.Max(tightMs, 0.0001):F1}x");
 
         Assert.True(hits > 0);
-        Assert.True(openHits >= hits);
+        Assert.Equal(docCount, openHits);
+        Assert.InRange(hits, docCount / 10 - 5_000, docCount / 10 + 5_000);
     }
 }

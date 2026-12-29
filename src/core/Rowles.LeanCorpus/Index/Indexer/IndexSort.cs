@@ -1,7 +1,4 @@
-﻿using Rowles.LeanCorpus.Document.Fields;
-using Rowles.LeanCorpus.Search.Scoring;
-
-namespace Rowles.LeanCorpus.Index.Indexer;
+﻿namespace Rowles.LeanCorpus.Index.Indexer;
 
 /// <summary>
 /// Defines the sort order applied to documents within a segment at flush time.

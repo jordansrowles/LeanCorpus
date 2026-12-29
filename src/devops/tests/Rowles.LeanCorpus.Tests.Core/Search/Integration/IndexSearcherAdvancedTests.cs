@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 using Rowles.LeanCorpus.Document;
@@ -67,68 +68,38 @@ public sealed class IndexSearcherAdvancedTests : IDisposable
     [Fact(DisplayName = "IndexSearcher: SpanNearQuery In-Order Match Returns Hit")]
     public void Search_SpanNearQuery_InOrderMatch_ReturnsHit()
     {
-        var dir = SubDir("span_near");
-        using var mmap = BuildIndex(dir, "quick brown fox", "brown quick fox");
-        using var searcher = new IndexSearcher(mmap);
+        using var index = SearchIndex.OfTexts("quick brown fox", "brown quick fox", "quick red brown fox");
 
-        var query = new SpanNearQuery(
-            [new SpanTermQuery("body", "quick"), new SpanTermQuery("body", "brown")],
-            slop: 0,
-            inOrder: true);
-
-        var result = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-
-        Assert.True(result.TotalHits > 0);
+        index.AssertFinds(new SpanNearQuery(
+            [new SpanTermQuery("body", "quick"), new SpanTermQuery("body", "brown")], slop: 0, inOrder: true), 0);
     }
 
     [Fact(DisplayName = "IndexSearcher: SpanNearQuery Out-Of-Order Slop Match Returns Hit")]
     public void Search_SpanNearQuery_OutOfOrderSlop_ReturnsHit()
     {
-        var dir = SubDir("span_near_slop");
-        using var mmap = BuildIndex(dir, "quick brown fox");
-        using var searcher = new IndexSearcher(mmap);
+        using var index = SearchIndex.OfTexts("quick brown fox", "quick one two three brown", "brown quick fox");
 
-        var query = new SpanNearQuery(
-            [new SpanTermQuery("body", "brown"), new SpanTermQuery("body", "quick")],
-            slop: 2,
-            inOrder: false);
-
-        var result = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-
-        Assert.True(result.TotalHits > 0);
+        index.AssertFinds(new SpanNearQuery(
+            [new SpanTermQuery("body", "brown"), new SpanTermQuery("body", "quick")], slop: 2, inOrder: false), 0, 2);
     }
 
     [Fact(DisplayName = "IndexSearcher: SpanNearQuery No Match Returns Empty")]
     public void Search_SpanNearQuery_NoMatch_ReturnsEmpty()
     {
-        var dir = SubDir("span_near_empty");
-        using var mmap = BuildIndex(dir, "quick brown fox");
-        using var searcher = new IndexSearcher(mmap);
+        using var index = SearchIndex.OfTexts("quick brown fox");
+        SpanNearQuery QuickThen(string word) => new([new SpanTermQuery("body", "quick"), new SpanTermQuery("body", word)], slop: 0, inOrder: true);
 
-        var query = new SpanNearQuery(
-            [new SpanTermQuery("body", "quick"), new SpanTermQuery("body", "absent")],
-            slop: 0,
-            inOrder: true);
-
-        var result = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-
-        Assert.Equal(0, result.TotalHits);
+        index.AssertFinds(QuickThen("brown"), 0);
+        index.AssertFinds(QuickThen("fox"));
+        index.AssertFinds(QuickThen("absent"));
     }
 
     [Fact(DisplayName = "IndexSearcher: SpanOrQuery Returns Docs Matching Any Clause")]
     public void Search_SpanOrQuery_ReturnsDocsMatchingAnyClause()
     {
-        var dir = SubDir("span_or");
-        using var mmap = BuildIndex(dir, "apple pie", "cherry cake", "banana split");
-        using var searcher = new IndexSearcher(mmap);
+        using var index = SearchIndex.OfTexts("apple pie", "banana split", "cherry cake");
 
-        var query = new SpanOrQuery(
-            new SpanTermQuery("body", "apple"),
-            new SpanTermQuery("body", "cherry"));
-
-        var result = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-
-        Assert.Equal(2, result.TotalHits);
+        index.AssertFinds(new SpanOrQuery(new SpanTermQuery("body", "apple"), new SpanTermQuery("body", "cherry")), 0, 2);
     }
 
     [Fact(DisplayName = "IndexSearcher: SpanOrQuery With No Matching Clauses Returns Empty")]
@@ -150,46 +121,33 @@ public sealed class IndexSearcherAdvancedTests : IDisposable
     [Fact(DisplayName = "IndexSearcher: SpanNotQuery Excludes Only Overlapping Spans")]
     public void Search_SpanNotQuery_ExcludesOnlyOverlappingSpans()
     {
-        var dir = SubDir("span_not");
-        using var mmap = BuildIndex(dir,
-            "apple pie is great",
-            "apple and cherry cake");
-        using var searcher = new IndexSearcher(mmap);
+        using var index = SearchIndex.OfTexts("apple pie tastes great", "apple cherry cake", "apple tart tastes great pie");
+        var apple = new SpanTermQuery("body", "apple");
 
-        var include = new SpanTermQuery("body", "apple");
-        var exclude = new SpanTermQuery("body", "cherry");
-        var query = new SpanNotQuery(include, exclude);
+        // Overlap rule (ADR048): "cherry" lies beside the "apple" span, not on it.
+        index.AssertFinds(new SpanNotQuery(apple, new SpanTermQuery("body", "cherry")), 0, 1, 2);
+        index.AssertFinds(new SpanNotQuery(apple, new SpanTermQuery("body", "apple")));
 
-        var result = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-
-        // Overlap rule (ADR048): "cherry" does not overlap the "apple" span, so both documents match.
-        Assert.Equal(2, result.TotalHits);
-
-        // An exclude span covering the include span removes it.
-        var overlapping = searcher.Search(new SpanNotQuery(include, new SpanTermQuery("body", "apple")), 10, TestContext.Current.CancellationToken);
-        Assert.Equal(0, overlapping.TotalHits);
+        // "pie" lies inside the span from "apple" to "great" of the first document, and after that of the last.
+        var appleToGreat = new SpanNearQuery([apple, new SpanTermQuery("body", "great")], slop: 2, inOrder: true);
+        index.AssertFinds(appleToGreat, 0, 2);
+        index.AssertFinds(new SpanNotQuery(appleToGreat, new SpanTermQuery("body", "pie")), 2);
     }
 
     [Fact(DisplayName = "IndexSearcher: SpanNotQuery With No Include Matches Returns Empty")]
     public void Search_SpanNotQuery_NoIncludeMatches_ReturnsEmpty()
     {
-        var dir = SubDir("span_not_empty");
-        using var mmap = BuildIndex(dir, "cherry cake");
-        using var searcher = new IndexSearcher(mmap);
+        using var index = SearchIndex.OfTexts("cherry cake", "plain cake");
+        var cherry = new SpanTermQuery("body", "cherry");
 
-        var query = new SpanNotQuery(
-            new SpanTermQuery("body", "apple"),
-            new SpanTermQuery("body", "cherry"));
-
-        var result = searcher.Search(query, 10, TestContext.Current.CancellationToken);
-
-        Assert.Equal(0, result.TotalHits);
+        index.AssertFinds(new SpanNotQuery(new SpanTermQuery("body", "cake"), cherry), 0, 1);
+        index.AssertFinds(new SpanNotQuery(new SpanTermQuery("body", "apple"), cherry));
     }
 
     // CollectChildDocsIntoBitArray via BlockJoinQuery with non-TermQuery child
 
-    [Fact(DisplayName = "IndexSearcher: BlockJoinQuery With BooleanQuery Child Uses BitArray Path")]
-    public void Search_BlockJoinQuery_BooleanQueryChild_CollectsViaChildBitArray()
+    [Fact(DisplayName = "IndexSearcher: BlockJoinQuery With BooleanQuery Child Finds The Parents")]
+    public void Search_BlockJoinQuery_BooleanQueryChild_FindsTheParents()
     {
         var dir = SubDir("bjq_bitarray");
         using var mmap = new MMapDirectory(dir);
@@ -201,7 +159,7 @@ public sealed class IndexSearcherAdvancedTests : IDisposable
                 var block = new List<LeanDocument>();
 
                 var child = new LeanDocument();
-                child.Add(new TextField("body", $"child note about topic {i}"));
+                child.Add(new TextField("body", i == 1 ? "child remark" : $"child note about topic {i}"));
                 child.Add(new StringField("type", "child"));
                 block.Add(child);
 
@@ -217,7 +175,6 @@ public sealed class IndexSearcherAdvancedTests : IDisposable
 
         using var searcher = new IndexSearcher(mmap);
 
-        // BooleanQuery child forces the BitArray path (not the fast TermQuery path)
         var childQuery = new BooleanQuery.Builder()
             .Add(new TermQuery("body", "child"), Occur.Must)
             .Add(new TermQuery("body", "note"), Occur.Must)
@@ -226,7 +183,8 @@ public sealed class IndexSearcherAdvancedTests : IDisposable
 
         var result = searcher.Search(bjq, 10, TestContext.Current.CancellationToken);
 
-        Assert.True(result.TotalHits > 0);
+        // Each block is a child and then its parent; the child of the second block is no note.
+        result.AssertDocuments(1, 5);
     }
 
     // ExecuteVectorQuery
@@ -242,7 +200,7 @@ public sealed class IndexSearcherAdvancedTests : IDisposable
             for (int i = 0; i < 5; i++)
             {
                 var doc = new LeanDocument();
-                doc.Add(new VectorField("embedding", new ReadOnlyMemory<float>([i + 1f, 0f, 0f])));
+                doc.Add(new VectorField("embedding", new ReadOnlyMemory<float>([1f, 4f - i, 0f])));
                 writer.AddDocument(doc);
             }
             writer.Commit();
@@ -253,7 +211,8 @@ public sealed class IndexSearcherAdvancedTests : IDisposable
 
         var result = searcher.Search(query, 10, TestContext.Current.CancellationToken);
 
-        Assert.True(result.TotalHits > 0);
+        // The last vector points the same way as the query, each one before it further away.
+        Assert.Equal([4, 3, 2], result.ScoreDocs.Select(static hit => hit.DocId));
     }
 
     [Fact(DisplayName = "IndexSearcher: VectorQuery On Empty Index Returns Empty")]

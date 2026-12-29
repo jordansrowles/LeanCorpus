@@ -16,7 +16,8 @@ public sealed class BenchmarkCaseWarningTests
                   "suites": [ { "benchmarks": [
                     { "displayInfo": "A.'one': DefaultJob", "warnings": [ { "code": "MinIterationTime" }, { "code": "BimodalDistribution" } ] },
                     { "displayInfo": "A.'two': DefaultJob", "warnings": [] },
-                    { "displayInfo": "A.'three': DefaultJob", "warnings": [ { "code": "NoCanonicalStatistics" } ] }
+                    { "displayInfo": "A.'three': DefaultJob", "warnings": [ { "code": "NoCanonicalStatistics" } ] },
+                    { "displayInfo": "A.'three': DefaultJob", "warnings": [ { "code": "BimodalDistribution" } ] }
                   ] } ]
                 }
                 """);
@@ -25,7 +26,8 @@ public sealed class BenchmarkCaseWarningTests
 
             Assert.Equal(["BimodalDistribution", "MinIterationTime"], warnings["A.'one': DefaultJob"]);
             Assert.False(warnings.ContainsKey("A.'two': DefaultJob"));
-            Assert.Equal(["NoCanonicalStatistics"], warnings["A.'three': DefaultJob"]);
+            // Two rows of the same name keep the warnings of both.
+            Assert.Equal(["BimodalDistribution", "NoCanonicalStatistics"], warnings["A.'three': DefaultJob"]);
             Assert.Empty(BenchmarkCaseCoverage.ReadCaseWarnings(path + ".missing"));
         }
         finally

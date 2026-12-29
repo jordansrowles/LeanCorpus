@@ -42,6 +42,8 @@ public sealed class BenchmarkQualificationSummaryCommandServiceTests
         Assert.Equal(SourceCommit, manifest.RootElement.GetProperty("sourceCommit").GetString());
         Assert.Contains("qualification-summary.json", manifest.RootElement.GetProperty("artifacts").EnumerateArray()
             .Select(static item => item.GetString()!), StringComparer.Ordinal);
+        Assert.Equal(await File.ReadAllBytesAsync(outputPath, TestContext.Current.CancellationToken),
+            await File.ReadAllBytesAsync(Path.Combine(result.RunDirectory, "qualification-summary.json"), TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -65,6 +67,8 @@ public sealed class BenchmarkQualificationSummaryCommandServiceTests
         using JsonDocument manifest = JsonDocument.Parse(await File.ReadAllBytesAsync(Path.Combine(result.RunDirectory, "run.json"), TestContext.Current.CancellationToken));
         Assert.Equal("failed", manifest.RootElement.GetProperty("state").GetString());
         Assert.Equal(1, manifest.RootElement.GetProperty("childExitCodes")[0].GetInt32());
+        Assert.Equal(await File.ReadAllBytesAsync(outputPath, TestContext.Current.CancellationToken),
+            await File.ReadAllBytesAsync(Path.Combine(result.RunDirectory, "qualification-summary.json"), TestContext.Current.CancellationToken));
     }
 
     [Fact]

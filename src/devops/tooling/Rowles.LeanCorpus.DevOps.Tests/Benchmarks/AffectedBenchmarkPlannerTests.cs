@@ -12,11 +12,14 @@ public sealed class AffectedBenchmarkPlannerTests
     {
         var checkout = RepositoryPaths.Resolve(null, Directory.GetCurrentDirectory(), AppContext.BaseDirectory);
         var configuration = new ConfigurationLoader(checkout.RepositoryRoot).Load();
+        // Two groups that name the same classes.
+        configuration = configuration with { BenchmarkGroups = configuration.BenchmarkGroups.SetItem("SearchAgain", configuration.BenchmarkGroups["Search"]) };
 
         var selection = AffectedBenchmarkPlanner.Create(configuration,
             ["src/core/Rowles.LeanCorpus/Search/Searcher/IndexSearcher.cs"], null, null);
 
         Assert.Contains("Search", selection.MatchedGroups);
+        Assert.Contains("SearchAgain", selection.MatchedGroups);
         Assert.Contains("TermCaches", selection.MatchedGroups);
         var classes = selection.BenchmarksByProject["core"];
         Assert.Contains("TermQueryBenchmarks", classes);
@@ -80,6 +83,12 @@ public sealed class AffectedBenchmarkPlannerTests
         Assert.NotEmpty(plan.AffectedGroups);
         Assert.All(plan.Invocations, invocation => Assert.Contains("--filter", invocation.Arguments));
         Assert.All(plan.Invocations, invocation => Assert.NotNull(invocation.BenchmarkClass));
+        Assert.All(plan.Invocations, static invocation =>
+        {
+            var arguments = invocation.Arguments.ToList();
+            Assert.Contains(invocation.BenchmarkClass!, arguments[arguments.IndexOf("--filter") + 1], StringComparison.Ordinal);
+        });
+        Assert.Distinct(plan.Invocations.Select(static invocation => invocation.BenchmarkClass));
     }
 
     [Fact]

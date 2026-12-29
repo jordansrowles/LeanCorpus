@@ -109,26 +109,27 @@ internal sealed class TermVectorsReader : IDisposable
             return new();
 
         long position = _offsets[docId];
+        long end = docId + 1 < _offsets.Length ? _offsets[docId + 1] : _bodyEnd;
         using var reader = _tvdInput.BeginReadSession();
         int fieldCount = reader.ReadInt32(ref position);
-        if (fieldCount < 0 || fieldCount > (_bodyEnd - position) / 5)
-            throw new InvalidDataException($"Term vector field count {fieldCount} is invalid for the remaining data body.");
+        if (fieldCount < 0 || fieldCount > (end - position) / 5)
+            throw new InvalidDataException($"Term vector field count {fieldCount} is invalid for the bytes of the document.");
         var result = new Dictionary<string, List<TermVectorEntry>>(fieldCount, StringComparer.Ordinal);
 
         for (int f = 0; f < fieldCount; f++)
         {
             string fieldName = reader.ReadLengthPrefixedString(ref position);
             int termCount = reader.ReadInt32(ref position);
-            if (termCount < 0 || termCount > (_bodyEnd - position) / 11)
-                throw new InvalidDataException($"Term vector term count {termCount} is invalid for the remaining data body.");
+            if (termCount < 0 || termCount > (end - position) / 11)
+                throw new InvalidDataException($"Term vector term count {termCount} is invalid for the bytes of the document.");
             var entries = new List<TermVectorEntry>(termCount);
             for (int t = 0; t < termCount; t++)
             {
                 string term = reader.ReadLengthPrefixedString(ref position);
                 int freq = reader.ReadInt32(ref position);
                 int posCount = reader.ReadInt32(ref position);
-                if (posCount < 0 || posCount > (_bodyEnd - position) / sizeof(int))
-                    throw new InvalidDataException($"Term vector position count {posCount} is invalid for the remaining data body.");
+                if (posCount < 0 || posCount > (end - position) / sizeof(int))
+                    throw new InvalidDataException($"Term vector position count {posCount} is invalid for the bytes of the document.");
                 var positions = new int[posCount];
                 for (int p = 0; p < posCount; p++)
                     positions[p] = reader.ReadInt32(ref position);
@@ -140,8 +141,8 @@ internal sealed class TermVectorsReader : IDisposable
                     for (int p = 0; p < posCount; p++)
                     {
                         int payloadLength = reader.ReadInt32(ref position);
-                        if (payloadLength < 0 || payloadLength > _bodyEnd - position)
-                            throw new InvalidDataException($"Term vector payload length {payloadLength} is invalid for the remaining data body.");
+                        if (payloadLength < 0 || payloadLength > end - position)
+                            throw new InvalidDataException($"Term vector payload length {payloadLength} is invalid for the bytes of the document.");
                         payloads[p] = payloadLength > 0
                             ? reader.BorrowSpan(payloadLength, ref position).ToArray()
                             : null;
@@ -174,6 +175,8 @@ internal sealed class TermVectorsReader : IDisposable
 
         if (position > _bodyEnd)
             throw new InvalidDataException("Term vector document extends beyond the data body.");
+        if (position != end)
+            throw new InvalidDataException($"Term vectors of document {docId} do not end where the next document starts.");
 
         return result;
     }

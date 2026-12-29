@@ -32,9 +32,6 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
-    /// <summary>
-    /// Verifies the Term Query: Exact Match Returns Correct Doc IDs scenario.
-    /// </summary>
     [Fact(DisplayName = "Term Query: Exact Match Returns Correct Doc IDs")]
     public void TermQuery_ExactMatch_ReturnsCorrectDocIds()
     {
@@ -57,9 +54,6 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(new[] { 2, 4 }, docIds);
     }
 
-    /// <summary>
-    /// Verifies the Term Query: No Match Returns Empty Results scenario.
-    /// </summary>
     [Fact(DisplayName = "Term Query: No Match Returns Empty Results")]
     public void TermQuery_NoMatch_ReturnsEmptyResults()
     {
@@ -79,9 +73,6 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(0, results.TotalHits);
     }
 
-    /// <summary>
-    /// Verifies the Boolean Query: Must And Requires Both Terms scenario.
-    /// </summary>
     [Fact(DisplayName = "Boolean Query: Must And Requires Both Terms")]
     public void BooleanQuery_MustAnd_RequiresBothTerms()
     {
@@ -104,12 +95,9 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
             .Build();
         var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
 
-        Assert.Equal(2, results.TotalHits);
+        results.AssertDocuments(0, 3);
     }
 
-    /// <summary>
-    /// Verifies the Boolean Query: Must Pattern Clause Matches Analysed Term scenario.
-    /// </summary>
     /// <param name="queryType">The queryType value for the test case.</param>
     /// <param name="pattern">The pattern value for the test case.</param>
     [Theory(DisplayName = "Boolean Query: Must Pattern Clause Matches Analysed Term")]
@@ -126,6 +114,10 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         doc.Add(new TextField("title", "hello world"));
         doc.Add(new StringField("id", "1"));
         writer.AddDocument(doc);
+        var other = new LeanDocument();
+        other.Add(new TextField("title", "hello people"));
+        other.Add(new StringField("id", "world"));
+        writer.AddDocument(other);
         writer.Commit();
 
         using var searcher = new IndexSearcher(dir);
@@ -137,12 +129,9 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
             .Build();
         var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, results.TotalHits);
+        results.AssertDocuments(0);
     }
 
-    /// <summary>
-    /// Verifies the Stored Parameter: False Indexes Without Storing Field Values scenario.
-    /// </summary>
     [Fact(DisplayName = "Stored Parameter: False Indexes Without Storing Field Values")]
     public void StoredParameter_False_IndexesWithoutStoringFieldValues()
     {
@@ -159,14 +148,12 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         var results = searcher.Search(new TermQuery("title", "world"), 10, TestContext.Current.CancellationToken);
         var stored = searcher.GetStoredFields(results.ScoreDocs[0].DocId);
 
-        Assert.Equal(1, results.TotalHits);
+        results.AssertDocuments(0);
+        searcher.AssertFinds(new TermQuery("id", "1"), 0);
         Assert.False(stored.ContainsKey("title"));
         Assert.False(stored.ContainsKey("id"));
     }
 
-    /// <summary>
-    /// Verifies the Stored Field: Stores Value Without Indexing scenario.
-    /// </summary>
     [Fact(DisplayName = "Stored Field: Stores Value Without Indexing")]
     public void StoredField_StoresValueWithoutIndexing()
     {
@@ -189,16 +176,13 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(0, storedOnlyResults.TotalHits);
     }
 
-    /// <summary>
-    /// Verifies the Boolean Query: Should Or Returns Union scenario.
-    /// </summary>
     [Fact(DisplayName = "Boolean Query: Should Or Returns Union")]
     public void BooleanQuery_ShouldOr_ReturnsUnion()
     {
         var dir = new MMapDirectory(SubDir("bool_should"));
         using var writer = new IndexWriter(dir, new IndexWriterConfig());
 
-        var texts = new[] { "alpha one", "beta two", "alpha beta", "beta three" };
+        var texts = new[] { "alpha one", "beta two", "alpha beta", "beta three", "gamma four" };
         foreach (var text in texts)
         {
             var doc = new LeanDocument();
@@ -214,12 +198,9 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
             .Build();
         var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
 
-        Assert.Equal(4, results.TotalHits);
+        results.AssertDocuments(0, 1, 2, 3);
     }
 
-    /// <summary>
-    /// Verifies the Boolean Query: Must Not Excludes Documents scenario.
-    /// </summary>
     [Fact(DisplayName = "Boolean Query: Must Not Excludes Documents")]
     public void BooleanQuery_MustNot_ExcludesDocuments()
     {
@@ -242,12 +223,9 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
             .Build();
         var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
 
-        Assert.Equal(2, results.TotalHits);
+        results.AssertDocuments(0, 2);
     }
 
-    /// <summary>
-    /// Verifies the Scorer: BM25 Higher Term Frequency Ranks Higher scenario.
-    /// </summary>
     [Fact(DisplayName = "Scorer: BM25 Higher Term Frequency Ranks Higher")]
     public void Scorer_Bm25_HigherTermFrequencyRanksHigher()
     {
@@ -272,9 +250,6 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(1, results.ScoreDocs[0].DocId);
     }
 
-    /// <summary>
-    /// Verifies the Index Searcher: Parallel Segments All Segments Contribute Results scenario.
-    /// </summary>
     [Fact(DisplayName = "Index Searcher: Parallel Segments All Segments Contribute Results")]
     public void IndexSearcher_ParallelSegments_AllSegmentsContributeResults()
     {
@@ -300,11 +275,8 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
-    /// <summary>
-    /// Verifies the Segment Reader: Missing Norms File Throws Invalid Data Exception On Open scenario.
-    /// </summary>
-    [Fact(DisplayName = "Segment Reader: Missing Norms File Throws Invalid Data Exception On Open")]
-    public void SegmentReader_MissingNormsFile_ThrowsInvalidDataExceptionOnOpen()
+    [Fact(DisplayName = "Segment Reader: A missing norms file is refused on open")]
+    public void SegmentReader_MissingNormsFile_IsRefusedOnOpen()
     {
         var dirPath = SubDir("segment_integrity");
         var dir = new MMapDirectory(dirPath);
@@ -317,16 +289,11 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         }
 
         File.Delete(System.IO.Path.Combine(dirPath, "seg_0.nrm"));
-        var ex = Record.Exception(() =>
-        {
-            using var _ = new IndexSearcher(dir);
-        });
-        Assert.True(ex is InvalidDataException or FileNotFoundException);
+
+        var error = Assert.Throws<InvalidDataException>(() => new IndexSearcher(dir).Dispose());
+        Assert.Contains("seg_0.nrm", error.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Verifies the Range Query: Numeric Field Returns In Range Documents scenario.
-    /// </summary>
     [Fact(DisplayName = "Range Query: Numeric Field Returns In Range Documents")]
     public void RangeQuery_NumericField_ReturnsInRangeDocuments()
     {
@@ -344,7 +311,7 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
 
         using var searcher = new IndexSearcher(dir);
         var results = searcher.Search(new RangeQuery("price", 20, 60), 10, TestContext.Current.CancellationToken);
-        Assert.Equal(2, results.TotalHits);
+        results.AssertDocuments(1, 2);
     }
 
     [Fact(DisplayName = "Range Query: Exclusive Bounds Exclude Boundary Values")]
@@ -364,12 +331,9 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         using var searcher = new IndexSearcher(dir);
         var results = searcher.Search(new RangeQuery("price", 10, 30, includeMin: false, includeMax: false), 10, TestContext.Current.CancellationToken);
 
-        Assert.Single(results.ScoreDocs);
+        results.AssertDocuments(1);
     }
 
-    /// <summary>
-    /// Verifies the Phrase Query: Ordered Terms Matches Exact Phrase scenario.
-    /// </summary>
     [Fact(DisplayName = "Phrase Query: Ordered Terms Matches Exact Phrase")]
     public void PhraseQuery_OrderedTerms_MatchesExactPhrase()
     {
@@ -392,44 +356,39 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(0, results.ScoreDocs[0].DocId);
     }
 
-    /// <summary>
-    /// Verifies the Index Stats: Cross Segment Scores Are Comparable scenario.
-    /// </summary>
-    [Fact(DisplayName = "Index Stats: Cross Segment Scores Are Comparable")]
+    [Fact(DisplayName = "Index Stats: Scores do not depend on how documents are split over segments")]
     public void IndexStats_CrossSegmentScores_AreComparable()
     {
-        var dir = new MMapDirectory(SubDir("cross_seg_scores"));
-        var config = new IndexWriterConfig { MaxBufferedDocs = 2 };
-        using var writer = new IndexWriter(dir, config);
+        // The word is common in the first pair of documents and rare in the others.
+        string[] texts =
+        [
+            "relevance relevance padding", "relevance filler", "relevance topic alphabet", "extra filler text",
+            "a rather longer text that has no match at all", "one more",
+        ];
+        var one = Search("cross_seg_scores_one", maxBufferedDocs: 100, segments: 1);
+        var several = Search("cross_seg_scores", maxBufferedDocs: 2, segments: 3);
 
-        var docA = new LeanDocument();
-        docA.Add(new TextField("body", "relevance relevance padding"));
-        writer.AddDocument(docA);
+        one.AssertDocuments(0, 1, 2);
+        Assert.Equal(one.ScoreDocs.Select(hit => (hit.DocId, hit.Score)), several.ScoreDocs.Select(hit => (hit.DocId, hit.Score)));
 
-        var docB = new LeanDocument();
-        docB.Add(new TextField("body", "filler content material"));
-        writer.AddDocument(docB);
+        TopDocs Search(string name, int maxBufferedDocs, int segments)
+        {
+            var dir = new MMapDirectory(SubDir(name));
+            using var writer = new IndexWriter(dir, new IndexWriterConfig { MaxBufferedDocs = maxBufferedDocs, MergePolicy = NoMergePolicy.Instance, IndexingConcurrency = 1 });
+            foreach (string text in texts)
+            {
+                var doc = new LeanDocument();
+                doc.Add(new TextField("body", text));
+                writer.AddDocument(doc);
+            }
+            writer.Commit();
+            Assert.Equal(segments, System.IO.Directory.GetFiles(SubDir(name), "*.seg").Length);
 
-        var docC = new LeanDocument();
-        docC.Add(new TextField("body", "relevance topic alphabet"));
-        writer.AddDocument(docC);
-
-        var docD = new LeanDocument();
-        docD.Add(new TextField("body", "extra filler text"));
-        writer.AddDocument(docD);
-
-        writer.Commit();
-
-        using var searcher = new IndexSearcher(dir);
-        var results = searcher.Search(new TermQuery("body", "relevance"), 10, TestContext.Current.CancellationToken);
-
-        Assert.True(results.TotalHits >= 2);
-        Assert.Equal(0, results.ScoreDocs[0].DocId);
+            using var searcher = new IndexSearcher(dir);
+            return searcher.Search(new TermQuery("body", "relevance"), 10, TestContext.Current.CancellationToken);
+        }
     }
 
-    /// <summary>
-    /// Verifies the Vector Query: Cosine Similarity Top K Returned scenario.
-    /// </summary>
     [Fact(DisplayName = "Vector Query: Cosine Similarity Top K Returned")]
     public void VectorQuery_CosineSimilarity_TopKReturned()
     {
@@ -455,18 +414,12 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
 
         using var searcher = new IndexSearcher(dir);
         var query = new VectorQuery("embedding", [1f, 0f, 0f, 0f], topK: 2);
-        var results = searcher.Search(query, 2, TestContext.Current.CancellationToken);
+        var results = searcher.Search(query, 10, TestContext.Current.CancellationToken);
 
-        Assert.True(results.TotalHits >= 2);
-        // Doc 0 is exact match (cos=1.0), doc 2 is close; doc 1 is orthogonal
-        var topDocIds = results.ScoreDocs.Select(sd => sd.DocId).ToHashSet();
-        Assert.Contains(0, topDocIds);
-        Assert.Contains(2, topDocIds);
+        // Doc 0 is an exact match, doc 2 is close and doc 1 is orthogonal. The query asks for two.
+        results.AssertRanking(0, 2);
     }
 
-    /// <summary>
-    /// Verifies the Vector Query: Cosine Similarity Scores Descending scenario.
-    /// </summary>
     [Fact(DisplayName = "Vector Query: Cosine Similarity Scores Descending")]
     public void VectorQuery_CosineSimilarity_ScoresDescending()
     {
@@ -491,9 +444,6 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(1, results.ScoreDocs[0].DocId); // exact match
     }
 
-    /// <summary>
-    /// Verifies the Cosine Similarity: Identical Vectors Returns One scenario.
-    /// </summary>
     [Fact(DisplayName = "Cosine Similarity: Identical Vectors Returns One")]
     public void CosineSimilarity_IdenticalVectors_ReturnsOne()
     {
@@ -502,9 +452,6 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         Assert.InRange(sim, 0.999f, 1.001f);
     }
 
-    /// <summary>
-    /// Verifies the Cosine Similarity: Orthogonal Vectors Returns Zero scenario.
-    /// </summary>
     [Fact(DisplayName = "Cosine Similarity: Orthogonal Vectors Returns Zero")]
     public void CosineSimilarity_OrthogonalVectors_ReturnsZero()
     {
@@ -514,18 +461,12 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         Assert.InRange(sim, -0.001f, 0.001f);
     }
 
-    /// <summary>
-    /// Verifies the Cosine Similarity: Empty Vectors Returns Zero scenario.
-    /// </summary>
     [Fact(DisplayName = "Cosine Similarity: Empty Vectors Returns Zero")]
     public void CosineSimilarity_EmptyVectors_ReturnsZero()
     {
         Assert.Equal(0f, VectorQuery.CosineSimilarity([], []));
     }
 
-    /// <summary>
-    /// Verifies the Index Stats: Computes Per Field Average Length scenario.
-    /// </summary>
     [Fact(DisplayName = "Index Stats: Computes Per Field Average Length")]
     public void IndexStats_ComputesPerFieldAverageLength()
     {
@@ -535,11 +476,13 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         // Doc with 3 tokens
         var doc1 = new LeanDocument();
         doc1.Add(new TextField("body", "one two three"));
+        doc1.Add(new TextField("title", "one two three four five six"));
         writer.AddDocument(doc1);
 
         // Doc with 1 token
         var doc2 = new LeanDocument();
         doc2.Add(new TextField("body", "single"));
+        doc2.Add(new TextField("title", "one two three four"));
         writer.AddDocument(doc2);
 
         writer.Commit();
@@ -549,45 +492,34 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
 
         Assert.Equal(2, stats.TotalDocCount);
         Assert.Equal(2, stats.LiveDocCount);
-        float avgLen = stats.GetAvgFieldLength("body");
-        // Average of ~3 and ~1 should be ~2
-        Assert.InRange(avgLen, 1.0f, 4.0f);
+        Assert.Equal(2f, stats.GetAvgFieldLength("body"));
+        Assert.Equal(5f, stats.GetAvgFieldLength("title"));
     }
 
-    /// <summary>
-    /// Verifies the BM25: Norms Integration Shorter Doc Ranks Higher For Same Term Freq scenario.
-    /// </summary>
     [Fact(DisplayName = "BM25: Norms Integration Shorter Doc Ranks Higher For Same Term Freq")]
     public void Bm25_NormsIntegration_ShorterDocRanksHigherForSameTermFreq()
     {
         var dir = new MMapDirectory(SubDir("bm25_norms"));
         using var writer = new IndexWriter(dir, new IndexWriterConfig());
 
-        // Short doc: "search" appears once in 1 token
-        var shortDoc = new LeanDocument();
-        shortDoc.Add(new TextField("body", "search"));
-        writer.AddDocument(shortDoc);
-
-        // Long doc: "search" appears once among many tokens
-        var longDoc = new LeanDocument();
-        longDoc.Add(new TextField("body", "search is one of many words in this very long document body text"));
-        writer.AddDocument(longDoc);
-
+        // The short one is second, so that a tie would leave it there.
+        foreach (string text in new[] { "search is one of many words in this very long document body text", "search" })
+        {
+            var doc = new LeanDocument();
+            doc.Add(new TextField("body", text));
+            writer.AddDocument(doc);
+        }
         writer.Commit();
 
         using var searcher = new IndexSearcher(dir);
         var results = searcher.Search(new TermQuery("body", "search"), 10, TestContext.Current.CancellationToken);
 
-        Assert.Equal(2, results.TotalHits);
-        // Shorter doc should rank higher (BM25 length normalisation)
-        Assert.Equal(0, results.ScoreDocs[0].DocId);
+        results.AssertRanking(1, 0);
+        Assert.True(results.ScoreDocs[0].Score > results.ScoreDocs[1].Score);
     }
 
-    /// <summary>
-    /// Verifies the Numeric Field: Range Query Via Numeric Index scenario.
-    /// </summary>
-    [Fact(DisplayName = "Numeric Field: Range Query Via Numeric Index")]
-    public void NumericField_RangeQuery_ViaNumericIndex()
+    [Fact(DisplayName = "Numeric Field: A range between the values finds those inside it")]
+    public void NumericField_RangeQuery_FindsValuesInside()
     {
         var dir = new MMapDirectory(SubDir("numeric_idx"));
         using var writer = new IndexWriter(dir, new IndexWriterConfig());
@@ -603,15 +535,11 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         using var searcher = new IndexSearcher(dir);
         var results = searcher.Search(new RangeQuery("score", 25, 55), 10, TestContext.Current.CancellationToken);
 
-        // Values: 30, 40, 50 => 3 docs
-        Assert.Equal(3, results.TotalHits);
+        results.AssertDocuments(3, 4, 5);
     }
 
-    /// <summary>
-    /// Verifies the Atomic Commit: Write Then Rename Produces Commit File scenario.
-    /// </summary>
-    [Fact(DisplayName = "Atomic Commit: Write Then Rename Produces Commit File")]
-    public void AtomicCommit_WriteThenRename_ProducesCommitFile()
+    [Fact(DisplayName = "Commit: Leaves the commit file and no temporary ones")]
+    public void Commit_LeavesNoTemporaryFiles()
     {
         var dirPath = SubDir("atomic_commit");
         var dir = new MMapDirectory(dirPath);
@@ -622,25 +550,20 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         writer.AddDocument(doc);
         writer.Commit();
 
-        // segments_1 should exist, no .tmp leftover
-        Assert.True(File.Exists(System.IO.Path.Combine(dirPath, "segments_1")));
-        Assert.False(File.Exists(System.IO.Path.Combine(dirPath, "segments_1.tmp")));
+        string[] files = [.. System.IO.Directory.GetFiles(dirPath).Select(file => System.IO.Path.GetFileName(file))];
+        Assert.Contains("segments_1", files);
+        Assert.DoesNotContain(files, static file => file.EndsWith(".tmp", StringComparison.Ordinal) || file.EndsWith(".pending", StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// Verifies the Top Docs Collector: Top N Does Not Sort Full Result Set scenario.
-    /// </summary>
-    [Fact(DisplayName = "Top Docs Collector: Top N Does Not Sort Full Result Set")]
-    public void TopDocsCollector_TopN_DoesNotSortFullResultSet()
+    [Fact(DisplayName = "Top Docs Collector: Returns the first page and counts every match")]
+    public void TopDocsCollector_ReturnsFirstPageAndCountsAll()
     {
         var dir = new MMapDirectory(SubDir("topn_collect"));
         using var writer = new IndexWriter(dir, new IndexWriterConfig());
-
-        // Index 20 docs all containing "common"
         for (int i = 0; i < 20; i++)
         {
             var doc = new LeanDocument();
-            doc.Add(new TextField("body", "common"));
+            doc.Add(new TextField("body", i == 13 ? "common common" : "common"));
             writer.AddDocument(doc);
         }
         writer.Commit();
@@ -649,12 +572,10 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         var results = searcher.Search(new TermQuery("body", "common"), 5, TestContext.Current.CancellationToken);
 
         Assert.Equal(20, results.TotalHits);
-        Assert.Equal(5, results.ScoreDocs.Length);
+        // The best one first. The others tie and stay in index order.
+        results.AssertRanking(13, 0, 1, 2, 3);
     }
 
-    /// <summary>
-    /// Verifies the Segment Merger: Below Threshold No Merge scenario.
-    /// </summary>
     [Fact(DisplayName = "Segment Merger: Below Threshold No Merge")]
     public void SegmentMerger_BelowThreshold_NoMerge()
     {
@@ -671,9 +592,6 @@ public sealed class SearchTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(5, result.Count);
     }
 
-    /// <summary>
-    /// Verifies the Phrase Query: Multi Segment Matches Across Segments scenario.
-    /// </summary>
     [Fact(DisplayName = "Phrase Query: Multi Segment Matches Across Segments")]
     public void PhraseQuery_MultiSegment_MatchesAcrossSegments()
     {

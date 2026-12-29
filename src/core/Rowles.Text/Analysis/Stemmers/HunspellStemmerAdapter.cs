@@ -21,8 +21,8 @@ internal sealed class HunspellStemmerAdapter : IShareableSpanStemmer
         string wordString = word.ToString();
         var stems = _dictionary.Stem(wordString);
         string result = stems.Count > 0 ? stems[0] : wordString;
-        result.AsSpan().CopyTo(output);
-        return result.Length;
+        // A listed word is often longer than its forms: "parlare" for "parlo".
+        return result.TryCopyTo(output) ? result.Length : -1;
     }
 
     public string Stem(string word)

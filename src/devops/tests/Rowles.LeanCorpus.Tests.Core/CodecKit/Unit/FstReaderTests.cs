@@ -119,16 +119,9 @@ public sealed class FstReaderTests
         {
             ("a", 1), ("ab", 2), ("ac", 3), ("b", 4), ("c", 5),
         };
-        var blob = Build(entries);
-        var reader = FstReader.Open(blob);
+        var reader = FstReader.Open(Build(entries));
 
-        var got = reader.EnumerateAll()
-            .Select(p => (Encoding.UTF8.GetString(p.Key), p.Output))
-            .ToList();
-
-        Assert.Equal(entries.Length, got.Count);
-        foreach (var (key, output) in entries)
-            Assert.Contains((key, output), got);
+        Assert.Equal(entries, reader.EnumerateAll().Select(p => (Encoding.UTF8.GetString(p.Key), p.Output)));
     }
 
     [Fact]
@@ -163,110 +156,60 @@ public sealed class FstReaderTests
     [Fact]
     public void IntersectAutomaton_Levenshtein_Reports_Distance()
     {
-        var blob = Build([("kitten", 1), ("sitting", 2), ("kitchen", 3), ("kit", 4)]);
+        // "kit" and "sitting" are three edits from "kitten".
+        var blob = Build([("kit", 4), ("kitchen", 3), ("kitten", 1), ("sitting", 2)]);
         var reader = FstReader.Open(blob);
 
         var lev = new LevenshteinAutomaton("kitten", 2);
         var got = reader.IntersectAutomaton(lev)
-            .Select(t => (Term: Encoding.UTF8.GetString(t.Key), Distance: lev.MinDistance(t.FinalState)))
-            .OrderBy(t => t.Term)
-            .ToList();
+            .Select(t => (Encoding.UTF8.GetString(t.Key), t.Output, lev.MinDistance(t.FinalState)));
 
-        Assert.Contains(("kitten", 0), got);
-        Assert.Contains(("kitchen", 2), got);
-        // "kit" is distance 3 from "kitten", should NOT appear with maxEdits=2.
-        Assert.DoesNotContain(got, t => t.Term == "kit");
+        Assert.Equal([("kitchen", 3L, 2), ("kitten", 1L, 0)], got);
     }
 
-    // ── Phase 1: Allocation-light output-collector paths ──────────────────
+    #region Allocation-light output-collector paths
 
     [Fact]
     public void CollectOutputsWithPrefix_Returns_Correct_Outputs()
     {
-        var entries = new (string, long)[]
+        var reader = FstReader.Open(Build(
+            [("alpha", 10), ("alpine", 20), ("apple", 30), ("banana", 40), ("band", 50), ("cat", 60)]));
+
+        Assert.Equal([10L, 20], Collect("al"));
+        Assert.Equal([10L, 20, 30, 40, 50, 60], Collect(""));
+        Assert.Empty(Collect("zzz"));
+        Assert.Equal([20L], Collect("alpine"));
+
+        IEnumerable<long> Collect(string prefix)
         {
-            ("alpha", 10),
-            ("alpine", 20),
-            ("apple", 30),
-            ("banana", 40),
-            ("band", 50),
-            ("cat", 60),
-        };
-        var blob = Build(entries);
-        var reader = FstReader.Open(blob);
-
-        // Valid prefix
-        var sink = new List<long>();
-        reader.CollectOutputsWithPrefix("al"u8, sink);
-        Assert.Equal(new long[] { 10, 20 }, sink.OrderBy(x => x));
-
-        // Empty prefix returns all
-        sink.Clear();
-        reader.CollectOutputsWithPrefix(ReadOnlySpan<byte>.Empty, sink);
-        Assert.Equal(entries.Length, sink.Count);
-
-        // Non-existent prefix
-        sink.Clear();
-        reader.CollectOutputsWithPrefix("zzz"u8, sink);
-        Assert.Empty(sink);
-
-        // Prefix that IS an exact key
-        sink.Clear();
-        reader.CollectOutputsWithPrefix("alpine"u8, sink);
-        Assert.Single(sink, 20L);
+            var sink = new List<long>();
+            reader.CollectOutputsWithPrefix(Encoding.UTF8.GetBytes(prefix), sink);
+            return sink.Order();
+        }
     }
 
     [Fact]
     public void CollectIntersectOutputs_Returns_Correct_Outputs()
     {
-        var entries = new (string, long)[]
+        var reader = FstReader.Open(Build(
+            [("alpha", 10), ("alpine", 20), ("apple", 30), ("banana", 40), ("band", 50), ("car", 70), ("cat", 60)]));
+
+        Assert.Equal([10L, 20], Collect(new PrefixAutomaton("al")));
+        Assert.Equal([60L, 70], Collect(new WildcardAutomaton("ca?")));
+        Assert.Equal([40L, 50], Collect(new WildcardAutomaton("b*n*")));
+        // Once this one accepts, it accepts everything after it.
+        Assert.Equal([10L, 20, 30, 40, 50, 60, 70], Collect(new WildcardAutomaton("*")));
+        Assert.Empty(Collect(new LevenshteinAutomaton("bt", 1)));
+        Assert.Equal([60L], Collect(new LevenshteinAutomaton("bat", 1)));
+
+        IEnumerable<long> Collect(IAutomaton automaton)
         {
-            ("alpha", 10),
-            ("alpine", 20),
-            ("apple", 30),
-            ("banana", 40),
-            ("band", 50),
-            ("cat", 60),
-            ("car", 70),
-        };
-        var blob = Build(entries);
-        var reader = FstReader.Open(blob);
-
-        // Prefix automaton — should match CollectOutputsWithPrefix
-        var prefix = new PrefixAutomaton("al");
-        var sink = new List<long>();
-        reader.CollectIntersectOutputs(prefix, ReadOnlySpan<byte>.Empty, sink);
-        Assert.Equal(new long[] { 10, 20 }, sink.OrderBy(x => x));
-
-        // WildcardAutomaton "ca?" — should match "cat", "car".
-        // Verify via IntersectAutomaton (known-correct) then test CollectIntersectOutputs
-        // with an automaton whose accept state is not a sink (prefix automaton).
-        var wildcard = new WildcardAutomaton("ca?");
-        var wildcardResults = reader.IntersectAutomaton(wildcard)
-            .Select(t => Encoding.UTF8.GetString(t.Key))
-            .ToHashSet();
-        Assert.Contains("cat", wildcardResults);
-        Assert.Contains("car", wildcardResults);
-        Assert.Equal(2, wildcardResults.Count);
-
-        // LevenshteinAutomaton "bt" with maxEdits 1 — no matching term.
-        var lev = new LevenshteinAutomaton("bt", 1);
-        var levResults = reader.IntersectAutomaton(lev).ToList();
-        Assert.Empty(levResults);
-
-        // LevenshteinAutomaton "bat" with maxEdits 1 — "cat" is distance 1.
-        var lev2 = new LevenshteinAutomaton("bat", 1);
-        var lev2Results = reader.IntersectAutomaton(lev2)
-            .Select(t => Encoding.UTF8.GetString(t.Key))
-            .ToList();
-        Assert.Single(lev2Results);
-        Assert.Equal("cat", lev2Results[0]);
-
-        // IsSink branch: WildcardAutomaton("*") should collect all
-        var all = new WildcardAutomaton("*");
-        sink.Clear();
-        reader.CollectIntersectOutputs(all, ReadOnlySpan<byte>.Empty, sink);
-        Assert.Equal(entries.Length, sink.Count);
+            var sink = new List<long>();
+            reader.CollectIntersectOutputs(automaton, ReadOnlySpan<byte>.Empty, sink);
+            var collected = sink.Order().ToArray();
+            Assert.Equal(reader.IntersectAutomaton(automaton).Select(t => t.Output).Order(), collected);
+            return collected;
+        }
     }
 
     [Fact]
@@ -301,41 +244,21 @@ public sealed class FstReaderTests
     [Fact]
     public void CollectContainsOutputs_Returns_Correct_Outputs()
     {
-        var entries = new (string, long)[]
+        var reader = FstReader.Open(Build(
+            [("alpha", 10), ("alpine", 20), ("banana", 40), ("band", 50), ("canada", 60)]));
+
+        Assert.Equal([40L, 60], Collect("na"));
+        Assert.Equal([10L, 20], Collect("alp"));
+        Assert.Empty(Collect("zz"));
+        Assert.Equal([10L, 20, 40, 50, 60], Collect(""));
+        Assert.Equal([40L, 50, 60], Collect("an"));
+
+        IEnumerable<long> Collect(string needle)
         {
-            ("alpha", 10),
-            ("alpine", 20),
-            ("banana", 40),
-            ("band", 50),
-            ("canada", 60),
-        };
-        var blob = Build(entries);
-        var reader = FstReader.Open(blob);
-
-        // Needle "na" matches "banana"(40), "canada"(60)
-        var sink = new List<long>();
-        reader.CollectContainsOutputs(ReadOnlySpan<byte>.Empty, "na"u8, sink);
-        Assert.Equal(new long[] { 40, 60 }, sink.OrderBy(x => x));
-
-        // Needle "alp" matches "alpha"(10), "alpine"(20)
-        sink.Clear();
-        reader.CollectContainsOutputs(ReadOnlySpan<byte>.Empty, "alp"u8, sink);
-        Assert.Equal(new long[] { 10, 20 }, sink.OrderBy(x => x));
-
-        // Needle "zz" matches nothing
-        sink.Clear();
-        reader.CollectContainsOutputs(ReadOnlySpan<byte>.Empty, "zz"u8, sink);
-        Assert.Empty(sink);
-
-        // Empty needle matches all
-        sink.Clear();
-        reader.CollectContainsOutputs(ReadOnlySpan<byte>.Empty, ReadOnlySpan<byte>.Empty, sink);
-        Assert.Equal(entries.Length, sink.Count);
-
-        // Needle present in subset
-        sink.Clear();
-        reader.CollectContainsOutputs(ReadOnlySpan<byte>.Empty, "an"u8, sink);
-        Assert.Equal(new long[] { 40, 50, 60 }, sink.OrderBy(x => x));
+            var sink = new List<long>();
+            reader.CollectContainsOutputs(ReadOnlySpan<byte>.Empty, Encoding.UTF8.GetBytes(needle), sink);
+            return sink.Order();
+        }
     }
 
     [Fact]
@@ -430,49 +353,35 @@ public sealed class FstReaderTests
     [Fact]
     public void IntersectAutomatonOutputs_Returns_Correct_Outputs_And_FinalStates()
     {
-        var entries = new (string, long)[]
-        {
-            ("alpha", 10),
-            ("alpine", 20),
-            ("apple", 30),
-            ("banana", 40),
-        };
-        var blob = Build(entries);
-        var reader = FstReader.Open(blob);
+        var reader = FstReader.Open(Build([("bat", 5), ("cat", 10), ("cats", 20), ("cot", 30), ("dog", 40)]));
+        var automaton = new LevenshteinAutomaton("cat", 1);
 
-        // Intersect with prefix automaton — outputs only
-        var prefix = new PrefixAutomaton("al");
-        var results = reader.IntersectAutomatonOutputs(prefix, ReadOnlySpan<byte>.Empty).ToList();
+        var results = reader.IntersectAutomatonOutputs(automaton, ReadOnlySpan<byte>.Empty)
+            .Select(result => (result.Output, automaton.MinDistance(result.FinalState)))
+            .Order();
 
-        Assert.Equal(2, results.Count);
-        var outputs = results.Select(r => r.Output).OrderBy(x => x).ToList();
-        Assert.Equal(new long[] { 10, 20 }, outputs);
-        // All final states should be accepting
-        Assert.All(results, r => Assert.True(prefix.IsAccept(r.FinalState)));
+        Assert.Equal([(5L, 1), (10L, 0), (20L, 1), (30L, 1)], results);
     }
 
-    // ── Phase 2: FstReader edge cases ────────────────────────────────────
+    #endregion
+
+    #region FstReader edge cases
 
     [Fact]
-    public void Open_Rejects_Corrupt_Blob()
+    public void Open_Rejects_Corrupt_Headers_And_Bad_Addresses_Find_Nothing()
     {
         // Truncated header (<4 bytes)
         Assert.Throws<InvalidDataException>(() => FstReader.Open([0x46, 0x53]));
 
         // Wrong magic bytes
-        var wrongMagic = new byte[] { 0x46, 0x53, 0x54, 0x32, 0x00, 0x00 };
-        Assert.Throws<InvalidDataException>(() => FstReader.Open(wrongMagic));
+        Assert.Throws<InvalidDataException>(() => FstReader.Open([0x46, 0x53, 0x54, 0x32, 0x00, 0x00]));
 
-        // Out-of-bounds node address: rootAddress beyond blob length after header.
-        // Open does not validate this, but traversal should fail gracefully.
-        var oobBlob = new byte[16];
-        "FST1"u8.CopyTo(oobBlob);
-        // Write rootAddress VarInt = 1000 (beyond remaining blob), count = 1
-        int pos = 4;
-        pos += FstBuilder.WriteVarInt(oobBlob, 4, 1000L);
-        FstBuilder.WriteVarInt(oobBlob, pos, 1L);
-        var reader = FstReader.Open(oobBlob);
-        // Traversal with OOB address should not throw, just return false.
+        // Open does not check the root address. A walk from one outside the data finds nothing.
+        var outside = new byte[16];
+        "FST1"u8.CopyTo(outside);
+        int position = 4 + FstBuilder.WriteVarInt(outside, 4, 1000L);
+        FstBuilder.WriteVarInt(outside, position, 1L);
+        var reader = FstReader.Open(outside);
         Assert.False(reader.TryGetOutput("any"u8, out _));
         Assert.Empty(reader.EnumerateAll());
     }
@@ -505,24 +414,18 @@ public sealed class FstReaderTests
     [Fact]
     public void FinalOutput_VirtualArc_RoundTrip()
     {
-        // "a" → 100, "ab" → 200, "ac" → 300
-        // After output distribution, "a" should have non-zero final output
-        // read via the 0xFF virtual arc.
-        var entries = new (string, long)[]
-        {
-            ("a", 100),
-            ("ab", 200),
-            ("ac", 300),
-        };
+        // "ab" is smaller than "a", so "a" has to keep 90 of its own on top of the shared 10.
+        var entries = new (string, long)[] { ("a", 100), ("ab", 10), ("ac", 300) };
         var blob = Build(entries);
+        Assert.True(blob.AsSpan().IndexOf(new byte[] { FstBuilder.FlagIsFinal | FstBuilder.FlagHasOutput, 0xFF, 90 }) > 0);
         var reader = FstReader.Open(blob);
 
-        Assert.True(reader.TryGetOutput("a"u8, out long a));
-        Assert.True(reader.TryGetOutput("ab"u8, out long ab));
-        Assert.True(reader.TryGetOutput("ac"u8, out long ac));
-        Assert.Equal(100, a);
-        Assert.Equal(200, ab);
-        Assert.Equal(300, ac);
+        foreach (var (key, output) in entries)
+        {
+            Assert.True(reader.TryGetOutput(Encoding.UTF8.GetBytes(key), out long found));
+            Assert.Equal(output, found);
+        }
+        Assert.Equal(entries, reader.EnumerateAll().Select(p => (Encoding.UTF8.GetString(p.Key), p.Output)));
     }
 
     [Fact]
@@ -562,10 +465,12 @@ public sealed class FstReaderTests
         var enumerated = reader.EnumerateAll()
             .Select(p => (Encoding.UTF8.GetString(p.Key), p.Output))
             .ToList();
-        Assert.Equal(keys.Count, enumerated.Count);
+        Assert.Equal(keys.Select(key => (key, expected[key])), enumerated);
     }
 
-    // ── Corruption / bounds-checking tests ────────────────────────────────
+    #endregion
+
+    #region Corruption / bounds-checking tests
 
     [Fact]
     public void Truncated_Node_At_LastByte_Does_Not_Crash()
@@ -746,4 +651,65 @@ public sealed class FstReaderTests
 
         static void Consume<TItem>(IEnumerable<TItem> items) { foreach (var _ in items) { } }
     }
+
+    [Fact(DisplayName = "Dictionary: A very long key does not overflow the stack")]
+    public void LongKeys_AreCollected()
+    {
+        // The last byte differs, so the walk also has to come back from the bottom.
+        string longKey = "x" + new string('a', 200_000);
+        var reader = FstReader.Open(Build([(longKey + "b", 1), (longKey + "c", 2), ("y", 3)]));
+        List<long> prefixed = [], matching = [], sink = [], containing = [], withoutLineFeeds = [];
+        List<(byte[] Key, long Output)> keys = [];
+
+        reader.CollectOutputsWithPrefix("x"u8, prefixed);
+        reader.CollectIntersectOutputs(new WildcardAutomaton("x*c"), default, matching);
+        reader.CollectIntersectOutputs(new WildcardAutomaton("x*"), default, sink);
+        reader.CollectContainsOutputs(default, "ab"u8, containing);
+        reader.CollectContainsOutputs(default, "xa"u8, withoutLineFeeds, skipLineFeedKeys: true);
+        reader.CollectContainsKeys(default, "ac"u8, keys);
+
+        Assert.Equal([1, 2], prefixed);
+        Assert.Equal([2], matching);
+        Assert.Equal([1, 2], sink);
+        Assert.Equal([1], containing);
+        Assert.Equal([1, 2], withoutLineFeeds);
+        Assert.Equal(longKey + "c", Encoding.UTF8.GetString(Assert.Single(keys).Key));
+    }
+
+    [Fact(DisplayName = "Dictionary: Collecting returns what enumerating every key returns")]
+    public void Collecting_MatchesEnumeration()
+    {
+        var random = new Random(11); // NOSONAR: S2245, repeatable test data, not security.
+        for (int round = 0; round < 40; round++)
+        {
+            var words = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < 150; i++)
+                words.Add(string.Concat(Enumerable.Range(0, random.Next(1, 9)).Select(_ => "ab\nc"[random.Next(4)])));
+            (string Key, long Output)[] entries = [.. words.Select((word, index) => (word, (long)index * 7))];
+            var reader = FstReader.Open(Build(entries));
+
+            foreach (string text in (string[])["a", "ab", "b", "cab", "ca"])
+            {
+                byte[] needle = Encoding.UTF8.GetBytes(text);
+                List<long> prefixed = [], matching = [], containing = [], withoutLineFeeds = [];
+                List<(byte[] Key, long Output)> keys = [];
+                reader.CollectOutputsWithPrefix(needle, prefixed);
+                reader.CollectIntersectOutputs(new WildcardAutomaton($"*{text}?c*"), default, matching);
+                reader.CollectContainsOutputs(default, needle, containing);
+                reader.CollectContainsOutputs(default, needle, withoutLineFeeds, skipLineFeedKeys: true);
+                reader.CollectContainsKeys(default, needle, keys);
+
+                Assert.Equal(Outputs(key => key.StartsWith(text, StringComparison.Ordinal)), prefixed.Order());
+                Assert.Equal(Outputs(key => Rowles.LeanCorpus.Search.Queries.WildcardQuery.Matches(key, $"*{text}?c*")), matching.Order());
+                Assert.Equal(Outputs(key => key.Contains(text, StringComparison.Ordinal)), containing.Order());
+                Assert.Equal(Outputs(key => key.Contains(text, StringComparison.Ordinal) && !key.Contains('\n')), withoutLineFeeds.Order());
+                Assert.Equal(Outputs(key => key.Contains(text, StringComparison.Ordinal)), keys.Select(static hit => hit.Output).Order());
+            }
+
+            IEnumerable<long> Outputs(Func<string, bool> matches)
+                => entries.Where(entry => matches(entry.Key)).Select(static entry => entry.Output).Order();
+        }
+    }
+
+    #endregion
 }

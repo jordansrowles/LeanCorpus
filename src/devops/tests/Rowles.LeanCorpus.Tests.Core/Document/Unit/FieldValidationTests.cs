@@ -17,6 +17,9 @@ public sealed class FieldValidationTests
     [InlineData("")]
     [InlineData("bad\0name")]
     [InlineData("bad\u0001name")]
+    [InlineData("bad\u001Fname")]
+    [InlineData("bad\u007Fname")]
+    [InlineData("bad\u0085name")]
     public void Fields_RejectUnsafeFieldNames(string name)
     {
         Assert.ThrowsAny<ArgumentException>(() => new TextField(name, "value"));
@@ -36,6 +39,8 @@ public sealed class FieldValidationTests
         Assert.Throws<ArgumentException>(() => new VectorField("embedding", Array.Empty<float>()));
         Assert.Throws<ArgumentException>(() => new VectorField("embedding", new[] { 1f, float.NaN }));
         Assert.Throws<ArgumentException>(() => new VectorField("embedding", new[] { 1f, float.PositiveInfinity }));
+        Assert.Throws<ArgumentException>(() => new VectorField("embedding", new[] { float.NegativeInfinity, 1f }));
+        Assert.Equal([float.MaxValue, float.MinValue, -0f], new VectorField("embedding", new[] { float.MaxValue, float.MinValue, -0f }).Value.ToArray());
     }
 
     /// <summary>
@@ -48,9 +53,20 @@ public sealed class FieldValidationTests
     [InlineData(90.1, 0)]
     [InlineData(0, -180.1)]
     [InlineData(0, 180.1)]
+    [InlineData(double.NaN, 0)]
+    [InlineData(0, double.PositiveInfinity)]
     public void GeoPointField_RejectsOutOfRangeCoordinates(double latitude, double longitude)
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new GeoPointField("location", latitude, longitude));
+    }
+
+    [Theory(DisplayName = "Geo Point Field: Accepts The Poles And The Date Line")]
+    [InlineData(-90, -180)]
+    [InlineData(90, 180)]
+    public void GeoPointField_AcceptsTheLimits(double latitude, double longitude)
+    {
+        var field = new GeoPointField("location", latitude, longitude);
+        Assert.Equal((latitude, longitude), (field.Latitude, field.Longitude));
     }
 
     /// <summary>
@@ -61,6 +77,8 @@ public sealed class FieldValidationTests
     [InlineData(-1f)]
     [InlineData(float.NaN)]
     [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    [InlineData(-float.Epsilon)]
     public void IndexedFields_RejectInvalidBoostValues(float boost)
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new TextField("body", "value", stored: true, boost));

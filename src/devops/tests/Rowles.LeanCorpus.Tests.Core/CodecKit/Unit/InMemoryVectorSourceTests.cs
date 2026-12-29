@@ -12,15 +12,12 @@ public sealed class InMemoryVectorSourceTests
     private static InMemoryVectorSource Build(Dictionary<int, ReadOnlyMemory<float>> vectors, int dimension = 3)
         => new(vectors, dimension);
 
-    [Fact(DisplayName = "InMemoryVectorSource.Count: Returns Number Of Stored Vectors")]
-    public void Count_ReturnsNumberOfStoredVectors()
+    [Fact(DisplayName = "InMemoryVectorSource.Count: Reaches To The Highest Document")]
+    public void Count_ReachesToTheHighestDocument()
     {
-        var source = Build(new Dictionary<int, ReadOnlyMemory<float>>
-        {
-            [0] = new float[] { 1f, 2f, 3f },
-            [1] = new float[] { 4f, 5f, 6f },
-        });
-        Assert.Equal(2, source.Count);
+        Assert.Equal(2, Build(new() { [0] = new float[] { 1f, 2f, 3f }, [1] = new float[] { 4f, 5f, 6f } }).Count);
+        Assert.Equal(8, Build(new() { [7] = new float[] { 1f, 2f, 3f } }).Count);
+        Assert.Equal(0, Build([]).Count);
     }
 
     [Fact(DisplayName = "InMemoryVectorSource.Count: Empty Dictionary Returns Zero")]
@@ -33,14 +30,11 @@ public sealed class InMemoryVectorSourceTests
     [Fact(DisplayName = "InMemoryVectorSource.GetVector: Known DocId Returns Correct Span")]
     public void GetVector_KnownDocId_ReturnsCorrectSpan()
     {
-        float[] vec = [1f, 2f, 3f];
-        var source = Build(new Dictionary<int, ReadOnlyMemory<float>> { [7] = vec });
+        var source = Build(new() { [7] = new float[] { 1f, 2f, 3f }, [2] = new float[] { 4f, 5f, 6f }, [4] = new float[] { 7f, 8f, 9f } });
 
-        var span = source.GetVector(7);
-        Assert.Equal(3, span.Length);
-        Assert.Equal(1f, span[0]);
-        Assert.Equal(2f, span[1]);
-        Assert.Equal(3f, span[2]);
+        Assert.Equal([1f, 2f, 3f], source.GetVector(7).ToArray());
+        Assert.Equal([4f, 5f, 6f], source.GetVector(2).ToArray());
+        Assert.Equal([7f, 8f, 9f], source.GetVector(4).ToArray());
     }
 
     [Fact(DisplayName = "InMemoryVectorSource.GetVector: Missing DocId Throws KeyNotFoundException")]

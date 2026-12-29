@@ -54,17 +54,13 @@ public class NumericAggregationTests : IDisposable
             new TermQuery("name", "product"), 100,
             new AggregationRequest("price_stats", "price"));
 
-        Assert.True(results.TotalHits > 0);
+        Assert.Equal(10, results.TotalHits);
         Assert.Single(aggs);
 
         var stats = aggs[0];
         Assert.Equal("price_stats", stats.Name);
         Assert.Equal("price", stats.Field);
-        Assert.True(stats.Count > 0);
-        Assert.True(stats.Min >= 10.0);
-        Assert.True(stats.Max <= 55.0);
-        Assert.True(stats.Sum > 0);
-        Assert.True(stats.Avg > 0);
+        Assert.Equal((10L, 10d, 55d, 325d, 32.5), (stats.Count, stats.Min, stats.Max, stats.Sum, stats.Avg));
     }
 
     /// <summary>
@@ -84,6 +80,8 @@ public class NumericAggregationTests : IDisposable
         Assert.Equal(2, aggs.Length);
         Assert.Equal("price_stats", aggs[0].Name);
         Assert.Equal("rating_stats", aggs[1].Name);
+        Assert.Equal(("price", 10L, 10d, 55d, 325d), (aggs[0].Field, aggs[0].Count, aggs[0].Min, aggs[0].Max, aggs[0].Sum));
+        Assert.Equal(("rating", 10L, 1d, 5d, 30d), (aggs[1].Field, aggs[1].Count, aggs[1].Min, aggs[1].Max, aggs[1].Sum));
     }
 
     /// <summary>
@@ -104,14 +102,8 @@ public class NumericAggregationTests : IDisposable
 
         Assert.Single(aggs);
         var hist = aggs[0];
-        Assert.NotNull(hist.Buckets);
-        Assert.True(hist.Buckets.Count > 0);
-
-        // All bucket counts should sum to total count
-        long bucketSum = 0;
-        foreach (var b in hist.Buckets)
-            bucketSum += b.Count;
-        Assert.Equal(hist.Count, bucketSum);
+        Assert.Equal(10, hist.Count);
+        Assert.Equal([new HistogramBucket(0, 20, 2), new HistogramBucket(20, 40, 4), new HistogramBucket(40, 60, 4)], hist.Buckets!);
     }
 
     /// <summary>

@@ -56,6 +56,12 @@ public sealed class XYPointFieldTests
             Assert.Equal(-4.5f, XYEncodingUtils.Decode(values[0].AsSpan(4, 4)));
             Assert.Equal(3.75f, XYEncodingUtils.Decode(values[1].AsSpan(0, 4)));
             Assert.Equal(8.5f, XYEncodingUtils.Decode(values[1].AsSpan(4, 4)));
+            Assert.True(segment.TryGetBinaryDocValues("position", 1, out var secondValues));
+            Assert.Equal((-9f, 2f), Decode(Assert.Single(secondValues)));
+
+            var packed = new PointCollector();
+            Assert.True(packedReader.Intersect("position", ref packed));
+            Assert.Equal([(0, 1.25f, -4.5f), (0, 3.75f, 8.5f), (1, -9f, 2f)], packed.Values.Order());
 
             var field = new XYPointField("position", 1, 2);
             Assert.Equal(FieldType.Binary, field.FieldType);
@@ -72,6 +78,9 @@ public sealed class XYPointFieldTests
     [Theory]
     [InlineData(float.NaN, 1.0f)]
     [InlineData(float.PositiveInfinity, 1.0f)]
+    [InlineData(float.NegativeInfinity, 1.0f)]
+    [InlineData(1.0f, float.NaN)]
+    [InlineData(1.0f, float.PositiveInfinity)]
     [InlineData(1.0f, float.NegativeInfinity)]
     public void XYPointField_RejectsNonFiniteCoordinates(float x, float y)
         => Assert.Throws<ArgumentOutOfRangeException>(() => new XYPointField("position", x, y));
@@ -79,9 +88,34 @@ public sealed class XYPointFieldTests
     [Fact]
     public void XYPointField_AllowsFiniteExtremeCoordinates()
     {
-        var field = new XYPointField("position", float.MaxValue, float.MinValue);
+        foreach (float x in new[] { float.MinValue, float.MaxValue, -0f, float.Epsilon })
+        {
+            foreach (float y in new[] { float.MinValue, float.MaxValue, -0f, float.Epsilon })
+            {
+                var field = new XYPointField("position", x, y);
+                Assert.Equal((x, y), (field.X, field.Y));
+            }
+        }
+    }
 
-        Assert.Equal(float.MaxValue, field.X);
-        Assert.Equal(float.MinValue, field.Y);
+    private static (float X, float Y) Decode(ReadOnlySpan<byte> value) => (XYEncodingUtils.Decode(value[..4]), XYEncodingUtils.Decode(value[4..]));
+
+    private struct PointCollector : IPackedBkdIntersectVisitor
+    {
+        internal List<(int DocId, float X, float Y)> Values = [];
+
+        public PointCollector()
+        {
+        }
+
+        public readonly PackedBkdCellRelation Compare(ReadOnlySpan<byte> minimum, ReadOnlySpan<byte> maximum) => PackedBkdCellRelation.Crosses;
+
+        public readonly void Visit(int docId) => throw new InvalidDataException("Points come with their values.");
+
+        public readonly void Visit(int docId, ReadOnlySpan<byte> packedValue)
+        {
+            (float x, float y) = Decode(packedValue);
+            Values.Add((docId, x, y));
+        }
     }
 }

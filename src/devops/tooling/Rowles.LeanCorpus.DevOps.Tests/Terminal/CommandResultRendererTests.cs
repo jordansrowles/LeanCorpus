@@ -35,6 +35,15 @@ public sealed class CommandResultRendererTests
         Assert.Empty(successError.ToString());
         Assert.Empty(failureOutput.ToString());
         Assert.Contains("invalid" + Environment.NewLine + "missing option", failureError.ToString(), StringComparison.Ordinal);
+
+        foreach (var outcome in Enum.GetValues<OutcomeKind>().Where(static outcome => outcome != OutcomeKind.Success))
+        {
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            Assert.NotEqual(0, renderer.Render(new CommandResult(outcome, "went wrong"), output, error));
+            Assert.Empty(output.ToString());
+            Assert.Contains("went wrong", error.ToString(), StringComparison.Ordinal);
+        }
     }
 
     [Fact]

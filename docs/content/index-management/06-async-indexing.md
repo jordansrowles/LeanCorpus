@@ -101,6 +101,6 @@ Use an application `Channel<LeanDocument>` when source acquisition itself needs 
 
 ## Measuring ingestion
 
-A commit can schedule a background merge. Disposal cancels merges that have not started and waits for any that have, so timing creation, indexing, commit and disposal together measures whether a merge happened to start, not the async API. Compare ingestion with merges disabled, or complete every scheduled merge before disposal so each variant does the same merge work, and report ingestion, commit, merge completion and disposal separately.
+Writing a segment or committing can schedule a background merge. Disposal cancels merges that have not started and waits for any that have, so timing creation, indexing, commit and disposal together measures whether a merge happened to start, not the async API. Compare ingestion with merges disabled, or complete every scheduled merge before disposal so each variant does the same merge work, and report ingestion, commit, merge completion and disposal separately.
 
 Async improves caller scheduling, not codec or storage throughput by itself. `SearchAsync` likewise yields between synchronous per-segment query executions; it is a streaming and fairness API, not asynchronous scoring. Measure end-to-end indexing rate and allocation before increasing concurrency.

@@ -60,6 +60,7 @@ public sealed class VectorExactScanSpanTests(TestDirectoryFixture fixture) : ICl
                 ReadOnlySpan<float> borrowed = reader.BorrowPinnedVector(Field, docId, scratch);
 
                 Assert.True(borrowed.SequenceEqual(copied));
+                Assert.False(borrowed.Overlaps(scratch), "The vector was copied, not borrowed.");
                 Assert.Equal(
                     BitConverter.SingleToInt32Bits(SimdVectorOps.CosineSimilarity(query, copied)),
                     BitConverter.SingleToInt32Bits(SimdVectorOps.CosineSimilarity(query, borrowed)));
@@ -92,6 +93,14 @@ public sealed class VectorExactScanSpanTests(TestDirectoryFixture fixture) : ICl
         Assert.Throws<InvalidOperationException>(() => reader.BorrowPinnedVector(Field, 0, scratch).ToArray());
         using (reader.AcquireQueryLease())
             Assert.Equal([1f, 2f, 3f, 4f], reader.BorrowPinnedVector(Field, 0, scratch).ToArray());
+
+        // A pin on another reader does not count.
+        string otherPath = path + "_other";
+        BuildIndex(otherPath, [[5f, 6f, 7f, 8f]], groups: null);
+        using var otherDirectory = new MMapDirectory(otherPath);
+        using var otherSearcher = new IndexSearcher(otherDirectory, ExactSearcherConfig());
+        using (Assert.Single(otherSearcher.GetSegmentReaders()).AcquireQueryLease())
+            Assert.Throws<InvalidOperationException>(() => reader.BorrowPinnedVector(Field, 0, scratch).ToArray());
 
         // Once the pin is released the state may be evicted and unmapped, so a borrow is refused.
         Assert.Throws<InvalidOperationException>(() => reader.BorrowPinnedVector(Field, 0, scratch).ToArray());

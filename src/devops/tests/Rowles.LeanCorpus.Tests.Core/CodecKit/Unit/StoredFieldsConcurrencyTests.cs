@@ -191,6 +191,33 @@ public sealed class StoredFieldsConcurrencyTests : IClassFixture<TestDirectoryFi
         Assert.True(reader.HasField(0, "id"));
     }
 
+    [Fact(DisplayName = "Stored Fields: Which documents have a field stays right when it is asked again and by many threads")]
+    public void HasField_RemembersWhichDocumentsLackIt()
+    {
+        const int documents = 200;
+        const int fields = 40;
+        static bool Has(int document, int field) => (document * 7 + field * 13) % 5 < 2;
+        string path = Path.Combine(_fixture.Path, $"sf-absent-{Guid.NewGuid():N}");
+        List<Dictionary<string, List<string>>> docs = [.. Enumerable.Range(0, documents).Select(static document =>
+            Enumerable.Range(0, fields).Where(field => Has(document, field))
+                .ToDictionary(static field => $"field{field}", static _ => new List<string> { "x" }, StringComparer.Ordinal))];
+        StoredFieldsWriter.Write(path + ".fdt", path + ".fdx", docs, blockSize: 4, compression: FieldCompressionPolicy.Deflate, catalog: CodecCatalog.Default);
+        using var reader = StoredFieldsReader.Open(path + ".fdt", path + ".fdx", CodecCatalog.Default);
+
+        Parallel.For(0, 3 * documents * fields, new ParallelOptions { MaxDegreeOfParallelism = 4 }, step =>
+        {
+            int document = step % documents, field = step / documents % fields;
+            Assert.Equal(Has(document, field), reader.HasField(document, $"field{field}"));
+        });
+
+        Assert.InRange(reader.RememberedFields, StoredFieldsReader.MaxRememberedFields, StoredFieldsReader.MaxRememberedFields + 3);
+        Assert.False(reader.HasField(0, "never stored"));
+        Assert.False(reader.HasField(1, "never stored"));
+        Assert.InRange(reader.RememberedFields, StoredFieldsReader.MaxRememberedFields, StoredFieldsReader.MaxRememberedFields + 3);
+        Assert.Throws<ArgumentOutOfRangeException>(() => reader.HasField(documents, "field0"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => reader.HasField(-1, "field0"));
+    }
+
     [Fact(DisplayName = "Stored Fields: parallel immutable codec catalogues stay isolated across repeated reads")]
     public async Task ParallelCatalogs_CaptureIndependentCodecsAcrossRepeatedReads()
     {

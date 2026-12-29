@@ -48,11 +48,11 @@ public sealed class VectorGraphTests
     [Fact(DisplayName = "Build: Level Distribution Follows One Over M")]
     public void Build_LevelDistributionFollowsOneOverM()
     {
-        var vectors = Uniform(4_000, 8, seed: 5);
+        var vectors = Uniform(20_000, 2, seed: 5);
         using var graph = Build(vectors, Default, seed: 99, normalised: false);
 
         double fraction = graph.LevelOrdinals(1).Length / (double)graph.NodeCount;
-        Assert.InRange(fraction, 1.0 / 16 * 0.7, 1.0 / 16 * 1.3);
+        Assert.InRange(fraction, 1.0 / 16 * 0.93, 1.0 / 16 * 1.07);
     }
 
     [Fact(DisplayName = "Build: Same Seed And Inputs Produce An Identical Graph")]
@@ -66,6 +66,8 @@ public sealed class VectorGraphTests
         Assert.Equal(first.EntryOrdinal, second.EntryOrdinal);
         Assert.Equal(first.MaxLevel, second.MaxLevel);
         Assert.Equal(first.CopyLevel0(), second.CopyLevel0());
+        for (int level = 1; level <= first.MaxLevel; level++)
+            Assert.Equal(first.LevelOrdinals(level).ToArray(), second.LevelOrdinals(level).ToArray());
         for (int level = 1; level <= first.MaxLevel; level++)
             Assert.Equal(first.UpperAdjacency(level).ToArray(), second.UpperAdjacency(level).ToArray());
         Assert.NotEqual(first.CopyLevel0(), other.CopyLevel0());
@@ -107,12 +109,15 @@ public sealed class VectorGraphTests
 
         Assert.Equal(200, graph.NodeCount);
         Assert.Equal(0f, graph.InverseNorm(graph.OrdinalOf(17)));
+        Assert.Equal(0f, graph.InverseNorm(graph.OrdinalOf(90)));
         Assert.Equal(graph.NodeCount, ReachableFromEntry(graph));
 
         var results = new List<VectorGraphHit>();
         graph.Search(Normalise(vectors[3]), new ArrayVectorSource(vectors), k: 200, ef: 200, eligible: null,
             evaluationBudget: long.MaxValue, results);
+        Assert.Equal(Enumerable.Range(0, 200), results.Select(static hit => hit.DocId).Order());
         Assert.Equal(0f, results.Single(hit => hit.DocId == 17).Distance);
+        Assert.Equal(0f, results.Single(hit => hit.DocId == 90).Distance);
     }
 
     [Fact(DisplayName = "Search: Non-Normalised Field Ranks By Cosine")]
@@ -200,6 +205,11 @@ public sealed class VectorGraphTests
             Assert.All(results, hit => Assert.True(eligible.Contains(hit.DocId)));
             recall += TieAwareRecall(vectors, query, results.Select(static h => h.DocId).ToArray(), 10, eligible.Contains);
         }
+
+        // Six documents that are far apart can only be reached through the others.
+        var few = new HashSetBitSet(Enumerable.Range(0, 6).Select(static i => i * 500));
+        graph.Search(queries[0], source, k: 6, ef: 64, few, long.MaxValue, results);
+        Assert.Equal(Enumerable.Range(0, 6).Select(static i => i * 500), results.Select(static hit => hit.DocId).Order());
 
         Assert.True(recall / queries.Length >= 0.95, $"Filtered tie-aware recall@10 was {recall / queries.Length:F3}.");
     }

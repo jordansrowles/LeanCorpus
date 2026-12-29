@@ -2,6 +2,7 @@
 adr: ADR051
 title: "Index analysis identity enforcement"
 date: 2026-11-21
+last-updated: 2026-12-25
 status: Accepted
 version-added: v4.0.0
 summary: "Each commit records the analysis identity of every analysed field, and IndexWriter refuses to write a field under a different identity, including into indexes written before identities existed, unless the change is explicitly accepted."
@@ -60,7 +61,10 @@ migration move terms without reanalysing them. Commits are the only visibility b
    records the current identity instead of throwing, for a mismatch or pre-identity content. It
    does not reanalyse existing terms. The safe path remains reindexing into a new index.
 6. **Identities survive the index lifecycle.** Merges and later commits carry the map forward;
-   codec migration copies it; backup and restore copy the commit file unchanged.
+   codec migration copies it; backup and restore copy the commit file unchanged. `AddIndexes` checks the
+   source's identities as if the writer had opened that index, before it changes anything, and then
+   records its fields. A source with segments but no map is refused, because its terms are unknown.
+   `AcceptAnalysisIdentityChanges` accepts both.
 7. **Query analysis is checked on request.** `IndexAnalysisIdentities.Read(directory)` returns the
    map (`null` for a pre-identity index), and `EnsureCompatible(directory, field, analyser)` throws
    the same exception for a mismatched query analyser. A field recorded as `unidentified` cannot
@@ -93,3 +97,4 @@ the output is fully determined, because a wrong identity is worse than none.
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-11-21 | Accepted | Original decision accepted. | `#131` |
+| 2026-12-25 | Amended | Decision 6: `AddIndexes` checks and records the identities of the index it imports. | 4.4.0 |

@@ -19,12 +19,24 @@ public sealed class AnalysisIdentityMismatchException : InvalidOperationExceptio
     /// <param name="recordedIdentity">The recorded identity, or <see langword="null"/> when the index predates recorded identities.</param>
     /// <param name="currentIdentity">The identity of the analyser now configured for the field.</param>
     public AnalysisIdentityMismatchException(string fieldName, string? recordedIdentity, string currentIdentity)
-        : base(CreateMessage(fieldName, recordedIdentity, currentIdentity))
+        : this(fieldName, recordedIdentity, currentIdentity, CreateMessage(fieldName, recordedIdentity, currentIdentity))
+    {
+    }
+
+    private AnalysisIdentityMismatchException(string fieldName, string? recordedIdentity, string currentIdentity, string message)
+        : base(message)
     {
         FieldName = fieldName;
         RecordedIdentity = recordedIdentity;
         CurrentIdentity = currentIdentity;
     }
+
+    /// <summary>Creates the exception for importing an index that recorded no identities.</summary>
+    internal static AnalysisIdentityMismatchException ForUnknownImport(string fieldName, string currentIdentity)
+        => new(fieldName, recordedIdentity: null, currentIdentity,
+               "The index to import was written before analysis identities were recorded (LeanCorpus 3.x or earlier), so its " +
+               $"text, such as in field '{fieldName}', may come from an older analysis. Reindex it from source, or set " +
+               "IndexWriterConfig.AcceptAnalysisIdentityChanges to import its existing terms as they are.");
 
     /// <summary>Gets the field whose analysis changed.</summary>
     public string FieldName { get; }

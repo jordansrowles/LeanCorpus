@@ -2,7 +2,7 @@
 adr: ADR031
 title: "DWPT postings use a pooled block arena"
 date: 2026-09-21
-last-updated: 2026-09-21
+last-updated: 2026-12-26
 status: Accepted
 version-added: 4.0.0
 summary: "Keep mutable postings in one pooled DWPT store and stream immutable snapshots directly to segment files."
@@ -41,7 +41,8 @@ Each `DocumentsWriterPerThread` owns one `PostingsStore`. The store contains:
 
 Arena addresses are one-based, with zero representing an absent stream.
 Document, position, payload and offset data are encoded as compact primitive
-records. A term's final document remains pending in its state until a reader
+records. Because addresses are 31-bit, one DWPT is flushed at 1,945 MiB even when
+`RamPerThreadHardLimitMB` is zero or larger. A term's final document remains pending in its state until a reader
 opens the frozen snapshot. The effective term flags are the union of all field
 index options seen for that term; a richer later occurrence does not discard
 earlier documents.
@@ -112,3 +113,4 @@ one-term materialisation cost when enabled.
 | --- | --- | --- | --- |
 | 2026-09-21 | Accepted | Original decision accepted. | `e57a2163f` |
 | 2026-09-21 | Amended | Validated logical stream lengths and transferred detached snapshot ownership to physical execution. | `b277de218` |
+| 2026-12-26 | Clarified | A DWPT is flushed before its buffers run out of 31-bit addresses, whatever the settings say. | 4.4.0 |

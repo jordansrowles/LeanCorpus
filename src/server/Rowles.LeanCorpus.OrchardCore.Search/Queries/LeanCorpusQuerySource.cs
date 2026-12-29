@@ -92,7 +92,7 @@ public sealed class LeanCorpusQuerySource : IQuerySource
                     .Where(item => item.Id.Length > 0)
                     .Cast<object>()
                     .ToArray();
-            }, _ => _schemas.ReadAsync(paths.SchemaPath)).ConfigureAwait(false);
+            }, () => _schemas.ReadAsync(paths.SchemaPath)).ConfigureAwait(false);
             return new LeanCorpusQueryResults(items);
         }
         catch (InvalidDataException exception)
