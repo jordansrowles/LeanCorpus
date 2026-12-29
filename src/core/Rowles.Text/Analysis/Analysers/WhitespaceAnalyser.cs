@@ -5,7 +5,6 @@ namespace Rowles.LeanCorpus.Analysis.Analysers;
 /// </summary>
 public sealed class WhitespaceAnalyser : IThreadLocalAnalyser
 {
-    private readonly WhitespaceTokeniser _tokeniser = new();
     private readonly List<(int Start, int End)> _offsetBuf = new();
     private readonly int _internCacheSize;
 
@@ -25,7 +24,7 @@ public sealed class WhitespaceAnalyser : IThreadLocalAnalyser
     /// <inheritdoc/>
     public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
     {
-        _tokeniser.TokeniseOffsets(input, _offsetBuf);
+        WhitespaceTokeniser.TokeniseOffsets(input, _offsetBuf);
 
         for (int i = 0; i < _offsetBuf.Count; i++)
         {

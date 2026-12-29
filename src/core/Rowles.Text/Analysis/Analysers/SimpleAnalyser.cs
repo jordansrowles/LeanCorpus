@@ -5,7 +5,6 @@ namespace Rowles.LeanCorpus.Analysis.Analysers;
 /// </summary>
 public sealed class SimpleAnalyser : IThreadLocalAnalyser
 {
-    private readonly LetterTokeniser _tokeniser = new();
     private readonly List<(int Start, int End)> _offsetBuf = new();
     private readonly int _internCacheSize;
     private readonly char[] _lowerBuf = new char[256];
@@ -26,7 +25,7 @@ public sealed class SimpleAnalyser : IThreadLocalAnalyser
     /// <inheritdoc/>
     public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
     {
-        _tokeniser.TokeniseOffsets(input, _offsetBuf);
+        LetterTokeniser.TokeniseOffsets(input, _offsetBuf);
 
         for (int i = 0; i < _offsetBuf.Count; i++)
         {

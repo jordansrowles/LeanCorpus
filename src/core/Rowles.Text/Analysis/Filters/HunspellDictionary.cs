@@ -176,8 +176,10 @@ public sealed class HunspellDictionary
                 AddGeneratedForms(stems, entry.Word, entry.Word, prefix: null, suffix, maxGeneratedFormsPerEntry, ref generatedForms);
 
             foreach (var prefix in prefixes.Where(static rule => rule.CrossProduct))
-            foreach (var suffix in suffixes.Where(static rule => rule.CrossProduct))
-                AddGeneratedForms(stems, entry.Word, entry.Word, prefix, suffix, maxGeneratedFormsPerEntry, ref generatedForms);
+            {
+                foreach (var suffix in suffixes.Where(static rule => rule.CrossProduct))
+                    AddGeneratedForms(stems, entry.Word, entry.Word, prefix, suffix, maxGeneratedFormsPerEntry, ref generatedForms);
+            }
         }
 
         return new HunspellDictionary(stems);
