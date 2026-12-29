@@ -19,7 +19,12 @@ public sealed class QueryParserConcurrencyTests
         var parser = new QueryParser("body", new BlockingAnalyser(entered, release));
 
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        Task<Query> firstParse = Task.Run(() => parser.Parse("first"), cancellationToken);
+        // A thread of its own: other tests can keep every pool thread busy for longer than the wait below.
+        Task<Query> firstParse = Task.Factory.StartNew(
+            () => parser.Parse("first"),
+            cancellationToken,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
         Assert.True(entered.Wait(TimeSpan.FromSeconds(5)), "The first parse did not reach analysis.");
 
         Exception? concurrentError;
