@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <SonarQubeTestProject>true</SonarQubeTestProject>
     <OutputType>Exe</OutputType>
     <AssemblyName>devops-process-test-child</AssemblyName>
     <UseAppHost>true</UseAppHost>
