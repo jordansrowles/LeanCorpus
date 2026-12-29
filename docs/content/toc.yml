@@ -297,7 +297,7 @@
       href: changelog/index.md
       items:
         - name: LeanCorpus 4.4.0
-          href: changelog/engine/4.4.0 - 2026-12-27.md
+          href: changelog/engine/4.4.0 - 2026-12-29.md
         - name: LeanCorpus 4.3.0
           href: changelog/engine/4.3.0 - 2026-12-25.md
         - name: LeanCorpus 4.2.1
@@ -309,11 +309,11 @@
         - name: LeanCorpus 3.1.1
           href: changelog/engine/3.1.1 - 2026-09-13.md
         - name: LeanCorpus.SourceGen
-          href: changelog/sourcegen/1.2.0 - 2026-12-27.md
+          href: changelog/sourcegen/1.2.0 - 2026-12-29.md
         - name: Rowles.Text 2.1.2
-          href: changelog/text/2.1.2 - 2026-12-27.md
+          href: changelog/text/2.1.2 - 2026-12-29.md
         - name: LeanCorpus.DI
-          href: changelog/di/1.0.0-preview.2 - 2026-12-27.md
+          href: changelog/di/1.0.0-preview.2 - 2026-12-29.md
         - name: LeanCorpus.Options
           href: changelog/options/1.0.0-preview.2 - 2026-12-25.md
         - name: LeanCorpus.OrchardCore.Search
