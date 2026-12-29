@@ -470,14 +470,13 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
         using SearcherLease lease = runtime.Searchers.AcquireLease();
         if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? queryFailure, DocumentResolver(lease)))
             throw new LocalExecutionException(queryFailure!);
-        TopDocs matches = lease.Searcher.Search(new TermQuery(ServerDocumentMapper.DocumentIdField, request.DocumentId), _options.MaximumSearchResults);
-        ScoreDoc? document = matches.ScoreDocs.FirstOrDefault();
+        int? document = DocumentResolver(lease)(request.DocumentId);
         if (document is null)
             return new ExplainResponse(false, null, "The document does not exist.");
         Explanation? explanation = query switch
         {
-            TermQuery term => lease.Searcher.Explain(term, document.Value.DocId),
-            VectorQuery vector => lease.Searcher.Explain(vector, document.Value.DocId),
+            TermQuery term => lease.Searcher.Explain(term, document.Value),
+            VectorQuery vector => lease.Searcher.Explain(vector, document.Value),
             _ => null
         };
         if (explanation is null)

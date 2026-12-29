@@ -49,6 +49,22 @@ public sealed class SearchAndInspectionTests
     }
 
     [Fact]
+    public async Task ExplainOfADocumentThatDoesNotExistSaysSo()
+    {
+        string root = TemporaryRoot();
+        try
+        {
+            using LocalServerCore server = await CreatePopulatedServer(root);
+            ExplainResponse response = (await server.ExplainAsync("books", new ExplainRequest("no-such-document", new TermQueryDefinition("category", "guide")))).Value!;
+            Assert.Equal((false, "The document does not exist."), (response.IsMatch, response.Description));
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task SearchValidationAndUnsupportedProjectionReturnTypedFailures()
     {
         string root = TemporaryRoot();
