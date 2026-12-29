@@ -4,7 +4,7 @@ namespace Rowles.LeanCorpus.Search.Searcher;
 
 public sealed partial class IndexSearcher
 {
-    private void ExecuteMultiPhraseQuery(MultiPhraseQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static void ExecuteMultiPhraseQuery(MultiPhraseQuery query, SegmentReader reader, ref TopNCollector collector)
     {
         if (query.TermGroups.Count == 0)
             return;

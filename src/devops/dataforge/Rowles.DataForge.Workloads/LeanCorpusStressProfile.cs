@@ -17,7 +17,6 @@ public sealed class LeanCorpusStressProfile : IDataForgeGeneratedProfile<StressR
 {
     private const string ProfileId = "leancorpus-stress";
     private readonly LeanCorpusSearchProfile _search = new();
-    private readonly LeanCorpusVectorProfile _vector = new();
     private readonly LeanCorpusHybridProfile _hybrid = new();
 
     public DataForgeProfileDescriptor Descriptor { get; } = new(
@@ -46,7 +45,7 @@ public sealed class LeanCorpusStressProfile : IDataForgeGeneratedProfile<StressR
                         ["clusterCount"] = Format(parameters.ClusterCount),
                         ["queryCount"] = Format(parameters.QueryCount)
                     });
-                foreach (var record in _vector.GenerateStress(vectorOptions))
+                foreach (var record in LeanCorpusVectorProfile.GenerateStress(vectorOptions))
                     yield return new StressRecord(record);
                 break;
             case StressMode.Hybrid:

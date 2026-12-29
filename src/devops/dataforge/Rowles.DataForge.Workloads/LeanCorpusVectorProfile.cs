@@ -22,7 +22,7 @@ public sealed class LeanCorpusVectorProfile : IDataForgeGeneratedProfile<VectorR
 
     public IEnumerable<VectorRecord> Generate(DataForgeGenerationOptions options) => GenerateCore(options, allowStressCount: false);
 
-    internal IEnumerable<VectorRecord> GenerateStress(DataForgeGenerationOptions options) => GenerateCore(options, allowStressCount: true);
+    internal static IEnumerable<VectorRecord> GenerateStress(DataForgeGenerationOptions options) => GenerateCore(options, allowStressCount: true);
 
     private static IEnumerable<VectorRecord> GenerateCore(DataForgeGenerationOptions options, bool allowStressCount)
     {

@@ -120,31 +120,31 @@ function render(full){
       chart.resize();
     });
   }
+}
 
-  function makeScale(mode){
-    var base = {
-      type:"logarithmic",
-      position:"right",
-      title:{display:true,text:"Time (log\u2082)"},
-      ticks:{callback:fmtNs}
+function makeScale(mode){
+  var base = {
+    type:"logarithmic",
+    position:"right",
+    title:{display:true,text:"Time (log\u2082)"},
+    ticks:{callback:fmtNs}
+  };
+  if(mode==="log10"){
+    base.title.text = "Time (log\u2081\u2080)";
+  } else if(mode==="linear"){
+    base.type = "linear";
+    base.title.text = "Time (linear)";
+  } else {
+    // Show powers of 2 on the log2 scale.
+    base.afterBuildTicks = function(axis){
+      var min = axis.min, max = axis.max;
+      var ticks = [];
+      var v = Math.pow(2, Math.floor(Math.log2(min||1)));
+      while(v <= max){ ticks.push({value:v}); v *= 2; }
+      axis.ticks = ticks;
     };
-    if(mode==="log10"){
-      base.title.text = "Time (log\u2081\u2080)";
-    } else if(mode==="linear"){
-      base.type = "linear";
-      base.title.text = "Time (linear)";
-    } else {
-      // Show powers of 2 on the log2 scale.
-      base.afterBuildTicks = function(axis){
-        var min = axis.min, max = axis.max;
-        var ticks = [];
-        var v = Math.pow(2, Math.floor(Math.log2(min||1)));
-        while(v <= max){ ticks.push({value:v}); v *= 2; }
-        axis.ticks = ticks;
-      };
-    }
-    return base;
   }
+  return base;
 }
 
 function fmtBytes(v){if(v>=1e9)return(v/1e9).toFixed(1)+" GB";if(v>=1e6)return(v/1e6).toFixed(1)+" MB";if(v>=1e3)return(v/1e3).toFixed(1)+" KB";return v+" B";}
