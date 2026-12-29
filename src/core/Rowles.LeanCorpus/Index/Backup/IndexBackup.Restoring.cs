@@ -338,24 +338,8 @@ public static partial class IndexBackup
         bool overwrite)
     {
         string parent = Path.GetDirectoryName(targetDirectory) ?? string.Empty;
-        string? retired = null;
         using var writeLock = new RestoreTargetLock();
-        if (FileOpenRetry.DirectoryExists(targetDirectory))
-        {
-            if (FileOpenRetry.EnumerateFileSystemEntries(targetDirectory).Any())
-            {
-                if (!overwrite)
-                    throw new InvalidOperationException($"Restore target directory '{targetDirectory}' is not empty.");
-                writeLock.Acquire(targetDirectory);
-                retired = string.Concat(targetDirectory, ".retired.", Guid.NewGuid().ToString("N"), ".tmp");
-                FileOpenRetry.MoveDirectory(targetDirectory, retired);
-                writeLock.Moved = true;
-            }
-            else
-            {
-                FileOpenRetry.DeleteDirectory(targetDirectory, recursive: false);
-            }
-        }
+        string? retired = RetireRestoreTarget(targetDirectory, overwrite, writeLock);
 
         bool published = false;
         try
@@ -388,6 +372,25 @@ public static partial class IndexBackup
         }
 
         DeleteLeftoverDirectory(retired, "retired restore target cleanup");
+    }
+
+    private static string? RetireRestoreTarget(string targetDirectory, bool overwrite, RestoreTargetLock writeLock)
+    {
+        if (!FileOpenRetry.DirectoryExists(targetDirectory))
+            return null;
+        if (!FileOpenRetry.EnumerateFileSystemEntries(targetDirectory).Any())
+        {
+            FileOpenRetry.DeleteDirectory(targetDirectory, recursive: false);
+            return null;
+        }
+
+        if (!overwrite)
+            throw new InvalidOperationException($"Restore target directory '{targetDirectory}' is not empty.");
+        writeLock.Acquire(targetDirectory);
+        string retired = string.Concat(targetDirectory, ".retired.", Guid.NewGuid().ToString("N"), ".tmp");
+        FileOpenRetry.MoveDirectory(targetDirectory, retired);
+        writeLock.Moved = true;
+        return retired;
     }
 
     /// <summary>

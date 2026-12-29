@@ -64,20 +64,7 @@ public static partial class IndexCodecMigrator
 
         if (behaviour == CodecMigrationBehaviour.Reframe)
         {
-            CodecRepresentationIdentity? sourceIdentity = null;
-            CodecRepresentationIdentity? targetIdentity = null;
-            if (context.Descriptor.LifecyclePolicy is not null)
-            {
-                using var vector = QuantisedVectorReader.Open(context.SourcePath);
-                sourceIdentity = vector.LifecycleIdentity;
-                targetIdentity = QuantisedVectorLifecyclePolicy.Identity(
-                    context.Descriptor.WritableFormatVersion ?? throw new InvalidDataException("Quantised vector codec has no writable target version."),
-                    vector.StorageKind);
-                var decision = context.Descriptor.Evaluate(CodecLifecycleOperation.Migrate, sourceIdentity, targetIdentity);
-                if (!decision.IsAllowed)
-                    throw new InvalidOperationException($"{decision.ReasonCode}: {decision.Explanation}");
-            }
-            ReframeCodecFile(context.SourcePath, context.TargetPath, context.Descriptor, sourceIdentity, targetIdentity);
+            ReframeWithLifecycleChecks(context);
             return;
         }
 
@@ -88,6 +75,24 @@ public static partial class IndexCodecMigrator
         }
 
         throw new InvalidDataException($"No migration writer is registered for codec format '{descriptor.FormatId}'.");
+    }
+
+    private static void ReframeWithLifecycleChecks(MigrationRewriteContext context)
+    {
+        CodecRepresentationIdentity? sourceIdentity = null;
+        CodecRepresentationIdentity? targetIdentity = null;
+        if (context.Descriptor.LifecyclePolicy is not null)
+        {
+            using var vector = QuantisedVectorReader.Open(context.SourcePath);
+            sourceIdentity = vector.LifecycleIdentity;
+            targetIdentity = QuantisedVectorLifecyclePolicy.Identity(
+                context.Descriptor.WritableFormatVersion ?? throw new InvalidDataException("Quantised vector codec has no writable target version."),
+                vector.StorageKind);
+            var decision = context.Descriptor.Evaluate(CodecLifecycleOperation.Migrate, sourceIdentity, targetIdentity);
+            if (!decision.IsAllowed)
+                throw new InvalidOperationException($"{decision.ReasonCode}: {decision.Explanation}");
+        }
+        ReframeCodecFile(context.SourcePath, context.TargetPath, context.Descriptor, sourceIdentity, targetIdentity);
     }
 
     private static byte[] ReconstructVectorPresence(string directoryPath, IndexCodecMigrationAction action,

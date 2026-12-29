@@ -57,19 +57,7 @@ public sealed class LeanCorpusIndexHandle : IDisposable, IAsyncDisposable
 
         string fullPath = System.IO.Path.GetFullPath(path);
         bool directoryExists = IndexDirectoryProbe.Exists(fullPath);
-        bool committed = directoryExists && IndexRecovery.FindCommitFiles(fullPath).Count > 0;
-        bool create = !committed && options.Creation is LeanCorpusIndexCreation.CreateNew or LeanCorpusIndexCreation.OpenOrCreate;
-        switch (options.Creation)
-        {
-            case LeanCorpusIndexCreation.OpenExisting or LeanCorpusIndexCreation.OpenDirectory when !directoryExists:
-                throw new DirectoryNotFoundException($"No LeanCorpus index exists at '{fullPath}'.");
-            case LeanCorpusIndexCreation.OpenExisting when !committed:
-                throw new InvalidDataException($"The directory '{fullPath}' contains no committed LeanCorpus index.");
-            case LeanCorpusIndexCreation.CreateNew when committed:
-                throw new IOException($"The directory '{fullPath}' already contains a committed LeanCorpus index.");
-        }
-        if (create && options.Mode == LeanCorpusIndexOpenMode.ReadOnly)
-            throw new InvalidDataException($"The directory '{fullPath}' contains no committed LeanCorpus index, and a read-only open cannot create one.");
+        bool create = ShouldCreateIndex(fullPath, directoryExists, options);
 
         if (create && !directoryExists)
             IndexDirectoryProbe.Create(fullPath);
@@ -129,6 +117,24 @@ public sealed class LeanCorpusIndexHandle : IDisposable, IAsyncDisposable
                 throw new AggregateException("Opening the LeanCorpus index failed and its cleanup did not complete.", failures);
             throw;
         }
+    }
+
+    private static bool ShouldCreateIndex(string fullPath, bool directoryExists, LeanCorpusIndexOpenOptions options)
+    {
+        bool committed = directoryExists && IndexRecovery.FindCommitFiles(fullPath).Count > 0;
+        bool create = !committed && options.Creation is LeanCorpusIndexCreation.CreateNew or LeanCorpusIndexCreation.OpenOrCreate;
+        switch (options.Creation)
+        {
+            case LeanCorpusIndexCreation.OpenExisting or LeanCorpusIndexCreation.OpenDirectory when !directoryExists:
+                throw new DirectoryNotFoundException($"No LeanCorpus index exists at '{fullPath}'.");
+            case LeanCorpusIndexCreation.OpenExisting when !committed:
+                throw new InvalidDataException($"The directory '{fullPath}' contains no committed LeanCorpus index.");
+            case LeanCorpusIndexCreation.CreateNew when committed:
+                throw new IOException($"The directory '{fullPath}' already contains a committed LeanCorpus index.");
+        }
+        if (create && options.Mode == LeanCorpusIndexOpenMode.ReadOnly)
+            throw new InvalidDataException($"The directory '{fullPath}' contains no committed LeanCorpus index, and a read-only open cannot create one.");
+        return create;
     }
 
     /// <summary>Gets whether <paramref name="path"/> contains a committed LeanCorpus index.</summary>
