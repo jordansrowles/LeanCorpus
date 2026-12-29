@@ -144,7 +144,7 @@ internal sealed class PackedBkdSpillRecordStore : IDisposable, IPackedBkdRecordS
         Span<int> starts = stackalloc int[256];
         Span<int> next = stackalloc int[256];
         BuildHistogram(start, count, splitDimension, keyByte, counts, cancellationToken);
-        Partition(start, count, splitDimension, keyByte, counts, starts, next, cancellationToken);
+        Partition(start, splitDimension, keyByte, counts, starts, next, cancellationToken);
 
         int bucket = 0;
         while (target >= starts[bucket] + counts[bucket])
@@ -169,7 +169,7 @@ internal sealed class PackedBkdSpillRecordStore : IDisposable, IPackedBkdRecordS
         Span<int> starts = stackalloc int[256];
         Span<int> next = stackalloc int[256];
         BuildHistogram(start, count, splitDimension, keyByte, counts, cancellationToken);
-        Partition(start, count, splitDimension, keyByte, counts, starts, next, cancellationToken);
+        Partition(start, splitDimension, keyByte, counts, starts, next, cancellationToken);
         for (int bucket = 0; bucket < counts.Length; bucket++)
         {
             if (counts[bucket] > 1)
@@ -197,7 +197,6 @@ internal sealed class PackedBkdSpillRecordStore : IDisposable, IPackedBkdRecordS
 
     private void Partition(
         int start,
-        int count,
         int splitDimension,
         int keyByte,
         ReadOnlySpan<int> counts,

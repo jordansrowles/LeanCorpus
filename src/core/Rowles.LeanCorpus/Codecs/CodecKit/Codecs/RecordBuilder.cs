@@ -116,7 +116,7 @@ public sealed class RecordBuilder<T>
         return entry.OutputType;
     }
 
-    private Func<T, TDep> ExtractGetter<TDep>(BuilderFieldEntry entry)
+    private static Func<T, TDep> ExtractGetter<TDep>(BuilderFieldEntry entry)
     {
         if (entry.Getter is Func<T, TDep> typedGetter)
             return typedGetter;
@@ -293,7 +293,7 @@ public sealed class RecordBuilder<T>
 
     /// <summary>
     /// Builds a record codec using a <see cref="FieldValues"/> accessor, supporting any number of fields.
-    /// Access decoded values by name — <c>f["fieldName"]</c> — and cast to the expected type.
+    /// Access decoded values by name using <c>f["fieldName"]</c> and cast to the expected type.
     /// </summary>
     public ICodec<T> Build(Func<FieldValues, T> factory)
     {

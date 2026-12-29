@@ -75,7 +75,7 @@ public sealed partial class IndexSearcher
         }
     }
 
-    private bool TryExecuteTwoSlotMultiPhraseQuery(MultiPhraseQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static bool TryExecuteTwoSlotMultiPhraseQuery(MultiPhraseQuery query, SegmentReader reader, ref TopNCollector collector)
     {
         if (query.TermGroups.Count != 2 || query.Positions.Count != 2)
             return false;

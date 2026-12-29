@@ -55,12 +55,9 @@ internal sealed partial class SegmentReaderState : IDisposable
     private Dictionary<string, Int64SortedNumericDocValuesColumn>? _int64SortedDocValueColumns;
     private Dictionary<string, BinaryDocValuesColumn>? _binaryDocValueColumns;
     private Dictionary<string, double[]>? _numericDocValues;
-    private Dictionary<string, Util.RoaringBitmap?>? _numericDocValuesPresence;
     private Dictionary<string, long[]>? _int64DocValues;
-    private Dictionary<string, Util.RoaringBitmap?>? _int64DocValuesPresence;
     private Dictionary<string, string[]>? _sortedDocValues;
     private Dictionary<string, string[]>? _sortedDocValueTerms;
-    private Dictionary<string, Util.RoaringBitmap?>? _sortedDocValuesPresence;
     private Dictionary<string, string[][]>? _sortedSetDocValues;
     private Dictionary<string, string[]>? _sortedSetDocValueTerms;
     private Dictionary<string, double[][]>? _sortedNumericDocValues;
@@ -368,7 +365,7 @@ internal sealed partial class SegmentReaderState : IDisposable
     /// <summary>
     /// Gets or creates a cached qualified term string (field\0term).
     /// </summary>
-    private string GetQualifiedTerm(string field, string term)
+    private static string GetQualifiedTerm(string field, string term)
     {
         int length = QualifiedTermHelpers.QualifiedTermLength(field, term);
         Span<char> buffer = length <= 256

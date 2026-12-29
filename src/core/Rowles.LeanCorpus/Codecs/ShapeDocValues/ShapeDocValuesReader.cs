@@ -643,7 +643,7 @@ internal sealed class ShapeDocValuesReader : IDisposable
             nodeBounds);
     }
 
-    private RecordDirectoryEntry ReadRecordDirectoryEntry(
+    private static RecordDirectoryEntry ReadRecordDirectoryEntry(
         IndexInput section,
         ShapeDocValuesFieldMetadata field,
         int index)

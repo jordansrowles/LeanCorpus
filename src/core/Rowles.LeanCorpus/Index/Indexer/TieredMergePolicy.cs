@@ -87,7 +87,10 @@ public sealed class TieredMergePolicy : IMergePolicy, ISoftDeleteAwareMergePolic
                 continue;
             int tier = Tier(bytes, floorBytes);
             if (!tiers.TryGetValue(tier, out var members))
-                tiers.Add(tier, members = []);
+            {
+                members = [];
+                tiers.Add(tier, members);
+            }
             members.Add(segment);
         }
 

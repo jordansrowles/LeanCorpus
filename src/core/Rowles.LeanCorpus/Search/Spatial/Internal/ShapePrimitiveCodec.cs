@@ -184,7 +184,7 @@ internal static class ShapePrimitiveCodec
             if (!edgeAB || !edgeBC || !edgeCA || Compare(a, b) >= 0)
                 throw new InvalidDataException("Line primitive degeneracy or source-edge flags are not canonical.");
         }
-        else if (sameAB || sameBC || sameCA || SignedArea(a, b, c) <= 0)
+        else if (sameAB || sameBC || SignedArea(a, b, c) <= 0)
         {
             throw new InvalidDataException("A shape triangle must have three distinct counter-clockwise vertices.");
         }
@@ -256,20 +256,14 @@ internal static class ShapePrimitiveCodec
         switch (code)
         {
             case ReconstructionCode.Code0:
+            case ReconstructionCode.Code3:
                 extraY = c.YKey;
                 extraX = c.XKey;
                 break;
             case ReconstructionCode.Code1:
-                extraY = b.YKey;
-                extraX = b.XKey;
-                break;
             case ReconstructionCode.Code2:
                 extraY = b.YKey;
                 extraX = b.XKey;
-                break;
-            case ReconstructionCode.Code3:
-                extraY = c.YKey;
-                extraX = c.XKey;
                 break;
             case ReconstructionCode.Code4:
                 extraY = a.YKey;

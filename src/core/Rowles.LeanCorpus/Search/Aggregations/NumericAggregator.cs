@@ -33,7 +33,7 @@ public static class NumericAggregator
         int[] docBases,
         int totalDocCount)
     {
-        return AggregateCore(matchingDocs, requests, readers, docBases, totalDocCount);
+        return AggregateCore(matchingDocs, requests, readers, docBases);
     }
 
     /// <summary>
@@ -41,7 +41,7 @@ public static class NumericAggregator
     /// Avoids the intermediate <see cref="HashSet{T}"/> and <c>int[]</c> allocation
     /// that the <c>ReadOnlySpan&lt;int&gt;</c> overload requires callers to build.
     /// </summary>
-    /// <param name="matchingDocs">ScoreDocs from the search — doc IDs are extracted in-place.</param>
+    /// <param name="matchingDocs">ScoreDocs from the search. Doc IDs are extracted in place.</param>
     /// <param name="requests">Aggregation requests to compute.</param>
     /// <param name="readers">Segment readers.</param>
     /// <param name="docBases">Per-segment document base offsets.</param>
@@ -61,13 +61,13 @@ public static class NumericAggregator
             var rented = System.Buffers.ArrayPool<int>.Shared.Rent(matchingDocs.Length);
             var heapSpan = rented.AsSpan(0, matchingDocs.Length);
             ExtractDocIds(matchingDocs, heapSpan);
-            var result = AggregateCore(heapSpan, requests, readers, docBases, totalDocCount);
+            var result = AggregateCore(heapSpan, requests, readers, docBases);
             System.Buffers.ArrayPool<int>.Shared.Return(rented);
             return result;
         }
 
         ExtractDocIds(matchingDocs, docIds);
-        return AggregateCore(docIds, requests, readers, docBases, totalDocCount);
+        return AggregateCore(docIds, requests, readers, docBases);
     }
 
     private static void ExtractDocIds(ReadOnlySpan<ScoreDoc> scoreDocs, Span<int> docIds)
@@ -80,8 +80,7 @@ public static class NumericAggregator
         ReadOnlySpan<int> matchingDocs,
         AggregationRequest[] requests,
         IReadOnlyList<Index.Segment.SegmentReader> readers,
-        int[] docBases,
-        int totalDocCount)
+        int[] docBases)
     {
         var states = new INumericAggregationState[requests.Length];
 

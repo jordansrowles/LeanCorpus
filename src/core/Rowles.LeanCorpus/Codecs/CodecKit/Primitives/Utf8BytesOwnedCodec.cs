@@ -37,11 +37,8 @@ internal sealed class Utf8BytesOwnedCodec : ICodec<byte[]>
         reader.TryCopyTo(result.AsSpan());
 
         // Validate the copy before advancing so a rejected value leaves the reader in place.
-        if (context.Options.Utf8Validation == Utf8ValidationMode.Strict)
-        {
-            if (!Utf8Helpers.IsValidUtf8(result))
-                throw new InvalidUtf8Exception(offset, context.CurrentPath);
-        }
+        if (context.Options.Utf8Validation == Utf8ValidationMode.Strict && !Utf8Helpers.IsValidUtf8(result))
+            throw new InvalidUtf8Exception(offset, context.CurrentPath);
 
         reader.Advance(_byteLength);
 
@@ -59,11 +56,8 @@ internal sealed class Utf8BytesOwnedCodec : ICodec<byte[]>
             throw new ArgumentException(
                 $"Expected {_byteLength} bytes but got {value.Length}.", nameof(value));
 
-        if (context.Options.Utf8Validation == Utf8ValidationMode.Strict)
-        {
-            if (!Utf8Helpers.IsValidUtf8(value))
-                throw new InvalidUtf8Exception(0, context.CurrentPath);
-        }
+        if (context.Options.Utf8Validation == Utf8ValidationMode.Strict && !Utf8Helpers.IsValidUtf8(value))
+            throw new InvalidUtf8Exception(0, context.CurrentPath);
 
         if (_byteLength == 0) return;
         var span = writer.GetSpan(_byteLength);

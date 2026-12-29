@@ -54,7 +54,7 @@ internal static class DwptManager
             return;
 
         var pool = writer.DwptPool ?? throw new InvalidOperationException("DWPT pool is not initialised.");
-        var dwpt = EnterDwpt(writer, pool);
+        var dwpt = EnterDwpt(pool);
         try
         {
             dwpt.ValidateDocumentBlock(documents);
@@ -86,7 +86,7 @@ internal static class DwptManager
             var pool = writer.DwptPool ?? throw new InvalidOperationException(
                 "DWPT pool is not initialised.");
 
-            var dwpt = EnterDwpt(writer, pool);
+            var dwpt = EnterDwpt(pool);
             long observedDwptBytes;
             int observedDocCount;
             int docsBefore = 0;
@@ -201,7 +201,7 @@ internal static class DwptManager
             }
 
             var pool = writer.DwptPool!;
-            var dwpt = EnterDwpt(writer, pool);
+            var dwpt = EnterDwpt(pool);
             long observedDwptBytes;
             int observedDocCount;
             int docsBefore = 0;
@@ -628,7 +628,6 @@ internal static class DwptManager
     /// workers can share the same modulo slot while another DWPT is idle.
     /// </summary>
     private static DocumentsWriterPerThread EnterDwpt(
-        IndexWriter writer,
         DocumentsWriterPerThread[] pool)
     {
         int preferred = (int)((uint)Environment.CurrentManagedThreadId % (uint)pool.Length);

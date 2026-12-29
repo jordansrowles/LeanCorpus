@@ -284,20 +284,20 @@ public unsafe partial struct PostingsEnum // NOSONAR: S6640, reads postings in m
             if (!_hasPayloads || _guard is not { PayloadByteOffsets: { } payloadByteOffsets, PayloadLengths: { } payloadLengths } shared || _posBasePtr == null)
                 return ReadOnlySpan<byte>.Empty;
 
-        // Reading a document's positions finds its payloads, so before that they belong to another document.
-        if (_index < 0 || _index != shared.DecodedPositionIndex || (_lazyMode ? _blockEnum.IsExhausted : _index >= _count))
-            return ReadOnlySpan<byte>.Empty;
+            // Reading a document's positions finds its payloads, so before that they belong to another document.
+            if (_index < 0 || _index != shared.DecodedPositionIndex || (_lazyMode ? _blockEnum.IsExhausted : _index >= _count))
+                return ReadOnlySpan<byte>.Empty;
 
-        if ((uint)positionIndex >= (uint)shared.DecodedPositionCount)
-            return ReadOnlySpan<byte>.Empty;
+            if ((uint)positionIndex >= (uint)shared.DecodedPositionCount)
+                return ReadOnlySpan<byte>.Empty;
 
-        int len = payloadLengths[positionIndex];
-        if (len <= 0)
-            return ReadOnlySpan<byte>.Empty;
+            int len = payloadLengths[positionIndex];
+            if (len <= 0)
+                return ReadOnlySpan<byte>.Empty;
 
-        long offset = payloadByteOffsets[positionIndex];
-        if ((ulong)offset + (ulong)(uint)len > (ulong)_posDataEnd)
-            return ReadOnlySpan<byte>.Empty;
+            long offset = payloadByteOffsets[positionIndex];
+            if ((ulong)offset + (ulong)(uint)len > (ulong)_posDataEnd)
+                return ReadOnlySpan<byte>.Empty;
 
             return new ReadOnlySpan<byte>(_posBasePtr + offset, len);
         }

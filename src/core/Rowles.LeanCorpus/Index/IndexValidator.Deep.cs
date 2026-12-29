@@ -17,12 +17,10 @@ public static partial class IndexValidator
             ValidateDocValuesDeep(basePath, info, result);
         if (options.Deep || options.VerifyStoredFields)
             ValidateStoredFieldsDeep(basePath, info, options.Catalog, result);
-        if (options.Deep || options.VerifyPostings)
-        {
-            // Postings are found through the dictionary, so there is no use reading them through a damaged one.
-            if (SegmentContentValidator.ValidateTermDictionary(directoryPath, info, result))
-                ValidatePostingsDeep(directoryPath, info, result);
-        }
+        // Postings are found through the dictionary, so there is no use reading them through a damaged one.
+        if ((options.Deep || options.VerifyPostings)
+            && SegmentContentValidator.ValidateTermDictionary(directoryPath, info, result))
+            ValidatePostingsDeep(directoryPath, info, result);
         if (options.Deep || options.VerifyVectors)
             ValidateVectorsDeep(basePath, info, result);
         if (options.Deep || options.VerifyHnsw)
@@ -47,12 +45,10 @@ public static partial class IndexValidator
             ValidateCompoundDocValuesDeep(directoryPath, info, result);
         if (options.Deep || options.VerifyStoredFields)
             ValidateCompoundStoredFieldsDeep(directoryPath, info, options.Catalog, result);
-        if (options.Deep || options.VerifyPostings)
-        {
-            // Postings are found through the dictionary, so there is no use reading them through a damaged one.
-            if (SegmentContentValidator.ValidateTermDictionary(directoryPath, info, result))
-                ValidatePostingsDeep(directoryPath, info, result);
-        }
+        // Postings are found through the dictionary, so there is no use reading them through a damaged one.
+        if ((options.Deep || options.VerifyPostings)
+            && SegmentContentValidator.ValidateTermDictionary(directoryPath, info, result))
+            ValidatePostingsDeep(directoryPath, info, result);
         if (options.Deep || options.VerifyVectors)
             ValidateCompoundVectorsDeep(directoryPath, info, result);
         if (options.Deep || options.VerifyHnsw)
@@ -355,7 +351,7 @@ public static partial class IndexValidator
                     while (postings.MoveNext())
                     {
                         int docId = postings.DocId;
-                        if (docId <= previous || docId < 0 || docId >= info.DocCount)
+                        if (docId <= previous || docId >= info.DocCount)
                             throw new InvalidDataException($"Invalid postings doc ID {docId} in segment '{info.SegmentId}'.");
                         previous = docId;
                     }

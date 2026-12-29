@@ -7,7 +7,7 @@ namespace Rowles.LeanCorpus.Search.Searcher;
 /// </summary>
 public sealed partial class IndexSearcher
 {
-    private void ExecuteMatchAllDocsQuery(MatchAllDocsQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static void ExecuteMatchAllDocsQuery(MatchAllDocsQuery query, SegmentReader reader, ref TopNCollector collector)
     {
         float score = query.Boost;
         int docBase = reader.DocBase;
@@ -18,11 +18,7 @@ public sealed partial class IndexSearcher
         }
     }
 
-    private static void ExecuteMatchNoDocsQuery(MatchNoDocsQuery query, SegmentReader reader, ref TopNCollector collector)
-    {
-    }
-
-    private void ExecuteFieldExistsQuery(FieldExistsQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static void ExecuteFieldExistsQuery(FieldExistsQuery query, SegmentReader reader, ref TopNCollector collector)
     {
         float score = query.Boost;
         int docBase = reader.DocBase;
@@ -33,7 +29,7 @@ public sealed partial class IndexSearcher
         }
     }
 
-    private void ExecuteTermInSetQuery(TermInSetQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static void ExecuteTermInSetQuery(TermInSetQuery query, SegmentReader reader, ref TopNCollector collector)
     {
         if (query.Terms.Count == 0)
             return;
@@ -76,7 +72,7 @@ public sealed partial class IndexSearcher
         }
     }
 
-    private void ExecuteTermsQuery(TermsQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static void ExecuteTermsQuery(TermsQuery query, SegmentReader reader, ref TopNCollector collector)
     {
         var seen = EnsureScratch(ref Scratch.PatternSeen, reader.MaxDoc);
         var docIds = EnsureScratch(ref Scratch.PatternDocIds, reader.MaxDoc);
@@ -190,7 +186,7 @@ public sealed partial class IndexSearcher
         }
     }
 
-    private void ExecutePointInSetQuery(PointInSetQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static void ExecutePointInSetQuery(PointInSetQuery query, SegmentReader reader, ref TopNCollector collector)
     {
         if (query.Points.Count == 0)
             return;
@@ -206,7 +202,7 @@ public sealed partial class IndexSearcher
             collector.Collect(docBase + match.DocId, ApplyFieldBoost(reader, match.DocId, query.Field, score));
     }
 
-    private void ExecuteInt64PointInSetQuery(Int64PointInSetQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static void ExecuteInt64PointInSetQuery(Int64PointInSetQuery query, SegmentReader reader, ref TopNCollector collector)
     {
         if (query.Points.Count == 0)
             return;
@@ -239,7 +235,7 @@ public sealed partial class IndexSearcher
         return true;
     }
 
-    private void ExecuteBinaryRangeQuery(
+    private static void ExecuteBinaryRangeQuery(
         BinaryRangeQuery query,
         SegmentReader reader,
         ref TopNCollector collector)
@@ -266,7 +262,7 @@ public sealed partial class IndexSearcher
         }
     }
 
-    private void ExecuteBinaryPointInSetQuery(
+    private static void ExecuteBinaryPointInSetQuery(
         BinaryPointInSetQuery query,
         SegmentReader reader,
         ref TopNCollector collector)
@@ -413,7 +409,7 @@ public sealed partial class IndexSearcher
         return total;
     }
 
-    private void ExecuteRangeQuery(RangeQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static void ExecuteRangeQuery(RangeQuery query, SegmentReader reader, ref TopNCollector collector)
     {
         int docBase = reader.DocBase;
         float score = query.Boost;
@@ -449,7 +445,7 @@ public sealed partial class IndexSearcher
         collector = localCollector;
     }
 
-    private void ExecuteInt64RangeQuery(Int64RangeQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static void ExecuteInt64RangeQuery(Int64RangeQuery query, SegmentReader reader, ref TopNCollector collector)
     {
         int docBase = reader.DocBase;
         float score = query.Boost;

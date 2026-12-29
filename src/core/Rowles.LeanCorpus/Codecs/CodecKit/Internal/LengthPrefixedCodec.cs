@@ -72,15 +72,12 @@ internal sealed class LengthPrefixedCodec<T> : ICodec<T>
                 value = _innerCodec.Decode(ref bodyReader, context);
 
             // Enforce trailing data policy within the body scope
-            if (bodyReader.Remaining > 0)
+            if (bodyReader.Remaining > 0 && _trailingDataPolicy == TrailingDataPolicy.Reject)
             {
-                if (_trailingDataPolicy == TrailingDataPolicy.Reject)
-                {
-                    throw new TrailingDataException(
-                        context.GetByteOffset(ref reader) + bodyReader.Consumed,
-                        context.CurrentPath,
-                        (int)bodyReader.Remaining);
-                }
+                throw new TrailingDataException(
+                    context.GetByteOffset(ref reader) + bodyReader.Consumed,
+                    context.CurrentPath,
+                    (int)bodyReader.Remaining);
             }
 
             // Advance the outer reader past the entire body

@@ -10,7 +10,6 @@ namespace Rowles.LeanCorpus.Codecs.TermVectors;
 /// </summary>
 internal sealed class TermVectorsStreamWriter : IDisposable
 {
-    private readonly string _tvdPath;
     private readonly string _tvxPath;
     private readonly IndexOutput _tvdOutput;
     private readonly CodecWriteSession _tvdScope;
@@ -19,7 +18,6 @@ internal sealed class TermVectorsStreamWriter : IDisposable
 
     internal TermVectorsStreamWriter(string tvdPath, string tvxPath)
     {
-        _tvdPath = tvdPath;
         _tvxPath = tvxPath;
         _tvdOutput = new IndexOutput(tvdPath);
         _tvdScope = CodecFileWriter.Begin(_tvdOutput, TermVectorsCodecFiles.Data);

@@ -29,16 +29,13 @@ internal sealed class VarUInt64Codec : ICodec<ulong>
 
             bytesRead++;
 
-            if (bytesRead == MaxBytes)
+            // 10th byte: only lowest bit is valid for uint64
+            if (bytesRead == MaxBytes && b > 0x01)
             {
-                // 10th byte: only lowest bit is valid for uint64
-                if (b > 0x01)
-                {
-                    context.Rewind(ref reader, checkpoint);
-                    throw new CodecValidationException(
-                        CodecErrorCode.Overflow, offset, context.CurrentPath,
-                        $"VarUInt64 overflow at offset {offset}: 10th byte 0x{b:X2} exceeds 1-bit limit.");
-                }
+                context.Rewind(ref reader, checkpoint);
+                throw new CodecValidationException(
+                    CodecErrorCode.Overflow, offset, context.CurrentPath,
+                    $"VarUInt64 overflow at offset {offset}: 10th byte 0x{b:X2} exceeds 1-bit limit.");
             }
 
             result |= (ulong)(b & 0x7F) << shift;

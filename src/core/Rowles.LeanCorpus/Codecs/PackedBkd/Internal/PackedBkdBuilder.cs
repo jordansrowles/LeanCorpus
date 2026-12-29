@@ -129,7 +129,7 @@ internal static partial class PackedBkdBuilder
         if (order.Length != orderCapacity)
         {
             tracker.Release(orderBytes);
-            long actualOrderBytes = checked((long)order.LongLength * sizeof(int));
+            long actualOrderBytes = checked(order.LongLength * sizeof(int));
             if (!tracker.TryReserve(actualOrderBytes))
             {
                 ArrayPool<int>.Shared.Return(order, clearArray: false);

@@ -27,7 +27,7 @@ internal readonly struct IndexInputSequence
         int remainingInt = (int)Math.Min(remaining, int.MaxValue);
 
         // Read the remaining bytes into a contiguous buffer for SequenceReader
-        // (small overhead — headers are small; body navigation uses IndexInput directly)
+        // The overhead is low because headers are small and body navigation uses IndexInput directly.
         var bytes = input.BorrowSpan(remainingInt).ToArray();
         var memory = new ReadOnlyMemory<byte>(bytes);
         _sequence = new ReadOnlySequence<byte>(memory);
@@ -53,7 +53,7 @@ internal readonly struct IndexInputSequence
     /// </summary>
     public void SyncPositionBack(ref SequenceReader<byte> reader)
     {
-        long consumed = (long)reader.Consumed;
+        long consumed = reader.Consumed;
         _input.Seek(_startPosition + consumed);
     }
 }

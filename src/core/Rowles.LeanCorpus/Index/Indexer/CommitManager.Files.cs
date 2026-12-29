@@ -324,7 +324,10 @@ internal static partial class CommitManager
             if (!SegmentFileSet.MayBeGenerationFile(fileName) || !SegmentFileSet.TryGetOwnerCandidate(fileName, out string? owner))
                 continue;
             if (!deletionFiles.TryGetValue(owner, out var fileNames))
-                deletionFiles.Add(owner, fileNames = []);
+            {
+                fileNames = [];
+                deletionFiles.Add(owner, fileNames);
+            }
             fileNames.Add(fileName);
         }
 

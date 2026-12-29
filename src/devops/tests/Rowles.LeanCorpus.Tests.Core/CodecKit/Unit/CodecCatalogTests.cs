@@ -6,6 +6,20 @@ namespace Rowles.LeanCorpus.Tests.Core.Codecs.CodecKit;
 [Area(TestArea.CodecKit)]
 public sealed class CodecCatalogTests
 {
+    [Fact(DisplayName = "Writer validation identifies a missing codec catalogue")]
+    public void Validate_NullCatalogueNamesCodecCatalog()
+    {
+        var config = new IndexWriterConfig { CodecCatalog = null! };
+        Assert.Throws<ArgumentException>("CodecCatalog", config.Validate);
+    }
+
+    [Fact(DisplayName = "Writer validation identifies an unregistered compression policy")]
+    public void Validate_UnregisteredPolicyNamesCompressionPolicy()
+    {
+        var config = new IndexWriterConfig { CompressionPolicy = (FieldCompressionPolicy)255 };
+        Assert.Throws<ArgumentException>("CompressionPolicy", config.Validate);
+    }
+
     [Fact(DisplayName = "Catalogue snapshots are immutable after build")]
     public void Build_CreatesImmutableSnapshot()
     {

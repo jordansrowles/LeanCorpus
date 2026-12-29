@@ -34,11 +34,8 @@ internal sealed class Utf8StringCodec : ICodec<string>
         reader.TryCopyTo(bytes.AsSpan());
 
         // Validate the copy before advancing so a rejected value leaves the reader in place.
-        if (context.Options.Utf8Validation == Utf8ValidationMode.Strict)
-        {
-            if (!Utf8Helpers.IsValidUtf8(bytes))
-                throw new InvalidUtf8Exception(offset, context.CurrentPath);
-        }
+        if (context.Options.Utf8Validation == Utf8ValidationMode.Strict && !Utf8Helpers.IsValidUtf8(bytes))
+            throw new InvalidUtf8Exception(offset, context.CurrentPath);
 
         reader.Advance(_byteLength);
 

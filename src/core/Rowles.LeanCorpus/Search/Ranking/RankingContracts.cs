@@ -38,14 +38,14 @@ public sealed class RankingProfile
     public IReadOnlyDictionary<string, float> FieldWeights => _fieldWeights;
     public IReadOnlyDictionary<string, ISimilarity> FieldSimilarities => _fieldSimilarities;
 
-    private static IReadOnlyDictionary<string, float> CopyWeights(IReadOnlyDictionary<string, float>? values)
-        => (values ?? new Dictionary<string, float>()).OrderBy(static p => p.Key, StringComparer.Ordinal).ToDictionary(
+    private static IReadOnlyDictionary<string, float> CopyWeights(IReadOnlyDictionary<string, float>? fieldWeights)
+        => (fieldWeights ?? new Dictionary<string, float>()).OrderBy(static p => p.Key, StringComparer.Ordinal).ToDictionary(
             static p => !string.IsNullOrWhiteSpace(p.Key) ? p.Key : throw new ArgumentException("Field names must be non-empty."),
-            static p => float.IsFinite(p.Value) && p.Value > 0 ? p.Value : throw new ArgumentOutOfRangeException(nameof(values)), StringComparer.Ordinal);
-    private static IReadOnlyDictionary<string, ISimilarity> CopySimilarities(IReadOnlyDictionary<string, ISimilarity>? values)
-        => (values ?? new Dictionary<string, ISimilarity>()).OrderBy(static p => p.Key, StringComparer.Ordinal).ToDictionary(
+            static p => float.IsFinite(p.Value) && p.Value > 0 ? p.Value : throw new ArgumentOutOfRangeException(nameof(fieldWeights)), StringComparer.Ordinal);
+    private static IReadOnlyDictionary<string, ISimilarity> CopySimilarities(IReadOnlyDictionary<string, ISimilarity>? fieldSimilarities)
+        => (fieldSimilarities ?? new Dictionary<string, ISimilarity>()).OrderBy(static p => p.Key, StringComparer.Ordinal).ToDictionary(
             static p => !string.IsNullOrWhiteSpace(p.Key) ? p.Key : throw new ArgumentException("Field names must be non-empty."),
-            static p => p.Value ?? throw new ArgumentNullException(nameof(values)), StringComparer.Ordinal);
+            static p => p.Value ?? throw new ArgumentNullException(nameof(fieldSimilarities)), StringComparer.Ordinal);
     public static string FingerprintOf(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
 }
 
@@ -69,7 +69,14 @@ public sealed class RankingPipeline
 public abstract class RankingStage
 {
     protected RankingStage(string identity, int candidateBudget, TimeSpan? timeout = null)
-    { if (string.IsNullOrWhiteSpace(identity)) throw new ArgumentException("An identity is required.", nameof(identity)); ArgumentOutOfRangeException.ThrowIfLessThan(candidateBudget, 1); Identity = identity; CandidateBudget = candidateBudget; Timeout = timeout; }
+    {
+        if (string.IsNullOrWhiteSpace(identity))
+            throw new ArgumentException("An identity is required.", nameof(identity));
+        ArgumentOutOfRangeException.ThrowIfLessThan(candidateBudget, 1);
+        Identity = identity;
+        CandidateBudget = candidateBudget;
+        Timeout = timeout;
+    }
     public string Identity { get; }
     public int CandidateBudget { get; }
     public TimeSpan? Timeout { get; }
@@ -153,7 +160,19 @@ public enum RankingScoreCombination { Replace, Add, Multiply, Interpolate, Order
 public sealed class QueryRule
 {
     public QueryRule(string id, int priority, QueryRuleMatch match, IEnumerable<QueryRuleAction> actions, bool enabled = true, DateTimeOffset? startsAt = null, DateTimeOffset? endsAt = null)
-    { if (string.IsNullOrWhiteSpace(id)) throw new ArgumentException("A rule identifier is required.", nameof(id)); if (endsAt is not null && startsAt is not null && endsAt < startsAt) throw new ArgumentException("The activation window is invalid.", nameof(endsAt)); Id = id; Priority = priority; Match = match ?? throw new ArgumentNullException(nameof(match)); Actions = actions?.Select(Snapshot).ToArray() ?? throw new ArgumentNullException(nameof(actions)); Enabled = enabled; StartsAt = startsAt; EndsAt = endsAt; }
+    {
+        if (string.IsNullOrWhiteSpace(id))
+            throw new ArgumentException("A rule identifier is required.", nameof(id));
+        if (endsAt is not null && startsAt is not null && endsAt < startsAt)
+            throw new ArgumentException("The activation window is invalid.", nameof(endsAt));
+        Id = id;
+        Priority = priority;
+        Match = match ?? throw new ArgumentNullException(nameof(match));
+        Actions = actions?.Select(Snapshot).ToArray() ?? throw new ArgumentNullException(nameof(actions));
+        Enabled = enabled;
+        StartsAt = startsAt;
+        EndsAt = endsAt;
+    }
     public string Id { get; } public int Priority { get; } public QueryRuleMatch Match { get; } public IReadOnlyList<QueryRuleAction> Actions { get; } public bool Enabled { get; } public DateTimeOffset? StartsAt { get; } public DateTimeOffset? EndsAt { get; }
     /// <summary>Copies the documents of an action, as the rule must not change with the caller's list.</summary>
     private static QueryRuleAction Snapshot(QueryRuleAction action) => action switch
@@ -169,7 +188,13 @@ public sealed class QueryRule
 public sealed class QueryRuleSet
 {
     public QueryRuleSet(IEnumerable<QueryRule> rules, int maximumRules = 256)
-    { ArgumentOutOfRangeException.ThrowIfLessThan(maximumRules, 1); Rules = rules?.OrderByDescending(static r => r.Priority).ThenBy(static r => r.Id, StringComparer.Ordinal).ToArray() ?? throw new ArgumentNullException(nameof(rules)); if (Rules.Count > maximumRules || Rules.Select(static r => r.Id).Distinct(StringComparer.Ordinal).Count() != Rules.Count) throw new ArgumentException("Rules must have unique identifiers and fit the configured bound.", nameof(rules)); Fingerprint = RankingProfile.FingerprintOf(RankingDescription.Join(Rules.Select(RankingDescription.Of))); }
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maximumRules, 1);
+        Rules = rules?.OrderByDescending(static r => r.Priority).ThenBy(static r => r.Id, StringComparer.Ordinal).ToArray() ?? throw new ArgumentNullException(nameof(rules));
+        if (Rules.Count > maximumRules || Rules.Select(static r => r.Id).Distinct(StringComparer.Ordinal).Count() != Rules.Count)
+            throw new ArgumentException("Rules must have unique identifiers and fit the configured bound.", nameof(rules));
+        Fingerprint = RankingProfile.FingerprintOf(RankingDescription.Join(Rules.Select(RankingDescription.Of)));
+    }
     public IReadOnlyList<QueryRule> Rules { get; } public string Fingerprint { get; }
     public IReadOnlyList<QueryRule> Resolve(RankingRequestContext context, string profile, DateTimeOffset now) => Rules.Where(r => r.Matches(context, profile, now)).ToArray();
 }

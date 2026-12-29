@@ -58,7 +58,7 @@ public sealed partial class IndexSearcher
                 ExecuteMultiPhraseQuery(mpq, reader, ref collector);
                 break;
             case VectorQuery vq:
-                ExecuteVectorQuery(vq, reader, globalDFs, ref collector);
+                ExecuteVectorQuery(vq, reader, ref collector);
                 break;
             case PrefixQuery pfq:
                 ExecutePrefixQuery(pfq, reader, globalDFs, ref collector);
@@ -87,8 +87,7 @@ public sealed partial class IndexSearcher
             case MatchAllDocsQuery madq:
                 ExecuteMatchAllDocsQuery(madq, reader, ref collector);
                 break;
-            case MatchNoDocsQuery mndq:
-                ExecuteMatchNoDocsQuery(mndq, reader, ref collector);
+            case MatchNoDocsQuery:
                 break;
             case FieldExistsQuery feq:
                 ExecuteFieldExistsQuery(feq, reader, ref collector);

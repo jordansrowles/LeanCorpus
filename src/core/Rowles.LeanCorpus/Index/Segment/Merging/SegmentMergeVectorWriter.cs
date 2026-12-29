@@ -50,13 +50,10 @@ internal sealed class SegmentMergeVectorWriter
                     int remapDocId = docIdMap[oldDocId];
                     if (remapDocId < 0 || !reader.HasVector(vfName, oldDocId)) continue;
 
-                    if (vectorDocIds is null)
+                    if (vectorDocIds is null && !ctx.VectorFieldDocIds.TryGetValue(vfName, out vectorDocIds))
                     {
-                        if (!ctx.VectorFieldDocIds.TryGetValue(vfName, out vectorDocIds))
-                        {
-                            vectorDocIds = new List<int>();
-                            ctx.VectorFieldDocIds.Add(vfName, vectorDocIds);
-                        }
+                        vectorDocIds = new List<int>();
+                        ctx.VectorFieldDocIds.Add(vfName, vectorDocIds);
                     }
 
                     vectorDocIds.Add(remapDocId);
