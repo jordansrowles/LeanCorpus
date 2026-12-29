@@ -35,7 +35,6 @@ public class ShapeDocValuesBenchmarks
     public int PrimitiveCount { get; set; }
 
     private string _directoryPath = string.Empty;
-    private string _readPath = string.Empty;
     private string _writePath = string.Empty;
     private IXYGeometry _geometry = new XYPoint(0, 0);
     private PreparedSpatialDocument? _prepared;
@@ -56,7 +55,7 @@ public class ShapeDocValuesBenchmarks
         string writeDirectory = Path.Combine(_directoryPath, "write");
         Directory.CreateDirectory(readDirectory);
         Directory.CreateDirectory(writeDirectory);
-        _readPath = Path.Combine(readDirectory, "seg_0.dvg");
+        var readPath = Path.Combine(readDirectory, "seg_0.dvg");
         _writePath = Path.Combine(writeDirectory, "seg_0.dvg");
 
         _prepared = new PreparedSpatialDocument();
@@ -82,9 +81,9 @@ public class ShapeDocValuesBenchmarks
             ["shape"] = _fieldBuffer,
         };
 
-        ShapeDocValuesWriter.Write(_readPath, maxDoc: 1, _fields);
-        _shapeDocValuesBytes = new FileInfo(_readPath).Length;
-        _reader = ShapeDocValuesReader.Open(_readPath);
+        ShapeDocValuesWriter.Write(readPath, maxDoc: 1, _fields);
+        _shapeDocValuesBytes = new FileInfo(readPath).Length;
+        _reader = ShapeDocValuesReader.Open(readPath);
         _withShapeDocValues = CreateIndexFootprint(storeDocValues: true);
         _withoutShapeDocValues = CreateIndexFootprint(storeDocValues: false);
     }
@@ -287,7 +286,6 @@ public class ShapeDocValuesCopyBenchmarks
     public int PrimitiveCount { get; set; }
 
     private string _directoryPath = string.Empty;
-    private string _sourcePath = string.Empty;
     private string _destinationPath = string.Empty;
     private ShapeDocValuesReader? _sourceReader;
     private long _sourceFileBytes;
@@ -297,7 +295,7 @@ public class ShapeDocValuesCopyBenchmarks
     public void Setup()
     {
         _directoryPath = BenchmarkHelpers.CreateTempDirectory("lc-shape-docvalues-copy");
-        _sourcePath = Path.Combine(_directoryPath, "source.dvg");
+        var sourcePath = Path.Combine(_directoryPath, "source.dvg");
         _destinationPath = Path.Combine(_directoryPath, "destination.dvg");
         IXYGeometry geometry = PrimitiveCount == 1
             ? new XYPolygon([new XYPoint(-100, -100), new XYPoint(100, -100), new XYPoint(0, 100)])
@@ -317,7 +315,7 @@ public class ShapeDocValuesCopyBenchmarks
             sourceField.AppendValue(0, value.ValueOrdinal, prepared.GetPackedPrimitives(value).Span);
             sourceField.AppendValue(1, value.ValueOrdinal, prepared.GetPackedPrimitives(value).Span);
             ShapeDocValuesWriter.Write(
-                _sourcePath,
+                sourcePath,
                 maxDoc: 2,
                 new Dictionary<string, ShapeDocValuesFieldBuffer>(StringComparer.Ordinal)
                 {
@@ -325,8 +323,8 @@ public class ShapeDocValuesCopyBenchmarks
                 });
         }
 
-        _sourceFileBytes = new FileInfo(_sourcePath).Length;
-        _sourceReader = ShapeDocValuesReader.Open(_sourcePath);
+        _sourceFileBytes = new FileInfo(sourcePath).Length;
+        _sourceReader = ShapeDocValuesReader.Open(sourcePath);
         for (int documentId = 0; documentId < 2; documentId++)
         {
             if (!_sourceReader.TryGetRecordMetadata("shape", documentId, out ShapeDocValuesRecordMetadata metadata))

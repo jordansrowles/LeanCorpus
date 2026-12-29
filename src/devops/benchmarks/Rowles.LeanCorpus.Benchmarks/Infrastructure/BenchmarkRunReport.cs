@@ -402,7 +402,7 @@ internal static partial class BenchmarkRunReportBuilder
             "Failed" => new List<string> { "Failed" },
             "Intermediate" => new List<string> { "IntermediateResult" },
             "InvalidStatistics" => new List<string> { "InvalidTerminalStatistics" },
-            _ => BuildQualityFlags(identity.TypeName.Split('.').Last(), identity.MethodName, identity.Parameters, terminalStatistics)
+            _ => BuildQualityFlags(identity.TypeName.Split('.')[^1], identity.MethodName, identity.Parameters, terminalStatistics)
         };
 
         return new BenchmarkCaseReport
@@ -614,7 +614,7 @@ internal static partial class BenchmarkRunReportBuilder
             environmentVariables = ToCanonicalPairs(environmentVariables)
         };
         string identitySha256 = Sha256(JsonSerializer.SerializeToUtf8Bytes(canonicalIdentity));
-        string displayKey = BuildBenchmarkKey(source.TypeName.Split('.').Last(), source.MethodName, parameters);
+        string displayKey = BuildBenchmarkKey(source.TypeName.Split('.')[^1], source.MethodName, parameters);
         bool complete = !string.IsNullOrWhiteSpace(source.TypeName)
             && !string.IsNullOrWhiteSpace(source.MethodName)
             && !string.IsNullOrWhiteSpace(source.JobId)

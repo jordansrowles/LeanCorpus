@@ -6,6 +6,19 @@ namespace Rowles.DataForge.Tests.Workloads;
 
 public sealed class SustainedWorkloadTests
 {
+    [Fact]
+    public void Workload_engine_can_be_disposed_twice()
+    {
+        var request = Request("lucenenet", "ingest-throughput");
+        try
+        {
+            var engine = new LuceneWorkloadEngine(request);
+            engine.Dispose();
+            Assert.Null(Record.Exception(engine.Dispose));
+        }
+        finally { Remove(request.IndexPath); }
+    }
+
     [Theory]
     [InlineData("ingest-throughput")]
     [InlineData("search-readonly")]

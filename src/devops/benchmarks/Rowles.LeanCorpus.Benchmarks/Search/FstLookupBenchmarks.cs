@@ -22,10 +22,9 @@ public class FstLookupBenchmarks
     [Params(1_000, 10_000, 100_000)]
     public int TermCount { get; set; }
 
-    private byte[] _fstBlob = [];
     private FstReader _reader = null!;
     private byte[][] _keys = [];
-    private byte[] _prefix = Encoding.UTF8.GetBytes("term");
+    private readonly byte[] _prefix = Encoding.UTF8.GetBytes("term");
     private int _expectedHits;
     private int _expectedPrefixMatches;
 
@@ -47,8 +46,8 @@ public class FstLookupBenchmarks
             var keyBytes = Encoding.UTF8.GetBytes(terms[i]);
             builder.Add(keyBytes, i);
         }
-        _fstBlob = builder.Finish();
-        _reader = FstReader.Open(_fstBlob);
+        var fstBlob = builder.Finish();
+        _reader = FstReader.Open(fstBlob);
 
         if (_reader.Count != TermCount)
             throw new InvalidOperationException($"FST fixture expected {TermCount} keys, got {_reader.Count}.");

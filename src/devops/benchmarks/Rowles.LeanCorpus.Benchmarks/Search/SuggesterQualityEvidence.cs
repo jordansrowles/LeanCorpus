@@ -197,7 +197,7 @@ internal sealed class SuggesterBenchmarkLatencyEvidence
     public double? OperationsPerSecond { get; init; }
 }
 
-internal sealed class SuggesterQualityScorer
+internal static class SuggesterQualityScorer
 {
     public static SuggesterQualityMetrics ComputeMetrics(IReadOnlyList<SuggesterQualityQueryResult> queryResults)
     {

@@ -93,11 +93,9 @@ internal sealed record BenchmarkHostIdentity(
                     }
                 }
             }
-            catch (IOException)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-            }
-            catch (UnauthorizedAccessException)
-            {
+                // Fall back to the environment when the CPU details cannot be read.
             }
         }
 

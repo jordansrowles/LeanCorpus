@@ -50,7 +50,6 @@ public class DeletionQueueBenchmarks
         nameof(LeanCorpus_QueueDeletes), nameof(LuceneNet_QueueDeletes));
 
     private string _leanIndexPath = string.Empty;
-    private LeanMMapDirectory? _leanDirectory;
     private LeanIndexWriter? _leanWriter;
 
     private string _luceneIndexPath = string.Empty;
@@ -73,8 +72,8 @@ public class DeletionQueueBenchmarks
     public void IterationSetup()
     {
         _leanIndexPath = BenchmarkHelpers.CreateTempDirectory("leancorpus-bench-del-queue");
-        _leanDirectory = new LeanMMapDirectory(_leanIndexPath);
-        _leanWriter = new LeanIndexWriter(_leanDirectory, CreateLeanWriterConfig());
+        var leanDirectory = new LeanMMapDirectory(_leanIndexPath);
+        _leanWriter = new LeanIndexWriter(leanDirectory, CreateLeanWriterConfig());
         DeletionBenchmarkFixture.AddLeanDocuments(_leanWriter, _documents);
         _leanWriter.Commit();
 
@@ -200,7 +199,6 @@ public class DeletionCommitBenchmarks
     private int _deleteCount;
 
     private string _leanIndexPath = string.Empty;
-    private LeanMMapDirectory? _leanDirectory;
     private LeanIndexWriter? _leanWriter;
 
     private string _luceneIndexPath = string.Empty;
@@ -234,8 +232,8 @@ public class DeletionCommitBenchmarks
         _leanCommitMeasured = false;
         _luceneCommitMeasured = false;
         _leanIndexPath = BenchmarkHelpers.CreateTempDirectory("leancorpus-bench-del-commit");
-        _leanDirectory = new LeanMMapDirectory(_leanIndexPath);
-        _leanWriter = new LeanIndexWriter(_leanDirectory, DeletionQueueBenchmarks.CreateLeanWriterConfig());
+        var leanDirectory = new LeanMMapDirectory(_leanIndexPath);
+        _leanWriter = new LeanIndexWriter(leanDirectory, DeletionQueueBenchmarks.CreateLeanWriterConfig());
         DeletionBenchmarkFixture.AddLeanDocuments(_leanWriter, _documents);
         _leanWriter.Commit();
         _leanPreDeleteDirectory = new LeanMMapDirectory(_leanIndexPath);

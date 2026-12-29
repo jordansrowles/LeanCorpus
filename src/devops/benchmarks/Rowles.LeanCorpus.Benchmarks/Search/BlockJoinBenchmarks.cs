@@ -253,7 +253,6 @@ public class BlockJoinSearchBenchmarks
     private (string ParentTitle, string[] ChildBodies)[] _blocks = [];
 
     private string _leanIndexPath = string.Empty;
-    private LeanMMapDirectory? _leanDirectory;
     private LeanIndexSearcher? _leanSearcher;
 
     private string _luceneIndexPath = string.Empty;
@@ -335,8 +334,8 @@ public class BlockJoinSearchBenchmarks
         _leanIndexPath = Path.Combine(BenchmarkHelpers.TempRoot, $"leancorpus-bench-block-search-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_leanIndexPath);
 
-        _leanDirectory = new LeanMMapDirectory(_leanIndexPath);
-        using (var writer = new LeanIndexWriter(_leanDirectory, new LeanIndexWriterConfig
+        var leanDirectory = new LeanMMapDirectory(_leanIndexPath);
+        using (var writer = new LeanIndexWriter(leanDirectory, new LeanIndexWriterConfig
         {
             MaxBufferedDocs = 10_000,
             RamBufferSizeMB = 256
@@ -346,8 +345,8 @@ public class BlockJoinSearchBenchmarks
             writer.Commit();
         }
 
-        _leanSearcher = new LeanIndexSearcher(_leanDirectory);
-        BenchmarkFixtureEvidence.RecordLeanCorpus(TopologyFixture, _leanDirectory!, _leanSearcher);
+        _leanSearcher = new LeanIndexSearcher(leanDirectory);
+        BenchmarkFixtureEvidence.RecordLeanCorpus(TopologyFixture, leanDirectory, _leanSearcher);
     }
 
     private void BuildLuceneIndex()

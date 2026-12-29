@@ -77,7 +77,7 @@ internal sealed class GcDumpDiagnoser : IDiagnoser
         }
         catch
         {
-            // Tool not installed — fall through to process dump
+            // If the tool is missing, fall back to a process dump.
             return false;
         }
     }
@@ -111,5 +111,8 @@ internal sealed class GcDumpDiagnoser : IDiagnoser
     }
 
     public IEnumerable<Metric> ProcessResults(DiagnoserResults results) => [];
-    public void DisplayResults(ILogger logger) { }
+    public void DisplayResults(ILogger logger)
+    {
+        // The dump is written to disk and has no summary metrics.
+    }
 }

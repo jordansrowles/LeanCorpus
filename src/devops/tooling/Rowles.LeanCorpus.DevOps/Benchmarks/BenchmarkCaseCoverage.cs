@@ -89,10 +89,7 @@ internal static class BenchmarkCaseCoverage
         for (var index = 0; index < plan.Invocations.Count; index++)
         {
             var invocation = plan.Invocations[index];
-            var invocationName = invocation.BenchmarkClass is null
-                ? invocation.ProjectKey
-                : $"{invocation.ProjectKey}/{invocation.BenchmarkClass}" +
-                  (invocation.BenchmarkFilter is null ? string.Empty : $" {invocation.BenchmarkFilter}");
+            var invocationName = invocation.GetDisplayName();
             var projectDirectory = Path.Combine(runDirectory, invocation.ProjectKey,
                 index.ToString("D3", System.Globalization.CultureInfo.InvariantCulture));
             var stdoutPath = Path.Combine(projectDirectory, "process.stdout.log");
@@ -188,17 +185,18 @@ internal static class BenchmarkCaseCoverage
             int interruptedCaseCount = projectCases.Count(static item => item.State == "interrupted");
             int neverStartedCaseCount = projectCases.Count(static item => item.State == "never-started");
             int unenumeratedCaseCount = projectInvocations.Sum(static item => item.UnenumeratedCaseCount);
-            string state = allNeverStarted
-                ? "never-started"
-                : failedCaseCount > 0 || states.Any(static item => item == "failed")
-                    ? "failed"
-                    : interruptedCaseCount > 0 || states.Any(static item => item == "interrupted")
-                        ? "interrupted"
-                        : !inventoryKnown || neverStartedCaseCount > 0 || unenumeratedCaseCount > 0
-                            ? "partial"
-                            : states.All(static item => item == "passed")
-                            ? "passed"
-                            : "partial";
+            string state;
+            if (allNeverStarted)
+                state = "never-started";
+            else if (failedCaseCount > 0 || states.Any(static item => item == "failed"))
+                state = "failed";
+            else if (interruptedCaseCount > 0 || states.Any(static item => item == "interrupted"))
+                state = "interrupted";
+            else if (inventoryKnown && neverStartedCaseCount == 0 && unenumeratedCaseCount == 0 &&
+                states.All(static item => item == "passed"))
+                state = "passed";
+            else
+                state = "partial";
 
             summaries.Add(new BenchmarkProjectCoverageSummary(
                 projectGroup.Key,
@@ -275,6 +273,7 @@ internal static class BenchmarkCaseCoverage
         }
         catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException)
         {
+            // Keep any warnings already read from the report.
         }
         return result;
     }
@@ -417,15 +416,15 @@ internal static class BenchmarkCaseCoverage
             var hasStarted = item.StartedAtLine is not null;
             var isFailed = item.Failed || item.RawFailed;
             var isCompleted = !isFailed && (item.CompletedAtLine is not null || item.RawCompleted);
-            var state = isFailed
-                ? "failed"
-                : isCompleted
-                    ? "completed"
-                    : hasStarted
-                        ? runWasInterrupted
-                            ? "interrupted"
-                            : "failed"
-                        : "never-started";
+            string state;
+            if (isFailed)
+                state = "failed";
+            else if (isCompleted)
+                state = "completed";
+            else if (!hasStarted)
+                state = "never-started";
+            else
+                state = runWasInterrupted ? "interrupted" : "failed";
             var locations = new List<string>();
             if (item.ListedAtLine is int discoveredLine)
                 locations.Add($"{Relative(runDirectory, stdoutPath)}#L{discoveredLine}");
@@ -585,12 +584,13 @@ internal static class BenchmarkCaseCoverage
             return value.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries)[0];
 
         var builder = new StringBuilder(value.Length);
-        for (var index = 1; index < value.Length; index++)
+        var index = 1;
+        while (index < value.Length)
         {
-            var character = value[index];
+            var character = value[index++];
             if (character == quote)
                 return builder.ToString();
-            if (character == '\\' && index + 1 < value.Length && value[index + 1] == quote)
+            if (character == '\\' && index < value.Length && value[index] == quote)
             {
                 builder.Append(quote);
                 index++;
@@ -649,11 +649,9 @@ internal static class BenchmarkCaseCoverage
         var parsedFullName = ParseBenchmarkFullName(fullName ?? string.Empty);
         var benchmarkNamespace = ReadStringProperty(benchmark, "Namespace");
         var benchmarkType = ReadStringProperty(benchmark, "Type");
-        var benchmarkClass = !string.IsNullOrWhiteSpace(benchmarkType)
-            ? string.IsNullOrWhiteSpace(benchmarkNamespace)
-                ? benchmarkType
-                : $"{benchmarkNamespace}.{benchmarkType}"
-            : parsedFullName.BenchmarkClass;
+        var benchmarkClass = parsedFullName.BenchmarkClass;
+        if (!string.IsNullOrWhiteSpace(benchmarkType))
+            benchmarkClass = string.IsNullOrWhiteSpace(benchmarkNamespace) ? benchmarkType : $"{benchmarkNamespace}.{benchmarkType}";
         var benchmarkMethod = ReadStringProperty(benchmark, "Method") ?? parsedFullName.BenchmarkMethod;
 
         if (benchmarkClass is null || benchmarkMethod is null)

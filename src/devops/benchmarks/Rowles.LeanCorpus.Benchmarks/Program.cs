@@ -82,11 +82,12 @@ internal static class Program
             ? sourceCommit
             : gitCommitHash;
         var orchestratedRunId = Environment.GetEnvironmentVariable("LEANCORPUS_RUN_ID");
-        var runId = !string.IsNullOrWhiteSpace(orchestratedRunId)
-            ? orchestratedRunId
-            : string.IsNullOrEmpty(commitHash)
-            ? now.ToString("yyyy-MM-dd HH-mm", CultureInfo.InvariantCulture)
-            : $"{now.ToString("yyyy-MM-dd HH-mm", CultureInfo.InvariantCulture)} ({commitHash})";
+        var runId = orchestratedRunId;
+        if (string.IsNullOrWhiteSpace(runId))
+        {
+            var timestamp = now.ToString("yyyy-MM-dd HH-mm", CultureInfo.InvariantCulture);
+            runId = string.IsNullOrEmpty(commitHash) ? timestamp : $"{timestamp} ({commitHash})";
+        }
 
         // Resolve effective run type for metadata (does not affect output path)
         var effectiveRunType = string.IsNullOrEmpty(runType) ? "full" : runType;
@@ -464,61 +465,63 @@ internal static class Program
         bool gcDump = false;
         bool corpusOnly = false;
 
-        for (var i = 0; i < args.Length; i++)
+        var i = 0;
+        while (i < args.Length)
         {
-            if (string.Equals(args[i], "--help", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(args[i], "-h", StringComparison.OrdinalIgnoreCase))
+            var argument = args[i++];
+            if (string.Equals(argument, "--help", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(argument, "-h", StringComparison.OrdinalIgnoreCase))
             {
                 showHelp = true;
                 continue;
             }
 
-            if (string.Equals(args[i], "--", StringComparison.Ordinal))
+            if (string.Equals(argument, "--", StringComparison.Ordinal))
             {
-                benchmarkArgs.AddRange(args[(i + 1)..]);
+                benchmarkArgs.AddRange(args[i..]);
                 break;
             }
 
-            if (string.Equals(args[i], "--gcdump", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(argument, "--gcdump", StringComparison.OrdinalIgnoreCase))
             {
                 gcDump = true;
                 continue;
             }
 
-            if (string.Equals(args[i], "--corpus-only", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(argument, "--corpus-only", StringComparison.OrdinalIgnoreCase))
             {
                 corpusOnly = true;
                 continue;
             }
 
-            if (string.Equals(args[i], "--suite", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+            if (string.Equals(argument, "--suite", StringComparison.OrdinalIgnoreCase) && i < args.Length)
             {
-                suites = ParseSuites(args[++i]);
+                suites = ParseSuites(args[i++]);
                 continue;
             }
 
-            if (string.Equals(args[i], "--type", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+            if (string.Equals(argument, "--type", StringComparison.OrdinalIgnoreCase) && i < args.Length)
             {
-                runType = args[++i].ToLowerInvariant();
+                runType = args[i++].ToLowerInvariant();
                 continue;
             }
 
-            if (string.Equals(args[i], "--benchmark-class", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(argument, "--benchmark-class", StringComparison.OrdinalIgnoreCase))
             {
-                if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                if (i >= args.Length || args[i].StartsWith("--", StringComparison.Ordinal))
                     throw new ArgumentException("--benchmark-class requires a registered benchmark class name.");
-                benchmarkClass = args[++i];
+                benchmarkClass = args[i++];
                 continue;
             }
 
-            if (string.Equals(args[i], "--doccount", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+            if (string.Equals(argument, "--doccount", StringComparison.OrdinalIgnoreCase) && i < args.Length)
             {
-                if (int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out var dc))
+                if (int.TryParse(args[i++], NumberStyles.Integer, CultureInfo.InvariantCulture, out var dc))
                     docCount = dc;
                 continue;
             }
 
-            benchmarkArgs.Add(args[i]);
+            benchmarkArgs.Add(argument);
         }
 
         // Inject BDN filter to exclude Lucene.NET benchmarks unless a caller supplied a more specific BDN filter.

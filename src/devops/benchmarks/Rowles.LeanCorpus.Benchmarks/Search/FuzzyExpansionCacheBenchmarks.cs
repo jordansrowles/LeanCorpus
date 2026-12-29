@@ -39,7 +39,6 @@ public class FuzzyExpansionCacheBenchmarks
     private LeanIndexSearcher? _uncachedSearcher;
     private LeanFuzzyQuery _positiveQuery = null!;
     private LeanFuzzyQuery _negativeQuery = null!;
-    private LeanFuzzyQuery[] _negativeQueries = [];
     private LeanFuzzyQuery[] _mixedQueries = [];
     private LeanFuzzyQuery[] _mixedWorkload = [];
     private LeanFuzzyQuery[] _evictionQueries = [];
@@ -78,18 +77,18 @@ public class FuzzyExpansionCacheBenchmarks
         }))
         {
             var dictionaryTerms = ReadBodyDictionaryTerms(preflightSearcher);
-            _negativeQueries = CreateDictionaryVerifiedNoHitQueries(dictionaryTerms, checked(cacheCapacity + 1));
-            _negativeQuery = _negativeQueries[0];
+            var negativeQueries = CreateDictionaryVerifiedNoHitQueries(dictionaryTerms, checked(cacheCapacity + 1));
+            _negativeQuery = negativeQueries[0];
             _mixedQueries = positiveMixedQueries
-                .Concat(_negativeQueries.Skip(1).Take(positiveMixedQueries.Length))
+                .Concat(negativeQueries.Skip(1).Take(positiveMixedQueries.Length))
                 .ToArray();
             _mixedWorkload = CreateMixedWorkload(
                 positiveMixedQueries,
-                _negativeQueries.Skip(1).Take(positiveMixedQueries.Length).ToArray());
-            _evictionQueries = _negativeQueries;
+                negativeQueries.Skip(1).Take(positiveMixedQueries.Length).ToArray());
+            _evictionQueries = negativeQueries;
 
             Validate(preflightSearcher, _positiveQuery, expectedPositive: true);
-            foreach (var query in _negativeQueries)
+            foreach (var query in negativeQueries)
                 Validate(preflightSearcher, query, expectedPositive: false);
             foreach (var query in positiveMixedQueries)
                 Validate(preflightSearcher, query, expectedPositive: true);

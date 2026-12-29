@@ -57,14 +57,16 @@ public class LightEnglishStemmerBenchmarks
         try
         {
             // Reuse a single pooled buffer for the entire benchmark iteration.
-            Span<char> buf = (rented = ArrayPool<char>.Shared.Rent(MaxWordLength)).AsSpan(0, MaxWordLength);
+            rented = ArrayPool<char>.Shared.Rent(MaxWordLength);
+            Span<char> buf = rented.AsSpan(0, MaxWordLength);
             foreach (var word in _words)
             {
                 if (word.Length > buf.Length)
                 {
                     // Rare: word exceeds the pre-rented buffer. Grow and re-rent.
                     ArrayPool<char>.Shared.Return(rented);
-                    buf = (rented = ArrayPool<char>.Shared.Rent(word.Length)).AsSpan(0, word.Length);
+                    rented = ArrayPool<char>.Shared.Rent(word.Length);
+                    buf = rented.AsSpan(0, word.Length);
                 }
 
                 _lightStemmer.Stem(word.AsSpan(), buf);

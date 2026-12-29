@@ -45,11 +45,10 @@ public class ParallelSearchBenchmarks
     [Params(4, 8)]
     public int SegmentCount { get; set; } = 4;
 
-    // Index state — guarded by (DocumentCount, SegmentCount) key
+    // Index state keyed by (DocumentCount, SegmentCount).
     private static readonly System.Threading.Lock s_gate = new();
     private static (int docCount, int segCount) s_lastKey;
     private static bool s_built;
-    private static string s_leanIndexPath = string.Empty;
     private static LeanIndexSearcher? s_parallelSearcher;
     private static LeanIndexSearcher? s_sequentialSearcher;
 
@@ -131,9 +130,9 @@ public class ParallelSearchBenchmarks
 
     private void BuildLeanIndexStatic(string[] documents)
     {
-        s_leanIndexPath = Path.Combine(BenchmarkHelpers.TempRoot, $"leancorpus-bench-parallel-{Guid.NewGuid():N}");
-        IODirectory.CreateDirectory(s_leanIndexPath);
-        var directory = new LeanMMapDirectory(s_leanIndexPath);
+        var leanIndexPath = Path.Combine(BenchmarkHelpers.TempRoot, $"leancorpus-bench-parallel-{Guid.NewGuid():N}");
+        IODirectory.CreateDirectory(leanIndexPath);
+        var directory = new LeanMMapDirectory(leanIndexPath);
 
         // Force multiple segments by flushing at MaxBufferedDocs boundaries
         int docsPerSegment = Math.Max(1, documents.Length / SegmentCount);
@@ -163,7 +162,7 @@ public class ParallelSearchBenchmarks
         // any shared-state issues when two searchers are open on the
         // same index concurrently (e.g. eager DocValues loading or
         // MMapDirectory tracking).
-        var dir2 = new LeanMMapDirectory(s_leanIndexPath);
+        var dir2 = new LeanMMapDirectory(leanIndexPath);
 
         s_parallelSearcher = new LeanIndexSearcher(
             dir2,

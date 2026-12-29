@@ -344,7 +344,7 @@ internal sealed partial class BenchmarkCommandService
         }
     }
 
-    private void CollectRawBenchmarkResults(
+    private static void CollectRawBenchmarkResults(
         string runDirectory,
         BenchmarkExecutionPlan plan,
         ICollection<string> artifacts)
@@ -410,6 +410,7 @@ internal sealed partial class BenchmarkCommandService
                 }
                 catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException)
                 {
+                    // Keep counting raw files even if the summary is unreadable.
                 }
             }
 
@@ -423,21 +424,21 @@ internal sealed partial class BenchmarkCommandService
         bool noOutput = results.Any(static result => result.Failure is { } failure &&
             (failure.Contains("did not create a results directory", StringComparison.OrdinalIgnoreCase) ||
              failure.Contains("no non-empty result files", StringComparison.OrdinalIgnoreCase)));
+        int plannedCaseCount;
         if (coverage.PlannedCaseCount > 0 || coverage.CompleteInventoryKnown)
         {
-            discoveredCaseCount = coverage.PlannedCaseCount;
+            plannedCaseCount = coverage.PlannedCaseCount;
             terminalCaseCount = coverage.CompletedCaseCount;
             failedCaseCount = coverage.FailedCaseCount;
             intermediateCaseCount = coverage.InterruptedCaseCount;
             missingCaseCount = coverage.NeverStartedCaseCount;
         }
-        int plannedCaseCount = coverage.PlannedCaseCount > 0 || coverage.CompleteInventoryKnown
-            ? coverage.PlannedCaseCount
-            : plan.SelectedCaseCount > 0
-                ? plan.SelectedCaseCount
-                : discoveredCaseCount > 0
-                    ? discoveredCaseCount
-                    : terminalCaseCount + failedCaseCount + intermediateCaseCount + missingCaseCount;
+        else if (plan.SelectedCaseCount > 0)
+            plannedCaseCount = plan.SelectedCaseCount;
+        else if (discoveredCaseCount > 0)
+            plannedCaseCount = discoveredCaseCount;
+        else
+            plannedCaseCount = terminalCaseCount + failedCaseCount + intermediateCaseCount + missingCaseCount;
         bool failedPair = failedCaseCount > 0 || results.Any(static result => result.Failure is { } failure &&
             failure.Contains("contains failed, intermediate or missing benchmark results", StringComparison.OrdinalIgnoreCase));
         string classification = terminalOutcome switch
@@ -547,7 +548,11 @@ internal sealed partial class BenchmarkCommandService
         }
         finally
         {
-            try { File.Delete(temporary); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { File.Delete(temporary); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Keep the original write failure if cleanup also fails.
+            }
         }
     }
 }

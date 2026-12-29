@@ -132,8 +132,10 @@ internal static class BenchmarkManifestValidator
             {
                 if (Directory.Exists(temporaryRoot)) Directory.Delete(temporaryRoot, recursive: true);
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Keep the validation result if the temporary directory cannot be removed.
+            }
         }
     }
 

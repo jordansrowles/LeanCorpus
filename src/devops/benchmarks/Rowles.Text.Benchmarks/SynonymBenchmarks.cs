@@ -39,7 +39,6 @@ public class SynonymBenchmarks
 
     // LeanCorpus state
     private StandardAnalyser _baseAnalyser = null!;
-    private LeanSynonymGraphFilter _synonymFilter = null!;
     private Analyser _noSynonymAnalyser = null!;
     private Analyser _synonymAnalyser = null!;
 
@@ -54,9 +53,9 @@ public class SynonymBenchmarks
         _baseAnalyser = new StandardAnalyser();
 
         var sources = BuildSynonymSources(_documents);
-        _synonymFilter = BuildLeanSynonymFilter(sources);
+        var synonymFilter = BuildLeanSynonymFilter(sources);
         _noSynonymAnalyser = new Analyser(new Tokeniser(), new LowercaseFilter(), new StopWordFilter());
-        _synonymAnalyser = new Analyser(new Tokeniser(), new LowercaseFilter(), new StopWordFilter(), _synonymFilter);
+        _synonymAnalyser = new Analyser(new Tokeniser(), new LowercaseFilter(), new StopWordFilter(), synonymFilter);
         _luceneSynonymMap = BuildLuceneSynonymMap(sources);
         _luceneAnalyzer = new Lucene.Net.Analysis.Standard.StandardAnalyzer(LuceneVersion.LUCENE_48);
 

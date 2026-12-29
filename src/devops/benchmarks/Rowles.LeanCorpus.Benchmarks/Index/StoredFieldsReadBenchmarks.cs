@@ -22,7 +22,6 @@ public class StoredFieldsReadBenchmarks
     public int WorkerCount { get; set; }
 
     private string _indexPath = string.Empty;
-    private string _expectedBody = string.Empty;
     private StoredFieldsReader? _reader;
     private int[][] _sameBlockReadOrder = [];
     private int[][] _differentBlockReadOrder = [];
@@ -34,13 +33,13 @@ public class StoredFieldsReadBenchmarks
         Directory.CreateDirectory(_indexPath);
 
         var documents = new Dictionary<string, List<string>>[DocumentCount];
-        _expectedBody = new string('x', FieldValueLength);
+        var expectedBody = new string('x', FieldValueLength);
         for (int docId = 0; docId < documents.Length; docId++)
         {
             documents[docId] = new Dictionary<string, List<string>>(StringComparer.Ordinal)
             {
                 ["id"] = [docId.ToString(CultureInfo.InvariantCulture)],
-                ["body"] = [_expectedBody]
+                ["body"] = [expectedBody]
             };
         }
 
@@ -70,7 +69,7 @@ public class StoredFieldsReadBenchmarks
                     || !StringComparer.Ordinal.Equals(ids[0].StringValue, docId.ToString(CultureInfo.InvariantCulture))
                     || !fields.TryGetValue("body", out var bodies)
                     || bodies.Count != 1
-                    || !StringComparer.Ordinal.Equals(bodies[0].StringValue, _expectedBody))
+                    || !StringComparer.Ordinal.Equals(bodies[0].StringValue, expectedBody))
                 {
                     throw new InvalidOperationException(
                         $"Stored-fields read fixture document {docId} did not decode its exact ID and body values.");

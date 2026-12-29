@@ -91,7 +91,9 @@ internal static class BenchmarkQualificationFinaliser
         bool runQualified = identity.Validated &&
             string.Equals(executionClassification, "Completed", StringComparison.Ordinal) &&
             qualified > 0;
-        string scope = !runQualified ? ScopeNone : qualified == pairs.Count ? ScopeAllPairs : ScopeQualifiedPairsOnly;
+        string scope = ScopeNone;
+        if (runQualified)
+            scope = qualified == pairs.Count ? ScopeAllPairs : ScopeQualifiedPairsOnly;
         if (runQualified && qualified < pairs.Count)
             runReasons.Add("SomePairsUnqualified");
 

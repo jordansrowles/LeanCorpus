@@ -105,12 +105,13 @@ internal sealed record BenchmarkComparisonSourceReport(
             int? profileVersion = GetInt32(dataset, "profileVersion");
             if (string.IsNullOrWhiteSpace(profileId))
                 continue;
-            string versionedId = profileVersion is { } version
-                ? profileId.EndsWith($"-v{version.ToString(CultureInfo.InvariantCulture)}", StringComparison.Ordinal)
-                    ? profileId
-                    : $"{profileId}-v{version.ToString(CultureInfo.InvariantCulture)}"
-                : profileId;
-            profiles.Add(versionedId);
+            if (profileVersion is { } version)
+            {
+                string suffix = $"-v{version.ToString(CultureInfo.InvariantCulture)}";
+                if (!profileId.EndsWith(suffix, StringComparison.Ordinal))
+                    profileId += suffix;
+            }
+            profiles.Add(profileId);
         }
 
         return profiles.ToArray();
@@ -463,7 +464,7 @@ internal static class BenchmarkComparisonAssessor
         {
             foreach (BenchmarkComparisonCase row in reports.SelectMany(static report => report.Rows))
             {
-                if (!row.TypeName.Split('.').Last().Equals(family.BenchmarkClass, StringComparison.Ordinal) ||
+                if (!row.TypeName.Split('.')[^1].Equals(family.BenchmarkClass, StringComparison.Ordinal) ||
                     !(family.BenchmarkMethods.Contains(row.MethodName, StringComparer.Ordinal) || family.MethodAliases.Contains(row.MethodName, StringComparer.Ordinal)))
                     continue;
                 candidateRan = true;
@@ -506,7 +507,7 @@ internal static class BenchmarkComparisonAssessor
 
     private static bool MatchesFamily(BenchmarkComparisonCase row, BenchmarkCaseConfiguration family)
     {
-        string shortTypeName = row.TypeName.Split('.').Last();
+        string shortTypeName = row.TypeName.Split('.')[^1];
         if (!shortTypeName.Equals(family.BenchmarkClass, StringComparison.Ordinal) ||
             !(family.BenchmarkMethods.Contains(row.MethodName, StringComparer.Ordinal) || family.MethodAliases.Contains(row.MethodName, StringComparer.Ordinal)))
             return false;
@@ -701,7 +702,7 @@ internal static class BenchmarkComparisonAssessor
         if (string.IsNullOrWhiteSpace(proof.ProofId) || string.IsNullOrWhiteSpace(proof.FixtureId) ||
             !BenchmarkRunIdentityValidator.IsSha256(proof.DigestSha256))
             reasons.Add("SemanticProofIncomplete");
-        if (!string.Equals(proof.TypeName, row.TypeName.Split('.').Last(), StringComparison.Ordinal) ||
+        if (!string.Equals(proof.TypeName, row.TypeName.Split('.')[^1], StringComparison.Ordinal) ||
             !proof.Methods.Contains(row.MethodName, StringComparer.Ordinal) ||
             !MapsEqual(proof.Parameters, row.Parameters))
             reasons.Add("SemanticProofCaseMismatch");
@@ -726,11 +727,11 @@ internal static class BenchmarkComparisonAssessor
             leftMean > 0 && rightMean > 0 && double.IsFinite(leftMean) && double.IsFinite(rightMean))
             ratio = leftMean / rightMean;
         bool eligible = ratio is not null;
-        string state = eligible
-            ? "Qualified"
-            : left is not null && right is not null && reasons.Count > 0 && reasons.All(StatisticalReasons.Contains)
-                ? "Directional"
-                : "Unqualified";
+        string state = "Unqualified";
+        if (eligible)
+            state = "Qualified";
+        else if (left is not null && right is not null && reasons.Count > 0 && reasons.All(StatisticalReasons.Contains))
+            state = "Directional";
         var cases = new List<BenchmarkComparisonCaseSummary>();
         foreach ((MatchedCase? matched, BenchmarkCaseConfiguration? family) in new[] { (left, families.ElementAtOrDefault(0)), (right, families.ElementAtOrDefault(1)) })
         {
