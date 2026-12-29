@@ -70,7 +70,7 @@ jobs:
           if ($env:EXPECTED_ARTIFACT_DIGEST -notmatch '^sha256:[0-9a-f]{64}$') { throw 'The selected docs artefact has no valid SHA-256 digest.' }
           Write-Host "Verified immutable docs artefact $env:EXPECTED_ARTIFACT_ID ($env:EXPECTED_ARTIFACT_DIGEST) from Build run $env:EXPECTED_BUILD_RUN_NUMBER/$env:EXPECTED_BUILD_RUN_ID at $($provenance.commit)."
       - name: Deploy validated site to Cloudflare Pages
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3.15.0
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
