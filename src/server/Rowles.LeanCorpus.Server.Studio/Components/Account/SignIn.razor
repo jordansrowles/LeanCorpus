@@ -55,13 +55,16 @@
         string password = Input.Password ?? string.Empty;
         Input.Password = null;
         CancellationToken aborted = HttpContext.RequestAborted;
-        CallerIdentity attempted = new(LeanCorpusUser.IdFor(userName), LeanCorpusAuthenticationDefaults.CookieScheme, [], false);
+        // A name that is nobody's stays out of the audit log: people also type their password there.
+        string? subject = await Users.FindSubjectAsync(userName);
+        CallerIdentity attempted = new(subject ?? CallerIdentity.Anonymous.SubjectId, LeanCorpusAuthenticationDefaults.CookieScheme, [], false);
+        string? detail = subject is null ? "The user name is unknown." : null;
 
         // Admission comes first, so a refused attempt costs no password hashing.
         using RateLimitLease lease = await Limiter.AcquireAsync(HttpContext.Connection.RemoteIpAddress, aborted);
         if (!lease.IsAcquired)
         {
-            await Audit.PublishSecurityEventAsync(OperationKind.SignIn, attempted, false, "rate_limited", null, aborted);
+            await Audit.PublishSecurityEventAsync(OperationKind.SignIn, attempted, false, "rate_limited", detail, aborted);
             _error = "Too many sign-in attempts. Wait a minute, then try again.";
             if (lease.TryGetMetadata(MetadataName.RetryAfter, out TimeSpan retryAfter))
                 HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
@@ -73,7 +76,7 @@
         if (!outcome.Succeeded)
         {
             string failure = outcome.IsLockedOut ? "locked_out" : "invalid_credentials";
-            await Audit.PublishSecurityEventAsync(OperationKind.SignIn, attempted, false, failure, null, aborted);
+            await Audit.PublishSecurityEventAsync(OperationKind.SignIn, attempted, false, failure, detail, aborted);
             // One message for both, so the page does not reveal which user names exist; the audit log tells them apart.
             _error = "The user name or password is incorrect, or the account is temporarily locked. Try again later.";
             return;

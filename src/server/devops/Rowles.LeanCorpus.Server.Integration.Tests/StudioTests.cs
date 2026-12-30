@@ -153,6 +153,49 @@ public sealed partial class StudioTests
     }
 
     [Fact]
+    public async Task ATypedNameReachesTheAuditLogOnlyWhenTheUserExists()
+    {
+        // People sometimes type their password in the user name field.
+        const string typed = "my-secret-passphrase";
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http1, secured: true,
+            configureSecurity: options => options.SignInAttemptsPerWindow = 3);
+        using HttpClient browser = CreateBrowser(host);
+        await SubmitAsync(browser, "/studio/setup?token=" + host.Security.IssueSetupToken(), "/studio/setup", "setup", new()
+        {
+            ["Input.Token"] = "wrong-token",
+            ["Input.UserName"] = typed,
+            ["Input.Password"] = AdministratorPassword,
+            ["Input.ConfirmPassword"] = AdministratorPassword
+        }, HttpStatusCode.OK);
+        await host.CreateUserAsync("admin", AdministratorPassword, LeanCorpusRoles.Administrator);
+        string token = await FormTokenAsync(browser, "/studio/sign-in");
+        Assert.Equal(HttpStatusCode.OK, await PostSignInAsync(browser, token, "Admin", "not the password"));
+        for (int attempt = 0; attempt < 2; attempt++)
+            Assert.Equal(HttpStatusCode.OK, await PostSignInAsync(browser, token, typed, "not the password"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await PostSignInAsync(browser, token, typed, "not the password"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await PostSignInAsync(browser, token, "admin", "not the password"));
+
+        AuditLogReader reader = host.Services.GetRequiredService<AuditLogReader>();
+        IReadOnlyList<AuditRecord> records = [];
+        for (int attempt = 0; attempt < 200 && records.Count < 6; attempt++)
+        {
+            records = reader.ReadRecent(100);
+            await Task.Delay(25, Ct);
+        }
+        Assert.Equal(
+        [
+            ("ManageSecurity", "anonymous", "rejected", "first administrator setup"),
+            ("SignIn", "user:admin", "invalid_credentials", null),
+            ("SignIn", "anonymous", "invalid_credentials", "The user name is unknown."),
+            ("SignIn", "anonymous", "invalid_credentials", "The user name is unknown."),
+            ("SignIn", "anonymous", "rate_limited", "The user name is unknown."),
+            ("SignIn", "user:admin", "rate_limited", null),
+        ], records.Reverse().Select(static record => (record.Operation, record.Subject, record.FailureCode, record.Detail)));
+        foreach (string file in Directory.GetFiles(Path.Combine(host.DataRoot, "system", "audit")))
+            Assert.DoesNotContain(typed, await File.ReadAllTextAsync(file, Ct), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task IdentityLocksOutRepeatedFailuresAndPasswordChangesEndSessions()
     {
         string root = RepositoryTemporaryStorage.NewPath("server-tests", "lean-corpus-identity-");

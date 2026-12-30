@@ -99,7 +99,8 @@ Audit records are queued in memory and written by a background writer, so
 requests never wait on the audit disk. When a write fails, the writer keeps the
 records, retries with a backoff of up to five seconds, and keeps at most
 `MaximumPendingAuditRecords` (100,000) records pending; beyond that it drops the
-oldest. Records still pending when the server stops are lost. Losses are counted
+oldest records of callers who are not signed in first, then the oldest of the
+rest. Records still pending when the server stops are lost. Losses are counted
 by the `leancorpus.server.audit.lost` metric, write failures by
 `leancorpus.server.audit.write_failures`, and the Studio audit page shows a
 warning while records are pending or have been lost. A host that does not run
@@ -109,6 +110,11 @@ unaffected. A batch that fails part-way is cut back before its retry; if that
 also fails, the retry can repeat lines, so delivery is at least once. The audit
 log is therefore best-effort evidence, not a transactional record of every
 request.
+
+A running server removes records older than `AuditRetention` at start-up and
+every hour. Writing a trimmed file again needs free space for the part that is
+kept, at most `MaximumAuditFileBytes`. If a file cannot be changed, the server
+logs a warning and tries again an hour later.
 
 ## Admin UI over code-registered indexes
 

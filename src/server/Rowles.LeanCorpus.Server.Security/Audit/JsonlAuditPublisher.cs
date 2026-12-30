@@ -13,8 +13,12 @@ using Rowles.LeanCorpus.Server.Security.Serialisation;
 
 namespace Rowles.LeanCorpus.Server.Security.Audit;
 
-/// <summary>Writes audit events as JSON lines under the system root, rotating by size.</summary>
+/// <summary>Writes audit events as JSON lines under the system root, rotating by size and removing old records.</summary>
 /// <remarks>
+/// <para>
+/// Callers who are not signed in can cause as many records as they like. Their records have files of their own, with
+/// their own limit, and are the first to go when records cannot be written.
+/// </para>
 /// <para>
 /// Events are queued and written by a background loop so that audit I/O does not sit on the request path. The queue
 /// is bounded and applies back-pressure while the log is writable.
@@ -27,7 +31,6 @@ namespace Rowles.LeanCorpus.Server.Security.Audit;
 /// </remarks>
 public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyncDisposable
 {
-    internal const string ActiveFileName = "audit.jsonl";
     internal const string CorrelationHeader = "X-Correlation-ID";
     private const int MaximumNameLength = 256;
     private const int MaximumDetailLength = 1024;
@@ -35,7 +38,7 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
     private readonly IHttpContextAccessor? _httpContextAccessor;
     private readonly ILogger<JsonlAuditPublisher>? _logger;
     private readonly TimeProvider _time;
-    private readonly Channel<AuditRecord> _queue = Channel.CreateBounded<AuditRecord>(new BoundedChannelOptions(4096)
+    private readonly Channel<Entry> _queue = Channel.CreateBounded<Entry>(new BoundedChannelOptions(4096)
     {
         FullMode = BoundedChannelFullMode.Wait,
         SingleReader = true,
@@ -44,10 +47,13 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
     private static readonly System.Diagnostics.Metrics.Counter<long> LostCounter = Meter.CreateCounter<long>("leancorpus.server.audit.lost", "{record}", "Audit records lost.");
     private static readonly System.Diagnostics.Metrics.Counter<long> WriteFailureCounter = Meter.CreateCounter<long>("leancorpus.server.audit.write_failures", "{failure}", "Failed audit writes.");
     private static readonly TimeSpan MaximumRetryDelay = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ExpiryInterval = TimeSpan.FromHours(1);
     private readonly string _directory;
     private readonly Lock _statusGate = new();
     private AuditWriterStatus _status = new(0, 0, null, null);
     private Task? _writer;
+    private ITimer? _expiry;
+    private DateTimeOffset _nextInlineExpiry;
 
     /// <summary>Creates the publisher.</summary>
     public JsonlAuditPublisher(
@@ -83,26 +89,29 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
         ArgumentNullException.ThrowIfNull(auditEvent);
         if (auditEvent.IsSuccessful && !_options.AuditReads && IsRead(auditEvent.Context.Operation))
             return;
-        await EnqueueAsync(CreateRecord(auditEvent.Context, auditEvent.IsSuccessful, auditEvent.FailureCode, null), cancellationToken).ConfigureAwait(false);
+        await EnqueueAsync(CreateEntry(auditEvent.Context, auditEvent.IsSuccessful, auditEvent.FailureCode, null), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Records a security event that does not pass through the server core, such as a sign-in.</summary>
     public ValueTask PublishSecurityEventAsync(OperationKind operation, CallerIdentity caller, bool succeeded, string? failureCode, string? detail, CancellationToken cancellationToken = default)
     {
         OperationContext context = new(Guid.NewGuid().ToString("N"), operation, caller, _time.GetUtcNow());
-        return EnqueueAsync(CreateRecord(context, succeeded, failureCode, detail), cancellationToken);
+        return EnqueueAsync(CreateEntry(context, succeeded, failureCode, detail), cancellationToken);
     }
 
     /// <inheritdoc />
     public Task StartAsync(CancellationToken cancellationToken)
     {
         _writer ??= Task.Run(WriteLoopAsync, CancellationToken.None);
+        if (_options.AuditRetention > TimeSpan.Zero)
+            _expiry ??= _time.CreateTimer(static state => ((JsonlAuditPublisher)state!).RemoveExpired(), this, TimeSpan.Zero, ExpiryInterval);
         return Task.CompletedTask;
     }
 
     /// <inheritdoc />
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        await StopExpiryAsync().ConfigureAwait(false);
         _queue.Writer.TryComplete();
         if (_writer is not null)
             await _writer.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -111,28 +120,36 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
+        await StopExpiryAsync().ConfigureAwait(false);
         _queue.Writer.TryComplete();
         if (_writer is not null)
             await _writer.ConfigureAwait(false);
     }
 
-    private async ValueTask EnqueueAsync(AuditRecord record, CancellationToken cancellationToken)
+    /// <summary>Stops the timer and waits for a removal that is under way.</summary>
+    private async ValueTask StopExpiryAsync()
+    {
+        if (Interlocked.Exchange(ref _expiry, null) is { } expiry)
+            await expiry.DisposeAsync().ConfigureAwait(false);
+    }
+
+    private async ValueTask EnqueueAsync(Entry entry, CancellationToken cancellationToken)
     {
         if (_writer is null)
         {
             // Not hosted (for example a unit test or an embedded host without hosted services): write inline.
-            WriteInline(record);
+            WriteInline(entry);
             return;
         }
-        if (!_queue.Writer.TryWrite(record))
+        if (!_queue.Writer.TryWrite(entry))
         {
             try
             {
-                await _queue.Writer.WriteAsync(record, cancellationToken).ConfigureAwait(false);
+                await _queue.Writer.WriteAsync(entry, cancellationToken).ConfigureAwait(false);
             }
             catch (ChannelClosedException)
             {
-                WriteInline(record);
+                WriteInline(entry);
             }
         }
     }
@@ -141,11 +158,16 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
     /// Writes one record on the caller's thread. With no writer to retry it, a failed write loses the record, which is
     /// counted and reported; the request still never fails because of the audit log.
     /// </summary>
-    private void WriteInline(AuditRecord record)
+    private void WriteInline(Entry entry)
     {
+        if (_options.AuditRetention > TimeSpan.Zero && _time.GetUtcNow() >= _nextInlineExpiry)
+        {
+            _nextInlineExpiry = _time.GetUtcNow() + ExpiryInterval;
+            RemoveExpired();
+        }
         try
         {
-            WriteBatch([record]);
+            WriteBatch([entry]);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -156,7 +178,7 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
         }
     }
 
-    private AuditRecord CreateRecord(OperationContext context, bool succeeded, string? failureCode, string? detail)
+    private Entry CreateEntry(OperationContext context, bool succeeded, string? failureCode, string? detail)
     {
         // A host-verified in-process caller describes the action; the request context, if any, belongs to its connection.
         InvocationCaller? invocation = InvocationCallerScope.Current;
@@ -165,7 +187,7 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
             ?? invocation?.CorrelationId
             ?? http?.Request.Headers[CorrelationHeader].FirstOrDefault()
             ?? Activity.Current?.TraceId.ToString();
-        return new AuditRecord(
+        AuditRecord record = new(
             _time.GetUtcNow(),
             context.RequestId,
             Cut(correlation, 128),
@@ -179,6 +201,7 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
             succeeded,
             failureCode,
             Cut(detail ?? (succeeded ? null : http?.Items[LeanCorpusAuthenticationDefaults.ApiKeyRejectionItem] as string), MaximumDetailLength));
+        return new Entry(record, context.Caller.IsAuthenticated ? AuditFileSet.SignedIn : AuditFileSet.Unauthenticated);
     }
 
     /// <summary>
@@ -209,8 +232,8 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
 
     private async Task WriteLoopAsync()
     {
-        List<AuditRecord> pending = new(256);
-        ChannelReader<AuditRecord> reader = _queue.Reader;
+        List<Entry> pending = new(256);
+        ChannelReader<Entry> reader = _queue.Reader;
         TimeSpan retryDelay = TimeSpan.Zero;
         while (true)
         {
@@ -218,13 +241,12 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
                 return;
             // While writes fail the queue keeps draining into the spool, so callers are never held up by the disk.
             int limit = retryDelay == TimeSpan.Zero ? 256 : int.MaxValue;
-            while (pending.Count < limit && reader.TryRead(out AuditRecord? record))
-                pending.Add(record);
+            while (pending.Count < limit && reader.TryRead(out Entry entry))
+                pending.Add(entry);
             Spool(pending);
             try
             {
                 WriteBatch(pending);
-                pending.Clear();
                 retryDelay = TimeSpan.Zero;
                 UpdateStatus(status => status with { PendingRecords = 0 });
             }
@@ -248,13 +270,18 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
         }
     }
 
-    /// <summary>Drops the oldest records beyond the spool limit, counting them as lost.</summary>
-    private void Spool(List<AuditRecord> pending)
+    /// <summary>
+    /// Drops the oldest records beyond the spool limit, counting them as lost. Records of callers who are not signed
+    /// in go first, so that such callers cannot use a full disk to hide what signed-in users did.
+    /// </summary>
+    private void Spool(List<Entry> pending)
     {
         int excess = pending.Count - _options.MaximumPendingAuditRecords;
         if (excess <= 0)
             return;
-        pending.RemoveRange(0, excess);
+        int unauthenticated = 0;
+        pending.RemoveAll(entry => entry.Files == AuditFileSet.Unauthenticated && unauthenticated < excess && ++unauthenticated > 0);
+        pending.RemoveRange(0, excess - unauthenticated);
         _logger?.LogError("The audit spool is full; {Count} of the oldest records were dropped.", excess);
         Lose(excess);
     }
@@ -275,20 +302,42 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
 
     private readonly Lock _fileGate = new();
 
-    private void WriteBatch(IReadOnlyList<AuditRecord> records)
+    /// <summary>Writes the entries and removes them from the list. Entries that could not be written stay in it.</summary>
+    private void WriteBatch(List<Entry> entries)
+    {
+        Exception? failure = null;
+        foreach (AuditFileSet files in AuditFileSet.All)
+        {
+            try
+            {
+                if (Append(files, entries.Where(entry => entry.Files == files)))
+                    entries.RemoveAll(entry => entry.Files == files);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                failure ??= exception;
+            }
+        }
+        if (failure is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+    }
+
+    private bool Append(AuditFileSet files, IEnumerable<Entry> entries)
     {
         StringBuilder lines = new();
-        foreach (AuditRecord record in records)
-            lines.Append(JsonSerializer.Serialize(record, AuditJsonContext.Default.AuditRecord)).Append('\n');
+        foreach (Entry entry in entries)
+            lines.Append(JsonSerializer.Serialize(entry.Record, AuditJsonContext.Default.AuditRecord)).Append('\n');
+        if (lines.Length == 0)
+            return false;
         byte[] bytes = Encoding.UTF8.GetBytes(lines.ToString());
         lock (_fileGate)
         {
-            string active = Path.Combine(_directory, ActiveFileName);
-            RotateIfNeeded(active, bytes.Length);
+            string active = files.ActivePath(_directory);
+            RotateIfNeeded(files, active, bytes.Length);
             using FileStream stream = new(active, FileMode.Append, FileAccess.Write, FileShare.Read);
             long start = stream.Position;
-            if (!OperatingSystem.IsWindows() && start == 0)
-                File.SetUnixFileMode(active, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            if (start == 0)
+                MakePrivate(active);
             try
             {
                 stream.Write(bytes);
@@ -303,19 +352,88 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
                 throw;
             }
         }
+        return true;
     }
 
-    private void RotateIfNeeded(string active, int incoming)
+    /// <summary>Windows files take over the permissions of the directory.</summary>
+    private static void MakePrivate(string path)
+    {
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+
+    private void RotateIfNeeded(AuditFileSet files, string active, int incoming)
     {
         FileInfo info = new(active);
         if (!info.Exists || info.Length + incoming <= _options.MaximumAuditFileBytes)
             return;
-        string stamp = _time.GetUtcNow().ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture);
-        File.Move(active, Path.Combine(_directory, $"audit-{stamp}.jsonl"), overwrite: false);
-        foreach (string old in RotatedFiles(_directory).Skip(_options.MaximumAuditFiles))
+        File.Move(active, files.RotatedPath(_directory, _time.GetUtcNow()), overwrite: false);
+        int maximum = files == AuditFileSet.SignedIn ? _options.MaximumAuditFiles : _options.MaximumUnauthenticatedAuditFiles;
+        foreach (string old in files.RotatedFiles(_directory).Skip(maximum))
             File.Delete(old);
     }
 
-    internal static IEnumerable<string> RotatedFiles(string directory) =>
-        Directory.EnumerateFiles(directory, "audit-*.jsonl").OrderByDescending(static path => path, StringComparer.Ordinal);
+    #region Removing old records
+
+    private string TrimmedPath => Path.Combine(_directory, "trimmed.tmp");
+
+    /// <summary>Removes records older than <see cref="LeanCorpusSecurityOptions.AuditRetention"/>. What fails is tried again the next time.</summary>
+    private void RemoveExpired()
+    {
+        DateTimeOffset oldest = _time.GetUtcNow() - _options.AuditRetention;
+        foreach (AuditFileSet files in AuditFileSet.All)
+        {
+            try
+            {
+                lock (_fileGate)
+                {
+                    File.Delete(TrimmedPath);
+                    foreach (string rotated in files.RotatedFiles(_directory))
+                    {
+                        if (files.RotatedAt(rotated) < oldest)
+                            File.Delete(rotated);
+                        else
+                            RemoveExpired(rotated, oldest);
+                    }
+                    RemoveExpired(files.ActivePath(_directory), oldest);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                _logger?.LogWarning(exception, "Audit records older than {Retention} could not all be removed; this is tried again.", _options.AuditRetention);
+            }
+        }
+    }
+
+    /// <summary>Writes the file again without its expired records, which are at the start.</summary>
+    private void RemoveExpired(string path, DateTimeOffset oldest)
+    {
+        long length;
+        using (FileStream? source = AuditLineReader.TryOpen(path))
+        {
+            if (source is null)
+                return;
+            long start = AuditLineReader.FindFirstKept(source, oldest);
+            if (start == 0)
+                return;
+            length = source.Length - start;
+            source.Position = start;
+            using FileStream kept = new(TrimmedPath, FileMode.Create, FileAccess.Write, FileShare.None);
+            MakePrivate(TrimmedPath);
+            source.CopyTo(kept);
+            kept.Flush(flushToDisk: true);
+        }
+        if (length > 0)
+        {
+            File.Move(TrimmedPath, path, overwrite: true);
+            return;
+        }
+        File.Delete(path);
+        File.Delete(TrimmedPath);
+    }
+
+    #endregion
+
+    /// <summary>A record, and the files it belongs in.</summary>
+    private readonly record struct Entry(AuditRecord Record, AuditFileSet Files);
 }

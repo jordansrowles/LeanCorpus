@@ -2,7 +2,7 @@
 adr: ADR-S008
 title: "Server-owned security for Server.Local"
 date: 2026-12-04
-last-updated: 2026-12-27
+last-updated: 2026-12-30
 status: Proposed
 version-added: vNext
 summary: "Makes the shipped Server.Local host secure by default with local users, hashed API keys, three fixed roles, a single-use setup token, an exposure guard and a JSONL audit log; local users are ASP.NET Core Identity users."
@@ -30,8 +30,8 @@ relates-to: [ADR-S006, ADR-S009]
 | API keys | `lcs_<id>_<secret>`: a random id and 256-bit secret, stored as a SHA-256 hash, compared in fixed time, shown once. Each key has one role, optional expiry and can be revoked. Sent as `Authorization: ApiKey <key>` on REST and `authorization` metadata on gRPC. No Basic authentication. |
 | Roles | Viewer (read and search), Operator (writes, refresh, commit, force merge), Administrator (index lifecycle, settings, security, audit). Fixed in CE; operations not listed require Administrator. |
 | Sessions | Identity's application cookie for Studio: HttpOnly, SameSite Strict, sliding lifetime, antiforgery on every form. On REST a session cannot make changes that another origin asks for, not even another port or a sibling domain, which `SameSite` allows; API keys are not affected. Data Protection keys are kept under the data root. |
-| Storage | `system/security.json` under the data root, written atomically, flushed with its directory so that a power cut cannot bring back a revoked key, with owner-only permissions on Unix; `system`, `system/keys` and `system/audit` are owner-only directories. No database. |
-| Audit | Append-only JSONL under `system/audit` with size rotation. Records sign-in, security changes, writes and administration with actor, role, transport, correlation id and outcome; reads only when `AuditReads` is set. Secrets never reach the audit log or the store. |
+| Storage | `system/security.json` under the data root, written atomically, flushed with its directory so that a power cut cannot bring back a revoked key, with owner-only permissions on Unix; `system`, `system/keys` and `system/audit` are owner-only directories. On Windows those directories inherit nothing from the data root and allow only the server's account, the system account and administrators. No database. The Server does not encrypt these files: the indexes beside them hold the documents themselves, so the disk is the place for encryption. |
+| Audit | Append-only JSONL under `system/audit` with size rotation and an age limit (`AuditRetention`, 90 days by default). Callers who are not signed in have files of their own, with their own limit, so they cannot push out the records of signed-in users. A typed user name is recorded only when the user exists, because people also type passwords there. Records sign-in, security changes, writes and administration with actor, role, transport, correlation id and outcome; reads only when `AuditReads` is set. Secrets never reach the audit log or the store. |
 
 ### Interactive Studio sessions
 
@@ -67,3 +67,4 @@ A default `Server.Local` start is safe to leave running and fails closed when ex
 | 2026-12-06 | Amended | Added interactive circuit revalidation, the caller scope and the Studio Content-Security-Policy, including the inline style exception that Fluent UI Blazor needs; still Proposed. | `c1dfad54e` |
 | 2026-12-10 | Amended | Studio loads scripts only from the host, with no nonce, and sends the cache headers antiforgery expects. | `5608ad5a9`, `6b0b0eb34` |
 | 2026-12-27 | Amended | Sessions refuse REST changes that come from another origin, and state files are flushed with their directory. | `29f1c09c2`, `c3926a3c5` |
+| 2026-12-30 | Amended | The audit log keeps unknown user names out, separates callers who are not signed in and has an age limit; Windows directories are private to the server. | `(LINK)` |

@@ -54,6 +54,15 @@ public sealed class LeanCorpusSecurityOptions
     /// <summary>Gets or sets the number of rotated audit files to keep.</summary>
     public int MaximumAuditFiles { get; set; } = 10;
 
+    /// <summary>
+    /// Gets or sets the number of rotated audit files to keep for callers who are not signed in. Their records, such as
+    /// failed sign-ins, have files of their own, so that they cannot push out the records of signed-in users.
+    /// </summary>
+    public int MaximumUnauthenticatedAuditFiles { get; set; } = 2;
+
+    /// <summary>Gets or sets how long audit records are kept. Older ones are removed within about an hour. Zero keeps them until the files rotate out.</summary>
+    public TimeSpan AuditRetention { get; set; } = TimeSpan.FromDays(90);
+
     /// <summary>Validates the options.</summary>
     public void Validate()
     {
@@ -67,8 +76,10 @@ public sealed class LeanCorpusSecurityOptions
             throw new InvalidOperationException("Sign-in rate limits must be positive.");
         if (SetupTokenLifetime <= TimeSpan.Zero || LockoutDuration <= TimeSpan.Zero || SessionLifetime <= TimeSpan.Zero)
             throw new InvalidOperationException("Security lifetimes must be positive.");
-        if (MaximumAuditFileBytes < 4096 || MaximumAuditFiles < 1 || MaximumPendingAuditRecords < 1)
+        if (MaximumAuditFileBytes < 4096 || MaximumAuditFiles < 1 || MaximumUnauthenticatedAuditFiles < 1 || MaximumPendingAuditRecords < 1)
             throw new InvalidOperationException("Audit rotation limits are too small.");
+        if (AuditRetention < TimeSpan.Zero)
+            throw new InvalidOperationException("The audit retention cannot be negative.");
         if (string.IsNullOrWhiteSpace(BootstrapUserName) != string.IsNullOrWhiteSpace(BootstrapPasswordFile))
             throw new InvalidOperationException("BootstrapUserName and BootstrapPasswordFile must be set together.");
     }

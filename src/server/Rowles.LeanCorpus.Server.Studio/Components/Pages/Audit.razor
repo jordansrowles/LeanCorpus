@@ -92,7 +92,7 @@
                 return;
             }
             AuditQuery query = new(Trimmed(_subject), Trimmed(_operation), Trimmed(_indexName), _failuresOnly);
-            IReadOnlyList<AuditRecord> records = await Task.Run(() => Reader.ReadRecent(MaximumRecords, query), token);
+            IReadOnlyList<AuditRecord> records = await Task.Run(() => Reader.ReadRecent(MaximumRecords, query, token), token);
             if (_gate.IsCurrent(token))
                 _records = records;
         }

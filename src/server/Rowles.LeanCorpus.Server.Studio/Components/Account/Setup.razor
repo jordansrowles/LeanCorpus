@@ -68,7 +68,10 @@
             return;
         }
         SecurityResult result = await Users.CompleteSetupAsync(Input.Token ?? string.Empty, userName, password);
-        CallerIdentity caller = new(LeanCorpusUser.IdFor(userName), "setup-token", [], false);
+        // A refused setup has created no user, so the typed name stays out of the audit log.
+        CallerIdentity caller = result.Succeeded
+            ? new(LeanCorpusUser.IdFor(userName), "setup-token", [LeanCorpusRoles.Administrator], true)
+            : CallerIdentity.Anonymous with { AuthenticationScheme = "setup-token" };
         await Audit.PublishSecurityEventAsync(OperationKind.ManageSecurity, caller, result.Succeeded, result.Succeeded ? null : "rejected", "first administrator setup", HttpContext.RequestAborted);
         if (!result.Succeeded)
         {

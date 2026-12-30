@@ -106,6 +106,12 @@ public sealed class LeanCorpusUserService(
         return new SignInOutcome(result.Succeeded, result.IsLockedOut, result.Succeeded ? user.Role : null);
     }
 
+    /// <summary>
+    /// Returns the audit subject of a user, or <see langword="null"/> when no such user exists. A name that was typed
+    /// into a sign-in form belongs in the audit log only when it is a user's: people also type passwords there.
+    /// </summary>
+    public async Task<string?> FindSubjectAsync(string userName) => (await FindAsync(userName).ConfigureAwait(false))?.Id;
+
     /// <summary>Signs the current user out of Studio.</summary>
     public Task SignOutAsync() => signIn.SignOutAsync();
 
