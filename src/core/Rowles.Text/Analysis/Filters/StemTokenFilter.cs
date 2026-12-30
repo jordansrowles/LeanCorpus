@@ -12,6 +12,9 @@ public sealed class StemTokenFilter : ISpanTokenFilter, IReusableAnalysisFilter
     private readonly ISpanStemmer _stemmer;
     private readonly KeywordMarkerFilter? _keywordMarker;
 
+    /// <summary>The stemmer applied to each token.</summary>
+    internal ISpanStemmer Stemmer => _stemmer;
+
     /// <summary>
     /// Initialises a new <see cref="StemTokenFilter"/> that stems all tokens.
     /// </summary>

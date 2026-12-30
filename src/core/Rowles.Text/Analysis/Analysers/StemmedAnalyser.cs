@@ -14,7 +14,7 @@ namespace Rowles.LeanCorpus.Analysis.Analysers;
 /// use <see cref="StemmerAnalyser.Porter"/> or <see cref="PorterStemmerFilter"/>. Changing the
 /// stemmer changes indexed terms, so reindex fields analysed with the earlier version.
 /// </remarks>
-public sealed class StemmedAnalyser : IThreadLocalAnalyser, IAnalysisIdentityProvider
+public sealed class StemmedAnalyser : IThreadLocalAnalyser, ITermNormaliser, IAnalysisIdentityProvider
 {
     private readonly Analyser _pipeline;
 
@@ -48,6 +48,9 @@ public sealed class StemmedAnalyser : IThreadLocalAnalyser, IAnalysisIdentityPro
     /// <inheritdoc/>
     public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
         => _pipeline.Analyse(input, sink);
+
+    /// <inheritdoc/>
+    public bool TryNormalise(ReadOnlySpan<char> input, out string normalised) => _pipeline.TryNormalise(input, out normalised);
 
     /// <inheritdoc/>
     public IAnalyser CreateThreadLocalAnalyser()

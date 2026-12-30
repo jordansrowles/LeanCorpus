@@ -12,7 +12,7 @@ namespace Rowles.LeanCorpus.Analysis.Analysers;
 /// Concurrent owners obtain independent instances through
 /// <see cref="IThreadLocalAnalyser.CreateThreadLocalAnalyser"/>.
 /// </remarks>
-public sealed class LanguageAnalyser : IThreadLocalAnalyser, IAnalysisIdentityProvider
+public sealed class LanguageAnalyser : IThreadLocalAnalyser, ITermNormaliser, IAnalysisIdentityProvider
 {
     private readonly Analyser _inner;
 
@@ -58,6 +58,14 @@ public sealed class LanguageAnalyser : IThreadLocalAnalyser, IAnalysisIdentityPr
     {
         _inner.Analyse(input, sink);
     }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Lower-cases one word and changes its letters as the stemmer does (<c>Häuser</c> becomes <c>hauser</c>
+    /// in German), but keeps its ending. A custom stemmer that changes letters should implement
+    /// <see cref="ITermNormaliser"/> too.
+    /// </remarks>
+    public bool TryNormalise(ReadOnlySpan<char> input, out string normalised) => _inner.TryNormalise(input, out normalised);
 
     /// <inheritdoc/>
     public IAnalyser CreateThreadLocalAnalyser()

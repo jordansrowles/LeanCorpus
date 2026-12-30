@@ -334,7 +334,7 @@ public class QueryParser
         if (!normaliser.TryNormalise(literal.AsSpan(), out string normalised) || string.IsNullOrEmpty(normalised))
         {
             throw new QueryParseException(
-                "A wildcard or range literal must normalise to exactly one non-empty term.",
+                "A wildcard or range literal must normalise to exactly one non-empty term. The analyser splits this text, or has a filter that cannot prepare part of a word.",
                 0);
         }
 

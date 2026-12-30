@@ -28,11 +28,18 @@ The exact order is configured by the analyser. Changing it changes indexed terms
 | `SimpleAnalyser` | Letter-only tokenise, lowercase | Ignore digits and punctuation |
 | `Analyser` | Your tokeniser and filters | Custom pipeline |
 
-An analyser may also implement `ITermNormaliser` for wildcard and range query
-literals. This separate contract returns one term without stop-word removal or
-token-graph expansion. `StandardAnalyser` lowercases one token even when that
-token is a stop word; its regular `Analyse` pipeline continues to remove stop
-words.
+Every built-in analyser also implements `ITermNormaliser`, for the typed part of
+a wildcard or range. It returns one word with the letters that the index uses,
+and never removes or stems it. `StandardAnalyser` lowercases a stop word, for
+example, and its regular `Analyse` pipeline still removes it. A German
+`LanguageAnalyser` turns `Häuser` into `hauser`, while `Analyse` returns the stem
+`haus`.
+
+A pipeline built with `Analyser` does the same with its own filters. Lower case,
+accent folding, digits and elision are applied, and filters that only remove
+words or endings are passed over. Any other filter, such as synonyms or
+n-grams, makes it refuse. Implement `ITermNormaliser` on a custom filter, or on
+a custom stemmer that changes letters, to take part.
 
 ## Three starting points
 

@@ -3,7 +3,7 @@ namespace Rowles.LeanCorpus.Analysis.Analysers;
 /// <summary>
 /// Analyser that splits text into letter-only tokens and lowercases them without stop-word removal.
 /// </summary>
-public sealed class SimpleAnalyser : IThreadLocalAnalyser
+public sealed class SimpleAnalyser : IThreadLocalAnalyser, ITermNormaliser
 {
     private readonly List<(int Start, int End)> _offsetBuf = new();
     private readonly int _internCacheSize;
@@ -21,6 +21,15 @@ public sealed class SimpleAnalyser : IThreadLocalAnalyser
 
     /// <inheritdoc/>
     public IAnalyser CreateThreadLocalAnalyser() => new SimpleAnalyser(_internCacheSize);
+
+    /// <inheritdoc/>
+    public bool TryNormalise(ReadOnlySpan<char> input, out string normalised)
+    {
+        LetterTokeniser.TokeniseOffsets(input, _offsetBuf);
+        bool isOneWord = _offsetBuf.Count == 1 && _offsetBuf[0] == (0, input.Length);
+        normalised = isOneWord ? input.ToString().ToLowerInvariant() : string.Empty;
+        return isOneWord;
+    }
 
     /// <inheritdoc/>
     public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink)
