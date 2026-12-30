@@ -69,6 +69,15 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
         index.CheckEveryOrder(new IndexSearcherConfig { ParallelSearch = parallel, MaxConcurrency = 3 });
     }
 
+    [Theory(DisplayName = "Sorting: Results that are sorted again match the documents sorted in memory")]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void SortedAgain_MatchesTheDocumentsSortedInMemory(int segments)
+    {
+        using var index = new SortedIndex(_fixture, segments, sort: null);
+        index.CheckRescoring();
+    }
+
     [Fact(DisplayName = "Sorting: Several indexes searched together match the documents sorted in memory")]
     public void SeveralIndexes_MatchTheDocumentsSortedInMemory()
     {
@@ -213,18 +222,7 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
     /// <summary>Requires the first results, and pages of results joined together, to be the documents in the expected order.</summary>
     private static void Compare(string name, List<Hit> hits, Order[] orders, Func<int, TopDocs> search, Func<ScoreDoc, int, TopDocs> after)
     {
-        var expected = new List<Hit>(hits);
-        expected.Sort((a, b) =>
-        {
-            foreach (Order order in orders)
-            {
-                int comparison = order.Compare(a, b);
-                if (comparison != 0)
-                    return comparison;
-            }
-
-            return a.DocId.CompareTo(b.DocId);
-        });
+        List<Hit> expected = SortInMemory(hits, orders);
         foreach (int count in new[] { 1, 6, 50, Documents * 2 })
         {
             TopDocs results = search(count);
@@ -238,6 +236,23 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
 
         for (int from = 0; from < expected.Count; from += 37)
             Same($"{name}, after {from}", expected.Skip(from + 1).Take(37), after(new ScoreDoc(expected[from].DocId, expected[from].Score), 37));
+    }
+
+    private static List<Hit> SortInMemory(List<Hit> hits, Order[] orders)
+    {
+        var expected = new List<Hit>(hits);
+        expected.Sort((a, b) =>
+        {
+            foreach (Order order in orders)
+            {
+                int comparison = order.Compare(a, b);
+                if (comparison != 0)
+                    return comparison;
+            }
+
+            return a.DocId.CompareTo(b.DocId);
+        });
+        return expected;
     }
 
     private static void Same(string name, IEnumerable<Hit> expected, TopDocs results)
@@ -369,6 +384,34 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
                     Compare(name, hits, orders, count => searcher.Search(query, count, fields), (after, count) => searcher.SearchAfter(after, query, count, fields));
                     Compare($"{name} from values", hits, orders, count => searcher.Search(query, count, fields, new SearchOptions { Timeout = TimeSpan.FromMinutes(5) }),
                         (after, count) => searcher.SearchAfter(searcher.CaptureSortValues(after, unique), query, count, unique));
+                }
+            }
+        }
+
+        /// <summary>Sorts part of the results of a first search, which arrive in no useful order, by every order.</summary>
+        public void CheckRescoring()
+        {
+            using var searcher = new IndexSearcher(Directory);
+            var random = new Random(11); // NOSONAR: S2245, repeatable test documents.
+            foreach (var (kind, query, matches) in Queries())
+            {
+                Hit[] shuffled = [.. Hits(searcher, query, matches, 0)];
+                random.Shuffle(shuffled);
+                List<Hit> first = [.. shuffled.Take(shuffled.Length - 20)];
+                var firstPass = new TopDocs(1234, [.. first.Select(static hit => new ScoreDoc(hit.DocId, hit.Score))], isPartial: true);
+                foreach (Order[] orders in Orders())
+                {
+                    List<Hit> expected = SortInMemory(first, orders);
+                    var rescorer = new SortRescorer(Fields(orders));
+                    foreach (int count in new[] { 1, 6, first.Count, Documents * 2 })
+                    {
+                        TopDocs results = rescorer.Rescore(searcher, firstPass, count);
+                        Same($"{kind} sorted again by {Describe(orders)}, first {count}", expected.Take(count), results);
+                        Assert.Equal(expected.Take(count).Select(static hit => hit.Score), results.ScoreDocs.Select(static hit => hit.Score));
+                        Assert.Equal((1234, true), (results.TotalHits, results.IsPartial));
+                    }
+                    Assert.Empty(rescorer.Rescore(searcher, firstPass, 0).ScoreDocs);
+                    Assert.Empty(rescorer.Rescore(searcher, TopDocs.Empty, 5).ScoreDocs);
                 }
             }
         }
