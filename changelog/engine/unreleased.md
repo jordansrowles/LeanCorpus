@@ -11,6 +11,7 @@
 
 ### Added
 
+- `SlowQueryLog` and `SearchAnalytics` have an `IncludeQueryText` setting that records what was searched for, such as `+body:run`. It is off by default, because searches can hold personal data. Without it they record the type of the query, as before, but no longer the text that a `BlockJoinQuery` or a query class of your own returns from `ToString`. ([007769e7d](https://github.com/jordansrowles/LeanCorpus/commit/007769e7dfd65dfed790381820beec3008b27482))
 - `TermVectorHighlighter` takes an analyser for texts without term vector offsets. ([5a9f41941](https://github.com/jordansrowles/LeanCorpus/commit/5a9f419412be1a04e7558da370ad0edcb8bb9dc1))
 
 ### Changed
