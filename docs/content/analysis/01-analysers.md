@@ -70,6 +70,14 @@ Every pipeline tokenises, lowercases and removes the language's stop words, then
 | `ru` | `Tokeniser` | `RussianStemmer` (Snowball 3.2.0) | `rowles-analysis/ru/3.2.0` |
 | `ar` | `Tokeniser` | `ArabicStemmer` (Snowball 3.2.0) | `rowles-analysis/ar/3.2.0` |
 | `el` | `Tokeniser` | `GreekStemmer` (Snowball 3.2.0) | `rowles-analysis/el/3.2.0` |
+| `cs` | `Tokeniser` | `CzechStemmer` (Snowball 3.2.0) | `rowles-analysis/cs/3.2.0` |
+| `pl` | `Tokeniser` | `PolishStemmer` (Snowball 3.2.0) | `rowles-analysis/pl/3.2.0` |
+| `hu` | `Tokeniser` | `HungarianStemmer` (Snowball 3.2.0) | `rowles-analysis/hu/3.2.0` |
+| `ro` | `Tokeniser` | `RomanianStemmer` (Snowball 3.2.0) | `rowles-analysis/ro/3.2.0` |
+| `sv` | `Tokeniser` | `SwedishStemmer` (Snowball 3.2.0) | `rowles-analysis/sv/3.2.0` |
+| `da` | `Tokeniser` | `DanishStemmer` (Snowball 3.2.0) | `rowles-analysis/da/3.2.0` |
+| `no` | `Tokeniser` | `NorwegianStemmer` (Snowball 3.2.0) | `rowles-analysis/no/3.2.0` |
+| `fi` | `Tokeniser` | `FinnishStemmer` (Snowball 3.2.0) | `rowles-analysis/fi/3.2.0` |
 | `sk` | `Tokeniser` | `SlovakStemmer` | `rowles-analysis/sk/0.2.0` |
 | `zh` | `ChineseLexiconTokeniser` | None | `rowles-analysis/zh/0.3.0` |
 | `ja` | `JapaneseTokeniser` | None | `rowles-analysis/ja/0.3.0` |
@@ -102,8 +110,24 @@ The stems are those of Snowball 3.2.0, which has gaps:
 - Snowball leaves nothing of a few short words, such as `ίδιο` and `ιστός`. The analyser keeps those as they are, so each
   one finds only itself.
 
-`el` is new in 4.5. An index that used another analyser for Greek refuses it until you index the text again, or set
+`el` and the languages below are new in 4.5. An index that used another analyser for such text refuses the new one until you index the text again, or set
 `AcceptAnalysisIdentityChanges` to keep the old terms.
+
+### Czech, Polish, Hungarian and Romanian
+
+These analysers [fold](03-token-filters.md#text-folding) each stem, so a word can be found when it is typed without
+accents: `mesto` finds `město`, and `lodz` finds `Łódź`. The stemmer sees the accents first, because it needs them to know
+many endings. A word whose ending has the accent can therefore be missed: `domow` does not find `domów`. In Snowball's
+word lists, plain typing finds 67% of the accented words in Polish, 75% in Hungarian, 77% in Czech and 82% in Romanian.
+
+Romanian text may have `ș` and `ț` with a comma or with the older cedilla. Both are the same word.
+
+### Swedish, Danish, Norwegian and Finnish
+
+These are not folded, because `å`, `ä`, `ö`, `æ` and `ø` are letters of their own: `bocker` does not find `böcker`. For
+other rules, build a pipeline with `TextFolding.SwedishFinnish` or `TextFolding.DanishNorwegian`.
+
+`no`, `nb` and `nn` are one analyser. The stemmer is made for Bokmål, and the stop words cover Nynorsk too.
 
 ### Language packs
 

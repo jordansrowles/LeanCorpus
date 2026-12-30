@@ -33,8 +33,9 @@ var filter = new HunspellStemFilter(dict);
 
 ## Other languages
 
-`ArabicStemmer`, `DutchStemmer`, `FrenchStemmer`, `GermanStemmer`, `GreekStemmer`, `ItalianStemmer`,
-`PortugueseStemmer`, `RussianStemmer` and `SpanishStemmer` run the official
+`ArabicStemmer`, `CzechStemmer`, `DanishStemmer`, `DutchStemmer`, `FinnishStemmer`, `FrenchStemmer`,
+`GermanStemmer`, `GreekStemmer`, `HungarianStemmer`, `ItalianStemmer`, `NorwegianStemmer`, `PolishStemmer`,
+`PortugueseStemmer`, `RomanianStemmer`, `RussianStemmer`, `SpanishStemmer` and `SwedishStemmer` run the official
 [Snowball](https://snowballstem.org/) 3.2.0 algorithms. Their output matches Snowball's published
 word lists exactly. The code is generated from the Snowball compiler's pinned C# output by
 `./devops snowball generate` and is BSD-licensed (see `THIRD-PARTY-NOTICES.md`). They expect

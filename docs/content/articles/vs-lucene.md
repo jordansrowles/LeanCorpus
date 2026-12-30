@@ -66,7 +66,7 @@ matters.
 | Simple analyser | ✔   `SimpleAnalyser` | ✔ | ✔ | Lucene: `SimpleAnalyzer`; letter-only and lowercase |
 | Keyword analyser | ✔   `KeywordAnalyser` | ✔ | ✔ | Lucene: `KeywordAnalyzer`; single-token passthrough |
 | Stemmed analyser | ✔   `StemmerAnalyser` / `StemmedAnalyser` | ◐ | ◐ | `StemmerAnalyser` wraps any `ISpanStemmer`; `StemmedAnalyser` is the English Porter2 pipeline. Lucene composes an `Analyzer` with stemming filters. |
-| Language analyser (per-language pipelines) | ✔   `LanguageAnalyser` / `AnalyserFactory` | ✔ | ✔ | Lucene language-specific `Analyzer` implementations; EN, FR, DE, ES, IT, PT, NL, RU, AR, EL, SK, ZH, JA, KO, TH, LO, MY, KM |
+| Language analyser (per-language pipelines) | ✔   `LanguageAnalyser` / `AnalyserFactory` | ✔ | ✔ | Lucene language-specific `Analyzer` implementations; EN, FR, DE, ES, IT, PT, NL, RU, AR, EL, CS, PL, HU, RO, SV, DA, NO, FI, SK, ZH, JA, KO, TH, LO, MY, KM |
 | Optional language packs | ✔   `LeanCorpus.Chinese`, `.Japanese`, `.Korean`, `.SouthEastAsian` / `AnalyserFactory.UseLexicon` | ◐ | ◐ | Data-only lexicon packages registered explicitly; the pack identity becomes part of the analysis identity. Lucene ships dictionaries inside its analysis modules. |
 | ICU analyser (ICU tokenisation) | ✔   `IcuAnalyser` / `IcuTokeniser` | ✔ | ✔ | Unicode segmenter-backed |
 | Custom analyser composition | ✔   `Analyser` / `AnalyserFactory` | ✔ | ✔ | |
@@ -172,6 +172,14 @@ matters.
 | Russian | ✔   `RussianStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
 | Arabic | ✔   `ArabicStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
 | Greek | ✔   `GreekStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm. Lucene uses its own Greek stemmer |
+| Czech | ✔   `CzechStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm. Lucene uses its own Czech stemmer |
+| Polish | ✔   `PolishStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm. Lucene uses Stempel |
+| Hungarian | ✔   `HungarianStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Romanian | ✔   `RomanianStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Swedish | ✔   `SwedishStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Danish | ✔   `DanishStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Norwegian | ✔   `NorwegianStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Finnish | ✔   `FinnishStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
 | Slovak | ✔   `SlovakStemmer` | ❌ | ❌ | Lucene has no Slovak stemmer; its closest is the Czech stemmer. |
 | Chinese | ◐   `ChineseStemmer` | ✔ | ✔ | Identity no-op adapter; Chinese word segmentation is handled by `ChineseLexiconTokeniser` or `ChineseWordGraphTokeniser` |
 | Japanese | ◐   `JapaneseStemmer` | ✔ | ✔ | Identity no-op adapter; Japanese segmentation is handled by `JapaneseTokeniser` |

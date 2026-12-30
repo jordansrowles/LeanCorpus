@@ -25,7 +25,8 @@ public sealed class AnalyserFactoryControlsTests
 {
     private const string FingerprintUpdateVariable = "LEANCORPUS_UPDATE_ANALYSIS_FINGERPRINTS";
 
-    private static readonly string[] SnowballLanguages = ["en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar", "el"];
+    private static readonly string[] SnowballLanguages = ["en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar", "el",
+        "cs", "pl", "hu", "ro", "sv", "da", "no", "fi"];
 
     public static TheoryData<string> Languages() => new(AnalyserFactory.SupportedLanguages);
 
@@ -66,9 +67,9 @@ public sealed class AnalyserFactoryControlsTests
         foreach (var (code, sentence) in Samples(language))
         {
             var unstemmed = Analyse(AnalyserFactory.Create(code, stemmer: null), sentence);
-            // Greek is folded too, and this sentence has its stop words in normal spelling.
-            IAnalyser pipeline = code == "el"
-                ? new Analyser(Tokeniser(code), new LowercaseFilter(), new StopWordFilter(StopWords.Greek), new TextFoldingFilter())
+            // These are folded too, and the sentences have their stop words in normal spelling.
+            IAnalyser pipeline = code is "el" or "cs" or "pl" or "hu" or "ro"
+                ? new Analyser(Tokeniser(code), new LowercaseFilter(), new StopWordFilter(StopWords.ForLanguage(code)), new TextFoldingFilter())
                 : new LanguageAnalyser(Tokeniser(code), StopWords.ForLanguage(code), stemmer: null);
             var expected = Analyse(pipeline, sentence);
             Assert.Equal(expected.Select(Describe), unstemmed.Select(Describe));
@@ -385,6 +386,8 @@ public sealed class AnalyserFactoryControlsTests
     {
         "en" => "english", "fr" => "french", "de" => "german", "es" => "spanish", "it" => "italian",
         "pt" => "portuguese", "nl" => "dutch", "ru" => "russian", "ar" => "arabic", "el" => "greek",
+        "cs" => "czech", "pl" => "polish", "hu" => "hungarian", "ro" => "romanian",
+        "sv" => "swedish", "da" => "danish", "no" => "norwegian", "fi" => "finnish",
         _ => null,
     };
 
@@ -465,6 +468,14 @@ public sealed class AnalyserFactoryControlsTests
         "ru" => new RussianStemmer(),
         "ar" => new ArabicStemmer(),
         "el" => new GreekStemmer(),
+        "cs" => new CzechStemmer(),
+        "pl" => new PolishStemmer(),
+        "hu" => new HungarianStemmer(),
+        "ro" => new RomanianStemmer(),
+        "sv" => new SwedishStemmer(),
+        "da" => new DanishStemmer(),
+        "no" => new NorwegianStemmer(),
+        "fi" => new FinnishStemmer(),
         "sk" => new SlovakStemmer(),
         _ => null,
     };

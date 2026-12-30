@@ -51,13 +51,14 @@ public sealed class SnowballTransformTests
             Assert.Contains($"internal sealed class {SnowballTransform.ClassName(algorithm.Name)} : SnowballRuntime", first.Source, StringComparison.Ordinal);
             Assert.Equal(first.BodySha256, SnowballTransform.BodySha256(first.Source));
             Assert.Equal(algorithm.Name switch { "arabic" => 35, "greek" => 1, _ => 0 }, first.Counts.CurrentLength);
-            Assert.Equal(algorithm.Name == "dutch" ? 3 : 0, first.Counts.Slices);
-            Assert.Equal(algorithm.Name == "dutch", first.Source.Contains("protected override void ResetState()", StringComparison.Ordinal));
+            Assert.Equal(algorithm.Name switch { "dutch" => 3, "danish" or "finnish" => 1, _ => 0 }, first.Counts.Slices);
+            Assert.Equal(algorithm.Name switch { "finnish" => 11, "polish" => 21, _ => 0 }, first.Counts.Conditions);
+            Assert.Equal(algorithm.Name is "dutch" or "danish" or "finnish" or "polish", first.Source.Contains("protected override void ResetState()", StringComparison.Ordinal));
             findAmong += first.Counts.FindAmongCalls;
         }
 
         // Counted in the pinned files.
-        Assert.Equal(160, findAmong);
+        Assert.Equal(211, findAmong);
     }
 
     [Fact]

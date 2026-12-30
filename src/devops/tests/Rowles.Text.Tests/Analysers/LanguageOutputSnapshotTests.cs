@@ -30,6 +30,14 @@ public sealed class LanguageOutputSnapshotTests
         ("ru", "Быстрые лисы прыгали через ленивых собак пока дети смотрели в окно тихим вечером."),
         ("ar", "كان الأطفال يشاهدون الثعالب السريعة وهي تقفز فوق الكلاب الكسولة في المساء."),
         ("el", "Οι γρήγορες αλεπούδες πηδούσαν πάνω από τα τεμπέλικα σκυλιά ενώ τα παιδιά κοίταζαν από το παράθυρο."),
+        ("cs", "Rychlé lišky přeskakovaly líné psy, zatímco se děti dívaly z okna."),
+        ("pl", "Szybkie lisy przeskakiwały nad leniwymi psami, podczas gdy dzieci patrzyły z okna."),
+        ("hu", "A gyors rókák átugrották a lusta kutyákat, miközben a gyerekek az ablakból nézték."),
+        ("ro", "Vulpile rapide săreau peste câinii leneși în timp ce copiii priveau de la fereastră."),
+        ("sv", "De snabba rävarna hoppade över de lata hundarna medan barnen tittade från fönstret."),
+        ("da", "De hurtige ræve hoppede over de dovne hunde, mens børnene så på fra vinduet."),
+        ("no", "De raske revene hoppet over de late hundene mens barna så på fra vinduet."),
+        ("fi", "Nopeat ketut hyppäsivät laiskojen koirien yli, kun lapset katselivat ikkunasta."),
         ("sk", "Veľké domy sú veľmi pekné, ale v meste sú staré školy."),
         ("zh", "敏捷的狐狸跳过了懒惰的狗孩子们从窗户里观看安静的下午阳光。"),
         ("ja", "素早い狐が怠け者の犬を飛び越え子供たちは窓から静かな午後の日差しを眺めていました。"),
@@ -71,7 +79,8 @@ public sealed class LanguageOutputSnapshotTests
             AnalyserFactory.Create(language).Analyse(sentence, stemmed);
 
             var reference = Rowles.LeanCorpus.Tests.Stemming.SnowballReference.Create(algorithm);
-            Assert.Equal(unstemmed.Tokens.Select(token => reference.Stem(token.Text)), stemmed.Tokens.Select(static token => token.Text));
+            Func<string, string> last = language is "cs" or "pl" or "hu" or "ro" ? TextFolding.General.Fold : static stem => stem;
+            Assert.Equal(unstemmed.Tokens.Select(token => last(reference.Stem(token.Text))), stemmed.Tokens.Select(static token => token.Text));
             Assert.Equal(unstemmed.Tokens.Select(static token => (token.StartOffset, token.EndOffset, token.PositionIncrement)),
                 stemmed.Tokens.Select(static token => (token.StartOffset, token.EndOffset, token.PositionIncrement)));
         }
@@ -81,6 +90,8 @@ public sealed class LanguageOutputSnapshotTests
     {
         "en" => "english", "fr" => "french", "de" => "german", "es" => "spanish", "it" => "italian",
         "pt" => "portuguese", "nl" => "dutch", "ru" => "russian", "ar" => "arabic", "el" => "greek",
+        "cs" => "czech", "pl" => "polish", "hu" => "hungarian", "ro" => "romanian",
+        "sv" => "swedish", "da" => "danish", "no" => "norwegian", "fi" => "finnish",
         _ => null,
     };
 

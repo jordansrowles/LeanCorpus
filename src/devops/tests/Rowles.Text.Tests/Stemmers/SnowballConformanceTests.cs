@@ -81,6 +81,14 @@ internal static class ProductionStemmers
         "russian" => new RussianStemmer(),
         "arabic" => new ArabicStemmer(),
         "greek" => new GreekStemmer(),
+        "czech" => new CzechStemmer(),
+        "polish" => new PolishStemmer(),
+        "hungarian" => new HungarianStemmer(),
+        "romanian" => new RomanianStemmer(),
+        "swedish" => new SwedishStemmer(),
+        "danish" => new DanishStemmer(),
+        "norwegian" => new NorwegianStemmer(),
+        "finnish" => new FinnishStemmer(),
         _ => throw new ArgumentException($"'{algorithm}' is not a pinned Snowball algorithm.", nameof(algorithm)),
     };
 

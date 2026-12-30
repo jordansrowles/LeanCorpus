@@ -32,12 +32,12 @@ public sealed class LanguageAnalyser : IThreadLocalAnalyser, ITermNormaliser, IA
     /// <summary>Creates a built-in pipeline with a known identity (<see cref="AnalyserFactory"/>).</summary>
     internal LanguageAnalyser(
         ISpanTokeniser tokeniser, IEnumerable<string>? stopWords, ISpanStemmer? stemmer, KeywordMarkerFilter? keywordMarker, string? analysisId,
-        TextFolding? folding = null)
+        TextFolding? folding = null, bool foldStems = false)
     {
         AnalysisId = analysisId;
         ArgumentNullException.ThrowIfNull(tokeniser);
         List<ISpanTokenFilter> filters = [new LowercaseFilter()];
-        if (folding is not null)
+        if (folding is not null && !foldStems)
         {
             // The stop words are written in normal spelling, and meet folded words.
             filters.Add(new TextFoldingFilter(folding));
@@ -47,6 +47,9 @@ public sealed class LanguageAnalyser : IThreadLocalAnalyser, ITermNormaliser, IA
         filters.Add(new StopWordFilter(stopWords));
         if (stemmer is not null)
             filters.Add(new StemTokenFilter(stemmer, keywordMarker));
+        // Some stemmers need the accents to know an ending.
+        if (folding is not null && foldStems)
+            filters.Add(new TextFoldingFilter(folding));
         _inner = new Analyser(tokeniser, [.. filters]);
     }
 

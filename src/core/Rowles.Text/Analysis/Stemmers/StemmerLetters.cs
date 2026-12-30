@@ -75,6 +75,9 @@ internal static class StemmerLetters
     /// </summary>
     internal static string Greek(ReadOnlySpan<char> word) => Replace(word, "άέήίόύώΐΰϊϋς", "αεηιουωηυηυσ");
 
+    /// <summary>Follows <c>norm</c> of <c>romanian.sbl</c>, which writes the older cedilla letters with a comma.</summary>
+    internal static string Romanian(ReadOnlySpan<char> word) => Replace(word, "şţ", "șț");
+
     /// <summary>
     /// Follows <c>Normalize_pre</c> and <c>Normalize_post</c> of <c>arabic.sbl</c>. A hamza at the end of a stem
     /// becomes a bare hamza there, but the end of a literal is seldom the end of a stem, so it is treated

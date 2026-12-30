@@ -183,6 +183,221 @@ public static class StopWords
         "ίσως", "όσο", "ότι"
     ];
 
+    /// <summary>Gets the built-in Czech stop word list.</summary>
+    /// <remarks>From Apache Lucene, without a few ordinary words, such as those for "news" and "new".</remarks>
+    public static readonly IReadOnlyList<string> Czech =
+    [
+        "a", "s", "k", "o", "i", "u", "v", "z", "dnes", "tímto", "budeš",
+        "budem", "byli", "jseš", "můj", "svým", "ta", "tomto", "tohle", "tuto",
+        "tyto", "jej", "zda", "proč", "máte", "tato", "kam", "tohoto", "kdo",
+        "kteří", "mi", "nám", "tom", "tomuto", "mít", "nic", "proto", "kterou",
+        "byla", "toho", "protože", "asi", "ho", "naši", "re", "což", "tím",
+        "takže", "svých", "její", "svými", "jste", "aj", "tu", "tedy", "teto",
+        "bylo", "kde", "ke", "pravé", "ji", "nad", "nejsou", "či", "pod",
+        "téma", "mezi", "přes", "ty", "pak", "vám", "ani", "když", "však",
+        "neg", "jsem", "tento", "aby", "jsme", "před", "pta", "jejich", "byl",
+        "ještě", "až", "bez", "také", "pouze", "první", "vaše", "která", "nás",
+        "pokud", "může", "jeho", "své", "jiné", "není", "vás", "jen", "podle",
+        "zde", "už", "být", "více", "bude", "již", "než", "který", "by",
+        "které", "co", "nebo", "ten", "tak", "má", "při", "od", "po", "jsou",
+        "jak", "další", "ale", "si", "se", "ve", "to", "jako", "za", "zpět",
+        "ze", "do", "pro", "je", "na", "atd", "atp", "jakmile", "přičemž", "já",
+        "on", "ona", "ono", "oni", "ony", "my", "vy", "jí", "mě", "mne", "jemu",
+        "tomu", "těm", "těmu", "němu", "němuž", "jehož", "jíž", "jelikož",
+        "jež", "jakož", "načež"
+    ];
+
+    /// <summary>Gets the built-in Polish stop word list.</summary>
+    /// <remarks>From the Carrot2 project, without abbreviations, Roman numerals and the word for "new".</remarks>
+    public static readonly IReadOnlyList<string> Polish =
+    [
+        "i", "u", "aby", "albo", "ale", "ani", "aż", "bardzo", "bez", "bo",
+        "bowiem", "by", "byli", "bym", "był", "była", "było", "były", "być",
+        "będzie", "będą", "chce", "choć", "co", "coraz", "coś", "czy", "czyli",
+        "często", "dla", "do", "gdy", "gdyby", "gdyż", "gdzie", "go", "ich",
+        "im", "inne", "iż", "ja", "jak", "jakie", "jako", "je", "jednak",
+        "jednym", "jedynie", "jego", "jej", "jest", "jeszcze", "jeśli",
+        "jeżeli", "już", "ją", "kiedy", "kilku", "kto", "która", "które",
+        "którego", "której", "który", "których", "którym", "którzy", "lat",
+        "lecz", "lub", "ma", "mają", "mamy", "mi", "miał", "mimo", "mnie",
+        "mogą", "może", "można", "mu", "musi", "na", "nad", "nam", "nas",
+        "nawet", "nic", "nich", "nie", "niej", "nim", "niż", "no", "np", "o",
+        "od", "ok", "on", "one", "oraz", "pan", "po", "pod", "ponad",
+        "ponieważ", "poza", "przed", "przede", "przez", "przy", "raz", "razie",
+        "roku", "również", "się", "sobie", "sposób", "swoje", "są", "ta", "tak",
+        "takich", "takie", "także", "tam", "te", "tego", "tej", "temu", "ten",
+        "teraz", "też", "to", "trzeba", "tu", "tych", "tylko", "tym", "tys",
+        "tzw", "tę", "w", "we", "wie", "więc", "wszystko", "wśród", "właśnie",
+        "z", "za", "zaś", "ze", "że", "żeby"
+    ];
+
+    /// <summary>Gets the built-in Hungarian stop word list.</summary>
+    /// <remarks>From Snowball, without the forms of the word for "article".</remarks>
+    public static readonly IReadOnlyList<string> Hungarian =
+    [
+        "a", "ahogy", "ahol", "aki", "akik", "akkor", "alatt", "által",
+        "általában", "amely", "amelyek", "amelyekben", "amelyeket", "amelyet",
+        "amelynek", "ami", "amit", "amolyan", "amíg", "amikor", "át", "abban",
+        "ahhoz", "annak", "arra", "arról", "az", "azok", "azon", "azt", "azzal",
+        "azért", "aztán", "azután", "azonban", "bár", "be", "belül", "benne",
+        "csak", "de", "e", "eddig", "egész", "egy", "egyes", "egyetlen",
+        "egyéb", "egyik", "egyre", "ekkor", "el", "elég", "ellen", "elő",
+        "először", "előtt", "első", "én", "éppen", "ebben", "ehhez", "emilyen",
+        "ennek", "erre", "ez", "ezt", "ezek", "ezen", "ezzel", "ezért", "és",
+        "fel", "felé", "hanem", "hiszen", "hogy", "hogyan", "igen", "így",
+        "illetve", "ill", "ilyen", "ilyenkor", "ison", "ismét", "itt", "jó",
+        "jól", "jobban", "kell", "kellett", "keresztül", "keressünk", "ki",
+        "kívül", "között", "közül", "legalább", "lehet", "lehetett", "legyen",
+        "lenne", "lenni", "lesz", "lett", "maga", "magát", "majd", "már", "más",
+        "másik", "meg", "még", "mellett", "mert", "mely", "melyek", "mi", "mit",
+        "míg", "miért", "milyen", "mikor", "minden", "mindent", "mindenki",
+        "mindig", "mint", "mintha", "mivel", "most", "nagy", "nagyobb",
+        "nagyon", "ne", "néha", "nekem", "neki", "nem", "néhány", "nélkül",
+        "nincs", "olyan", "ott", "össze", "ő", "ők", "őket", "pedig", "persze",
+        "rá", "s", "saját", "sem", "semmi", "sok", "sokat", "sokkal", "számára",
+        "szemben", "szerint", "szinte", "talán", "tehát", "teljes", "tovább",
+        "továbbá", "több", "úgy", "ugyanis", "új", "újabb", "újra", "után",
+        "utána", "utolsó", "vagy", "vagyis", "valaki", "valami", "valamint",
+        "való", "vagyok", "van", "vannak", "volt", "voltam", "voltak",
+        "voltunk", "vissza", "vele", "viszont", "volna"
+    ];
+
+    /// <summary>Gets the built-in Romanian stop word list.</summary>
+    /// <remarks>By Jacques Savoy. Has both spellings of ș and ț.</remarks>
+    public static readonly IReadOnlyList<string> Romanian =
+    [
+        "acea", "aceasta", "această", "aceea", "acei", "aceia", "acel", "acela",
+        "acele", "acelea", "acest", "acesta", "aceste", "acestea", "acești",
+        "aceşti", "aceștia", "aceştia", "acolo", "acum", "ai", "aia", "aibă",
+        "aici", "al", "ăla", "ale", "alea", "ălea", "altceva", "altcineva",
+        "am", "ar", "are", "aș", "aş", "așadar", "aşadar", "asemenea", "asta",
+        "ăsta", "astăzi", "astea", "ăstea", "ăștia", "ăştia", "asupra", "ați",
+        "aţi", "au", "avea", "avem", "aveți", "aveţi", "azi", "bine", "bucur",
+        "bună", "ca", "că", "căci", "când", "care", "cărei", "căror", "cărui",
+        "cât", "câte", "câți", "câţi", "către", "câtva", "ce", "cel", "ceva",
+        "chiar", "cînd", "cine", "cineva", "cît", "cîte", "cîți", "cîţi",
+        "cîtva", "contra", "cu", "cum", "cumva", "curând", "curînd", "da", "dă",
+        "dacă", "dar", "datorită", "de", "deci", "deja", "deoarece", "departe",
+        "deși", "deşi", "din", "dinaintea", "dintr", "dintre", "drept", "după",
+        "ea", "ei", "el", "ele", "eram", "este", "ești", "eşti", "eu", "face",
+        "fără", "fi", "fie", "fiecare", "fii", "fim", "fiți", "fiţi", "iar",
+        "ieri", "îi", "îl", "îmi", "împotriva", "în", "înainte", "înaintea",
+        "încât", "încît", "încotro", "între", "întrucât", "întrucît", "îți",
+        "îţi", "la", "lângă", "le", "li", "lîngă", "lor", "lui", "mă", "mâine",
+        "mea", "mei", "mele", "mereu", "meu", "mi", "mine", "mult", "multă",
+        "mulți", "mulţi", "ne", "nicăieri", "nici", "nimeni", "niște", "nişte",
+        "noastră", "noastre", "noi", "noștri", "noştri", "nostru", "nu", "ori",
+        "oricând", "oricare", "oricât", "orice", "oricînd", "oricine", "oricît",
+        "oricum", "oriunde", "până", "pe", "pentru", "peste", "pînă", "poate",
+        "pot", "prea", "prima", "primul", "prin", "printr", "sa", "să", "săi",
+        "sale", "sau", "său", "se", "și", "şi", "sînt", "sîntem", "sînteți",
+        "sînteţi", "spre", "sub", "sunt", "suntem", "sunteți", "sunteţi", "ta",
+        "tăi", "tale", "tău", "te", "ți", "ţi", "ție", "ţie", "tine", "toată",
+        "toate", "tot", "toți", "toţi", "totuși", "totuşi", "tu", "un", "una",
+        "unde", "undeva", "unei", "unele", "uneori", "unor", "vă", "vi",
+        "voastră", "voastre", "voi", "voștri", "voştri", "vostru", "vouă",
+        "vreo", "vreun"
+    ];
+
+    /// <summary>Gets the built-in Swedish stop word list.</summary>
+    /// <remarks>From Snowball.</remarks>
+    public static readonly IReadOnlyList<string> Swedish =
+    [
+        "och", "det", "att", "i", "en", "jag", "hon", "som", "han", "på", "den",
+        "med", "var", "sig", "för", "så", "till", "är", "men", "ett", "om",
+        "hade", "de", "av", "icke", "mig", "du", "henne", "då", "sin", "nu",
+        "har", "inte", "hans", "honom", "skulle", "hennes", "där", "min", "man",
+        "ej", "vid", "kunde", "något", "från", "ut", "när", "efter", "upp",
+        "vi", "dem", "vara", "vad", "över", "än", "dig", "kan", "sina", "här",
+        "ha", "mot", "alla", "under", "någon", "eller", "allt", "mycket",
+        "sedan", "ju", "denna", "själv", "detta", "åt", "utan", "varit", "hur",
+        "ingen", "mitt", "ni", "bli", "blev", "oss", "din", "dessa", "några",
+        "deras", "blir", "mina", "samma", "vilken", "er", "sådan", "vår",
+        "blivit", "dess", "inom", "mellan", "sådant", "varför", "varje",
+        "vilka", "ditt", "vem", "vilket", "sitt", "sådana", "vart", "dina",
+        "vars", "vårt", "våra", "ert", "era", "vilkas"
+    ];
+
+    /// <summary>Gets the built-in Danish stop word list.</summary>
+    /// <remarks>From Snowball.</remarks>
+    public static readonly IReadOnlyList<string> Danish =
+    [
+        "og", "i", "jeg", "det", "at", "en", "den", "til", "er", "som", "på",
+        "de", "med", "han", "af", "for", "ikke", "der", "var", "mig", "sig",
+        "men", "et", "har", "om", "vi", "min", "havde", "ham", "hun", "nu",
+        "over", "da", "fra", "du", "ud", "sin", "dem", "os", "op", "man",
+        "hans", "hvor", "eller", "hvad", "skal", "selv", "her", "alle", "vil",
+        "blev", "kunne", "ind", "når", "være", "dog", "noget", "ville", "jo",
+        "deres", "efter", "ned", "skulle", "denne", "end", "dette", "mit",
+        "også", "under", "have", "dig", "anden", "hende", "mine", "alt",
+        "meget", "sit", "sine", "vor", "mod", "disse", "hvis", "din", "nogle",
+        "hos", "blive", "mange", "ad", "bliver", "hendes", "været", "thi",
+        "jer", "sådan"
+    ];
+
+    /// <summary>Gets the built-in Norwegian stop word list.</summary>
+    /// <remarks>From Snowball. Has words of both Bokmål and Nynorsk.</remarks>
+    public static readonly IReadOnlyList<string> Norwegian =
+    [
+        "og", "i", "jeg", "det", "at", "en", "et", "den", "til", "er", "som",
+        "på", "de", "med", "han", "av", "ikke", "ikkje", "der", "så", "var",
+        "meg", "seg", "men", "ett", "har", "om", "vi", "min", "mitt", "ha",
+        "hadde", "hun", "nå", "over", "da", "ved", "fra", "du", "ut", "sin",
+        "dem", "oss", "opp", "man", "kan", "hans", "hvor", "eller", "hva",
+        "skal", "selv", "sjøl", "her", "alle", "vil", "bli", "ble", "blei",
+        "blitt", "kunne", "inn", "når", "være", "kom", "noen", "noe", "ville",
+        "dere", "deres", "kun", "ja", "etter", "ned", "skulle", "denne", "for",
+        "deg", "si", "sine", "sitt", "mot", "å", "meget", "hvorfor", "dette",
+        "disse", "uten", "hvordan", "ingen", "din", "ditt", "blir", "samme",
+        "hvilken", "hvilke", "sånn", "inni", "mellom", "vår", "hver", "hvem",
+        "vors", "hvis", "både", "bare", "enn", "fordi", "før", "mange", "også",
+        "slik", "vært", "båe", "begge", "siden", "dykk", "dykkar", "dei",
+        "deira", "deires", "deim", "di", "då", "eg", "ein", "eit", "eitt",
+        "elles", "honom", "hjå", "ho", "hoe", "henne", "hennar", "hennes",
+        "hoss", "hossen", "ingi", "inkje", "korleis", "korso", "kva", "kvar",
+        "kvarhelst", "kven", "kvi", "kvifor", "me", "medan", "mi", "mine",
+        "mykje", "no", "nokon", "noka", "nokor", "noko", "nokre", "sia",
+        "sidan", "so", "somt", "somme", "um", "upp", "vere", "vore", "verte",
+        "vort", "varte", "vart"
+    ];
+
+    /// <summary>Gets the built-in Finnish stop word list.</summary>
+    /// <remarks>From Snowball.</remarks>
+    public static readonly IReadOnlyList<string> Finnish =
+    [
+        "olla", "olen", "olet", "on", "olemme", "olette", "ovat", "ole", "oli",
+        "olisi", "olisit", "olisin", "olisimme", "olisitte", "olisivat", "olit",
+        "olin", "olimme", "olitte", "olivat", "ollut", "olleet", "en", "et",
+        "ei", "emme", "ette", "eivät", "minä", "minun", "minut", "minua",
+        "minussa", "minusta", "minuun", "minulla", "minulta", "minulle", "sinä",
+        "sinun", "sinut", "sinua", "sinussa", "sinusta", "sinuun", "sinulla",
+        "sinulta", "sinulle", "hän", "hänen", "hänet", "häntä", "hänessä",
+        "hänestä", "häneen", "hänellä", "häneltä", "hänelle", "me", "meidän",
+        "meidät", "meitä", "meissä", "meistä", "meihin", "meillä", "meiltä",
+        "meille", "te", "teidän", "teidät", "teitä", "teissä", "teistä",
+        "teihin", "teillä", "teiltä", "teille", "he", "heidän", "heidät",
+        "heitä", "heissä", "heistä", "heihin", "heillä", "heiltä", "heille",
+        "tämä", "tämän", "tätä", "tässä", "tästä", "tähän", "tällä", "tältä",
+        "tälle", "tänä", "täksi", "tuo", "tuon", "tuota", "tuossa", "tuosta",
+        "tuohon", "tuolla", "tuolta", "tuolle", "tuona", "tuoksi", "se", "sen",
+        "sitä", "siinä", "siitä", "siihen", "sillä", "siltä", "sille", "siksi",
+        "nämä", "näiden", "näitä", "näissä", "näistä", "näihin", "näillä",
+        "näiltä", "näille", "näinä", "näiksi", "nuo", "noiden", "noita",
+        "noissa", "noista", "noihin", "noilla", "noilta", "noille", "noina",
+        "noiksi", "ne", "niiden", "niitä", "niissä", "niistä", "niihin",
+        "niillä", "niiltä", "niille", "niinä", "niiksi", "kuka", "kenen",
+        "kenet", "ketä", "kenessä", "kenestä", "keneen", "kenellä", "keneltä",
+        "kenelle", "kenenä", "keneksi", "ketkä", "keiden", "keitä", "keissä",
+        "keistä", "keihin", "keillä", "keiltä", "keille", "keinä", "keiksi",
+        "mikä", "minkä", "mitä", "missä", "mistä", "mihin", "millä", "miltä",
+        "mille", "miksi", "mitkä", "joka", "jonka", "jota", "jossa", "josta",
+        "johon", "jolla", "jolta", "jolle", "jona", "joksi", "jotka", "joiden",
+        "joita", "joissa", "joista", "joihin", "joilla", "joilta", "joille",
+        "joina", "joiksi", "että", "ja", "jos", "koska", "kuin", "mutta",
+        "niin", "sekä", "tai", "vaan", "vai", "vaikka", "kanssa", "mukaan",
+        "noin", "poikki", "yli", "kun", "nyt", "itse"
+    ];
+
     /// <summary>Gets the built-in Arabic stop word list.</summary>
     public static readonly IReadOnlyList<string> Arabic =
     [
@@ -324,6 +539,14 @@ public static class StopWords
             "ru" => Russian,
             "ar" => Arabic,
             "el" => Greek,
+            "cs" => Czech,
+            "pl" => Polish,
+            "hu" => Hungarian,
+            "ro" => Romanian,
+            "sv" => Swedish,
+            "da" => Danish,
+            "no" or "nb" or "nn" => Norwegian,
+            "fi" => Finnish,
             "zh" => Chinese,
             "ja" => Japanese,
             "ko" => Korean,
@@ -337,6 +560,7 @@ public static class StopWords
     /// </summary>
     public static IReadOnlyList<string> SupportedLanguages { get; } =
     [
-        "en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar", "zh", "ja", "ko", "sk", "el"
+        "en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar", "zh", "ja", "ko", "sk", "el",
+        "cs", "pl", "hu", "ro", "sv", "da", "no", "fi"
     ];
 }

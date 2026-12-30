@@ -19,6 +19,14 @@ internal static class SnowballReference
         "russian" => new global::Snowball.RussianStemmer(),
         "arabic" => new global::Snowball.ArabicStemmer(),
         "greek" => new global::Snowball.GreekStemmer(),
+        "czech" => new global::Snowball.CzechStemmer(),
+        "polish" => new global::Snowball.PolishStemmer(),
+        "hungarian" => new global::Snowball.HungarianStemmer(),
+        "romanian" => new global::Snowball.RomanianStemmer(),
+        "swedish" => new global::Snowball.SwedishStemmer(),
+        "danish" => new global::Snowball.DanishStemmer(),
+        "norwegian" => new global::Snowball.NorwegianStemmer(),
+        "finnish" => new global::Snowball.FinnishStemmer(),
         _ => throw new ArgumentException($"'{algorithm}' is not a pinned Snowball algorithm.", nameof(algorithm)),
     };
 }

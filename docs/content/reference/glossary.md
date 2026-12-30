@@ -140,7 +140,7 @@ Stemmer
 :   Reduces words to a common stem so related forms match, such as `connected` and `connection`. See [Stemmers](../analysis/04-stemmers.md).
 
 Snowball
-:   The stemming algorithm family that LeanCorpus 4.0 runs for English (Porter2), French, German, Spanish, Italian, Portuguese, Dutch, Russian and Arabic, and LeanCorpus 4.5 for Greek too.
+:   The stemming algorithm family that LeanCorpus 4.0 runs for English (Porter2), French, German, Spanish, Italian, Portuguese, Dutch, Russian and Arabic, and LeanCorpus 4.5 for Greek, Czech, Polish, Hungarian, Romanian, Swedish, Danish, Norwegian and Finnish too.
 
 Porter and Porter2
 :   The original English stemming algorithm, still available as `StemmerAnalyser.Porter()`, and its Snowball successor, used by `StemmedAnalyser`.

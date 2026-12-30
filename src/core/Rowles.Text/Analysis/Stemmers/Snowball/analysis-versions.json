@@ -8,10 +8,10 @@
       "stemmer": "Snowball english (Porter2)",
       "algorithm": "english",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "414d29605072efe0af9a4fdb15e938adefb3e9e9787eecc415e35a322a26a37b",
+      "codeSha256": "d6154f01fa3c100e30a1fcfb3e7f949aa2db1bdb1cb13a910c9ff1d3ad986ebf",
       "fingerprint": "d375109ed10eb029534f694fdaf8e01fa5297443c47af48887bc1fcd4ee0cee1",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "The runtime can test conditions on table entries, which no existing algorithm has; the generated code and the output are unchanged"
+      "equivalenceNote": "Eight languages joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "fr",
@@ -20,10 +20,10 @@
       "stemmer": "Snowball french",
       "algorithm": "french",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "4f4f90d17cd27c0fe5672c66a061402d82c53471aa77e302489041bb1d957d59",
+      "codeSha256": "72bcf32f64f96dcbd60c05caa4198b7f1d06c07fe2041846844bb604ac0c1b6a",
       "fingerprint": "f39ab85e7bfeae71de9ef0be5da6c0aad468a8d64280a749b79325b625a5a835",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "The runtime can test conditions on table entries, which no existing algorithm has; the generated code and the output are unchanged"
+      "equivalenceNote": "Eight languages joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "de",
@@ -32,10 +32,10 @@
       "stemmer": "Snowball german",
       "algorithm": "german",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "fe496e2b857978f49983c8cfc2e44446179f2318c461d1c3e07af48bf0c95e49",
+      "codeSha256": "7963d4c55180d671700d7f74edd5387a9c3782badf32c353c04bc09baac1265e",
       "fingerprint": "ea231b8c5c89744cc50a73473718bab4e8f1d317064087ba177248762a51035c",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "The runtime can test conditions on table entries, which no existing algorithm has; the generated code and the output are unchanged"
+      "equivalenceNote": "Eight languages joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "es",
@@ -44,10 +44,10 @@
       "stemmer": "Snowball spanish",
       "algorithm": "spanish",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "492275c69cfeece892ea33adc2fb78565ccb85808a7adcad4f15a4b2c1b2b82b",
+      "codeSha256": "7d65e214db69535fab59e5e435bf81c1e96bf1f083cc3a5674666d90db06ba2e",
       "fingerprint": "46d48bf53bf8a9097694d8d6b2b328d7e1dc11a2b6da404efb7f159d026bd7f9",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "The runtime can test conditions on table entries, which no existing algorithm has; the generated code and the output are unchanged"
+      "equivalenceNote": "Eight languages joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "it",
@@ -56,10 +56,10 @@
       "stemmer": "Snowball italian",
       "algorithm": "italian",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "ead577c7de8a38085794ef06f1b6063edf5dfa8ba7dc978a61ef418326f3a5b0",
+      "codeSha256": "48bfcdb66f11040f396c48ec02412a7c7e4a7aa8d378b4d25be31430d4354f88",
       "fingerprint": "4abd8bca5c8c4dc355e276275196da522a63c96aff1788ee416bba266c62db9d",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "The runtime can test conditions on table entries, which no existing algorithm has; the generated code and the output are unchanged"
+      "equivalenceNote": "Eight languages joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "pt",
@@ -68,10 +68,10 @@
       "stemmer": "Snowball portuguese",
       "algorithm": "portuguese",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "a44156993c2253cfa49310e2ec4a5673ec8f1afbe6c12ef9e0d1fc1a49c4f52a",
+      "codeSha256": "7d2721fce3599cebdff44b8cdf6d94cf9f074d34d65d58a7509a6ac38d5d7a30",
       "fingerprint": "76f31ad42c62e98ceb71071cb2f3ab803a20559a2a2c2eabb2a9e79f4aa62bd8",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "The runtime can test conditions on table entries, which no existing algorithm has; the generated code and the output are unchanged"
+      "equivalenceNote": "Eight languages joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "nl",
@@ -80,10 +80,10 @@
       "stemmer": "Snowball dutch (Kraaij-Pohlmann)",
       "algorithm": "dutch",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "430ad9f10873523514e3f9d65e5f00e91d082d5d43ce5d888f99f81a8a7931ba",
+      "codeSha256": "0ab70f79f5c3f22a4e7eda6c94523223744bbc3f8993eefe0569f6b1601ddc60",
       "fingerprint": "ac7e6efa42fac87402409e1481efab41043d549d3a044241213712e4444786db",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "The runtime can test conditions on table entries, which no existing algorithm has; the generated code and the output are unchanged"
+      "equivalenceNote": "Eight languages joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "ru",
@@ -92,10 +92,10 @@
       "stemmer": "Snowball russian",
       "algorithm": "russian",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "f0449287eecfec35147dc31559da117b7e20b68ca1e6b80bb3ea34e0e94f5563",
+      "codeSha256": "c91e07f7eb75fa0b65b6a864583aeb03deb8a0d4344e2aceb64d9522ca0a8315",
       "fingerprint": "505f6d848c3d056ad316699ccbbc2c34a22f53e0df68d112453b4bdbc36677e9",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "The runtime can test conditions on table entries, which no existing algorithm has; the generated code and the output are unchanged"
+      "equivalenceNote": "Eight languages joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "ar",
@@ -104,10 +104,10 @@
       "stemmer": "Snowball arabic",
       "algorithm": "arabic",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "129cf00ff040845b1d13b79008ab7668eabc078b25393a9eb55488e9bc538201",
+      "codeSha256": "c468f0fe5a1f9eb5067bdebb8e5435c085258d7bfe8b84c18ea390ea95a42773",
       "fingerprint": "41e0121f893d2a2bae88de8255d05ef07589a5c0b9f0e66f8c57e39e7335d75f",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "The runtime can test conditions on table entries, which no existing algorithm has; the generated code and the output are unchanged"
+      "equivalenceNote": "Eight languages joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "el",
@@ -116,10 +116,98 @@
       "stemmer": "Snowball greek, after general text folding; a word whose stem would be empty is kept",
       "algorithm": "greek",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "d778810cf156f869835682d1ebdb1a63e8caac25a7d125855480cffddb796163",
+      "codeSha256": "2226da45bb9cfc08c1887df525bca5b94ce0f42374a8fb0c71c58d78984ff80d",
       "fingerprint": "690270dd3fba4ccbc016f9cb4d12bb22e4305c03094371cda67ec0c9ad2c38b1",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "The runtime can test conditions on table entries, which no existing algorithm has; the generated code and the output are unchanged"
+      "equivalenceNote": "Eight languages joined the shared entry point; the generated code and the output are unchanged"
+    },
+    {
+      "code": "cs",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball czech, then general text folding",
+      "algorithm": "czech",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "9e5eee33def6468690e92105c7ac5aee976ba0da0de22d6bb6c8ceccef2158e7",
+      "fingerprint": "70b40f7890f3835ccaa816d59d0a9886b9a26eb941199b6a21a43409afb08f4e",
+      "fingerprintVersion": "3.2.0"
+    },
+    {
+      "code": "pl",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball polish, then general text folding",
+      "algorithm": "polish",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "d98fb1f3e2b3227709fe69cb4523c3333f11c4276fa1f0c43e887864e03826cb",
+      "fingerprint": "25479bdc41feaed6c6eaee9de84a82309722a19e0a5c47d5a5d41f4cd9eb3159",
+      "fingerprintVersion": "3.2.0"
+    },
+    {
+      "code": "hu",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball hungarian, then general text folding",
+      "algorithm": "hungarian",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "71f684e0bccc44001c8dcf9683e06e8524e2acf51d7619d97048360651300266",
+      "fingerprint": "cf75fe0070490ad374b4786ae4cd80fb9e9c41a7748a3e94e81b760081a11599",
+      "fingerprintVersion": "3.2.0"
+    },
+    {
+      "code": "ro",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball romanian, then general text folding",
+      "algorithm": "romanian",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "28e0bfef4195beeb3177821dcfa7d054c2727222bb2b1af99eb434512b153728",
+      "fingerprint": "e1d747e6d34d98924e04a83c97f5a8719585f4c9f1cb38c51b37a2cc013de0b1",
+      "fingerprintVersion": "3.2.0"
+    },
+    {
+      "code": "sv",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball swedish",
+      "algorithm": "swedish",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "299cfc15f24ff6f01a65616a5e6f55a3ee04ccdbf7d588b06b132d0c4dd5f106",
+      "fingerprint": "51ceaa43cde4ed70ba0e828219057dba0c66f5d9373601783eb7a08aae00077f",
+      "fingerprintVersion": "3.2.0"
+    },
+    {
+      "code": "da",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball danish",
+      "algorithm": "danish",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "6d96cde7d66283be17136fd0988c6dcd7f1bdb39d755d9eddf6e9510bc0e40fa",
+      "fingerprint": "b6ca3a754c878a25302aaeca6a6f3f7638adbefbe6f3366cd1a303defaa51bb0",
+      "fingerprintVersion": "3.2.0"
+    },
+    {
+      "code": "no",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball norwegian",
+      "algorithm": "norwegian",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "0175ca10f74a90da04e5d2a98d330675a392d262f0c436dea0782d5e93491c49",
+      "fingerprint": "9c9b354314bd896ecf7b84d706c6f71b25ee3bf2c4d5a1f9952d4c69621b18a6",
+      "fingerprintVersion": "3.2.0"
+    },
+    {
+      "code": "fi",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball finnish",
+      "algorithm": "finnish",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "185d6f4e8da71f828dcc5aab8edc0d6bca262b11a41c85227fd4c481d4ca4221",
+      "fingerprint": "5816c7a9a711809cad936dc7977c046903c50e3921b45d56c557259cf9336331",
+      "fingerprintVersion": "3.2.0"
     },
     {
       "code": "sk",
@@ -264,12 +352,12 @@
       "stemmer": "Snowball english (Porter2) via StemmedAnalyser, without a keyword marker",
       "algorithm": "english",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "414d29605072efe0af9a4fdb15e938adefb3e9e9787eecc415e35a322a26a37b",
+      "codeSha256": "d6154f01fa3c100e30a1fcfb3e7f949aa2db1bdb1cb13a910c9ff1d3ad986ebf",
       "fingerprint": "d375109ed10eb029534f694fdaf8e01fa5297443c47af48887bc1fcd4ee0cee1",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "The runtime can test conditions on table entries, which no existing algorithm has; the generated code and the output are unchanged",
+      "equivalenceNote": "Eight languages joined the shared entry point; the generated code and the output are unchanged",
       "kind": "analyser"
     }
   ],
-  "fingerprintCorpusSha256": "bc72a7c2ad3b8142566539e01745784d94b863137335e85e523782361844c10a"
+  "fingerprintCorpusSha256": "1d29f5fa965d4394ab19c7090ea474f65596f8934bf8bfd6bb544ef498919e4c"
 }

@@ -59,7 +59,8 @@ LeanCorpus does not commit copyleft data.
    algorithm.
 4. **Analysis identities.** `AnalyserFactory.GetDefaultAnalysisId(code)` returns
    `rowles-analysis/<code>/<version>` for the `Create(code)` pipeline. There are two version lines:
-   - **Snowball line** (en, fr, de, es, it, pt, nl, ru, ar, el): the Snowball version at which the
+   - **Snowball line** (en, fr, de, es, it, pt, nl, ru, ar, el, cs, pl, hu, ro, sv, da,
+     no, fi): the Snowball version at which the
      generated code last changed (`3.2.0`). A LeanCorpus-only output change on the same Snowball
      version adds `+rN`.
    - **Rowles line** (sk, zh, ja, ko): a LeanCorpus `0.x.y` version. Releases before 4.0
@@ -126,3 +127,4 @@ no output change ships under an old identity.
 | 2026-12-01 | Amended | Added `th`, `lo`, `my` and `km` at `0.1.0`, and lexicon pipeline entries whose identity appends the registered lexicon's. | `#142` |
 | 2026-12-30 | Amended | `ko` is `0.4.0`: ideographs after a word are bigrammed. The fingerprint corpus has a line of mixed Korean text, because the old corpus could not show this change. `ko-lexicon` keeps `0.1.0`: its output over the old corpus is unchanged, so only its fingerprint was recorded again. | `#217` |
 | 2026-12-30 | Amended | Added Greek (`el`) at `3.2.0`. Its pipeline folds text before stop words and stemming (ADR072), and keeps a word whose stem would be empty. | `#218` |
+| 2026-12-30 | Amended | Added `cs`, `pl`, `hu`, `ro`, `sv`, `da`, `no` (also `nb` and `nn`) and `fi` at `3.2.0`. The first four fold each stem, because their stemmers need the accents. The runtime tests conditions on table entries through a virtual method, not a callback, so stemming does not allocate. | `#218` |

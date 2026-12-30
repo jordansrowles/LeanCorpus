@@ -109,6 +109,84 @@ el	σκυλ	53	59	1	1
 el	πα	67	73	3	1
 el	κοιταζ	74	82	1	1
 el	παραθυρ	90	98	3	1
+# rowles-analysis/cs/3.2.0
+cs	rychl	0	6	1	1
+cs	lisk	7	12	1	1
+cs	preskakoval	13	25	1	1
+cs	lin	26	30	1	1
+cs	psy	31	34	1	1
+cs	zatimc	36	43	1	1
+cs	det	47	51	2	1
+cs	dival	52	58	1	1
+cs	okn	61	65	2	1
+# rowles-analysis/pl/3.2.0
+pl	szybk	0	7	1	1
+pl	lis	8	12	1	1
+pl	przeskakiw	13	26	1	1
+pl	leniw	31	39	2	1
+pl	psam	40	45	1	1
+pl	podczas	47	54	1	1
+pl	dziec	59	65	2	1
+pl	patrzyl	66	74	1	1
+pl	okn	77	81	2	1
+# rowles-analysis/hu/3.2.0
+hu	gyors	2	7	2	1
+hu	roka	8	13	1	1
+hu	atugrotta	14	24	1	1
+hu	lust	27	32	2	1
+hu	kutya	33	41	1	1
+hu	mikoz	43	51	1	1
+hu	gyerek	54	62	2	1
+hu	abl	66	74	2	1
+hu	nezte	75	81	1	1
+# rowles-analysis/ro/3.2.0
+ro	vulp	0	7	1	1
+ro	rapid	8	14	1	1
+ro	sareau	15	21	1	1
+ro	cain	28	34	2	1
+ro	lenes	35	41	1	1
+ro	timp	45	49	2	1
+ro	copii	53	59	2	1
+ro	priv	60	67	1	1
+ro	fereastr	74	83	3	1
+# rowles-analysis/sv/3.2.0
+sv	snabb	3	9	2	1
+sv	räv	10	17	1	1
+sv	hopp	18	25	1	1
+sv	lat	34	38	3	1
+sv	hund	39	47	1	1
+sv	medan	48	53	1	1
+sv	barn	54	60	1	1
+sv	titt	61	68	1	1
+sv	fönstret	74	82	2	1
+# rowles-analysis/da/3.2.0
+da	hurt	3	10	2	1
+da	ræv	11	15	1	1
+da	hopped	16	23	1	1
+da	dovn	32	37	3	1
+da	hund	38	43	1	1
+da	men	45	49	1	1
+da	børn	50	57	1	1
+da	så	58	60	1	1
+da	vindu	68	75	3	1
+# rowles-analysis/no/3.2.0
+no	rask	3	8	2	1
+no	rev	9	15	1	1
+no	hopp	16	22	1	1
+no	lat	31	35	3	1
+no	hund	36	43	1	1
+no	men	44	48	1	1
+no	barn	49	54	1	1
+no	vindu	65	72	4	1
+# rowles-analysis/fi/3.2.0
+fi	nopea	0	6	1	1
+fi	ketu	7	12	1	1
+fi	hyppäsiv	13	23	1	1
+fi	laisko	24	33	1	1
+fi	koir	34	41	1	1
+fi	laps	51	57	3	1
+fi	katseliv	58	68	1	1
+fi	ikkun	69	78	1	1
 # rowles-analysis/sk/0.2.0
 sk	veľk	0	5	1	1
 sk	dom	6	10	1	1
