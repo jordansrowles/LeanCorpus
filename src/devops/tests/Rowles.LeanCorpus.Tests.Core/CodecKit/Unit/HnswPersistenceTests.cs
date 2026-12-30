@@ -109,6 +109,21 @@ public sealed class HnswPersistenceTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
+    [Theory]
+    [InlineData(0, -1, 0)]
+    [InlineData(1, -1, 0)]
+    [InlineData(0, -2, 0)]
+    public void Read_InvalidNegativeLevel_ReportsTheLevel(int nodeCount, int maxLevel, int levelCount)
+    {
+        string path = Path.Combine(_fixture.Path, $"negative-{nodeCount}-{maxLevel}.hnsw");
+        WriteSyntheticHnswFile(path, nodeCount, maxLevel, levelCount);
+        var source = new TrivialVectorSource { Dimension = 16 };
+
+        var error = Assert.Throws<InvalidDataException>(() => HnswReader.Read(path, source));
+
+        Assert.Equal($"HNSW file at '{path}' has negative maxLevel ({maxLevel}).", error.Message);
+    }
+
     [Fact(DisplayName = "Normal read defers canonical checksum validation")]
     public void Read_DefersCanonicalChecksumValidation()
     {

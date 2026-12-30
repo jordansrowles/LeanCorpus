@@ -28,30 +28,7 @@ internal static class SortedDocValuesWriter
     internal static void WriteFieldBlock(IBufferWriter<byte> bw, string fieldName, string?[] values, int docCount)
     {
         bw.WriteString(fieldName);
-
-        // Presence bitmap: tracks which docs have an explicit (non-null) value.
-        int presentCount = 0;
-        for (int i = 0; i < docCount; i++)
-            if (values[i] is not null) presentCount++;
-
-        if (presentCount < docCount)
-        {
-            var bitmap = new RoaringBitmap();
-            for (int i = 0; i < docCount; i++)
-                if (values[i] is not null) bitmap.Add(i);
-            using var bitmapMs = new MemoryStream();
-            using var bitmapBw = new BinaryWriter(bitmapMs, Encoding.UTF8, leaveOpen: true);
-            bitmap.Serialise(bitmapBw);
-            bitmapBw.Flush();
-            int bitmapLen = (int)bitmapMs.Length;
-            bw.WriteInt32(bitmapLen);
-            bw.WriteBytes(bitmapMs.GetBuffer(), 0, bitmapLen);
-        }
-        else
-        {
-            bw.WriteInt32(0); // all docs present
-        }
-
+        WritePresence(bw, values, docCount);
         bw.WriteInt32(docCount);
 
         var ordMap = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -93,6 +70,31 @@ internal static class SortedDocValuesWriter
             }
             if (bitsInBuffer > 0)
                 bw.WriteByte((byte)(buffer & 0xFF));
+        }
+    }
+
+    private static void WritePresence(IBufferWriter<byte> bw, string?[] values, int docCount)
+    {
+        int presentCount = 0;
+        for (int i = 0; i < docCount; i++)
+            if (values[i] is not null) presentCount++;
+
+        if (presentCount < docCount)
+        {
+            var bitmap = new RoaringBitmap();
+            for (int i = 0; i < docCount; i++)
+                if (values[i] is not null) bitmap.Add(i);
+            using var bitmapMs = new MemoryStream();
+            using var bitmapBw = new BinaryWriter(bitmapMs, Encoding.UTF8, leaveOpen: true);
+            bitmap.Serialise(bitmapBw);
+            bitmapBw.Flush();
+            int bitmapLen = (int)bitmapMs.Length;
+            bw.WriteInt32(bitmapLen);
+            bw.WriteBytes(bitmapMs.GetBuffer(), 0, bitmapLen);
+        }
+        else
+        {
+            bw.WriteInt32(0); // all docs present
         }
     }
 
