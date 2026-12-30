@@ -33,7 +33,7 @@ public sealed class LeanCorpusQueryDisplayDriver : DisplayDriver<Query>
         if (!IsLeanCorpus(query))
             return await base.EditAsync(query, context).ConfigureAwait(false);
 
-        var profiles = (await _profiles.GetByProviderAsync("LeanCorpus").ConfigureAwait(false))
+        var profiles = (await _profiles.GetByProviderAsync(Startup.ProviderName).ConfigureAwait(false))
             .OrderBy(profile => profile.Name, StringComparer.Ordinal)
             .ToArray();
         string selected = ReadIndex(query.Schema);
@@ -53,7 +53,7 @@ public sealed class LeanCorpusQueryDisplayDriver : DisplayDriver<Query>
 
         var viewModel = new LeanCorpusQueryViewModel();
         await context.Updater.TryUpdateModelAsync(viewModel, Prefix).ConfigureAwait(false);
-        var profiles = (await _profiles.GetByProviderAsync("LeanCorpus").ConfigureAwait(false)).ToArray();
+        var profiles = (await _profiles.GetByProviderAsync(Startup.ProviderName).ConfigureAwait(false)).ToArray();
         var selected = profiles.FirstOrDefault(profile => string.Equals(profile.IndexName, viewModel.IndexName, StringComparison.Ordinal));
         if (selected is null)
             context.Updater.ModelState.AddModelError(nameof(viewModel.IndexName), "Choose a LeanCorpus index profile.");
@@ -79,13 +79,13 @@ public sealed class LeanCorpusQueryDisplayDriver : DisplayDriver<Query>
         if (!context.Updater.ModelState.IsValid)
             return await EditAsync(query, context).ConfigureAwait(false);
 
-        query.Source = "LeanCorpus";
+        query.Source = Startup.ProviderName;
         query.Schema = savedJson!;
         return await EditAsync(query, context).ConfigureAwait(false);
     }
 
     private static bool IsLeanCorpus(Query query)
-        => string.Equals(query.Source, "LeanCorpus", StringComparison.Ordinal);
+        => string.Equals(query.Source, Startup.ProviderName, StringComparison.Ordinal);
 
     private static string ReadIndex(string? json)
     {
