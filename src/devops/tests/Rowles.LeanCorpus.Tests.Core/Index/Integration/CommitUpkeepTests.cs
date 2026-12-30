@@ -53,6 +53,31 @@ public sealed class CommitUpkeepTests : IDisposable
         Assert.Equal([2], Ids(_path));
     }
 
+    [Fact(DisplayName = "Snapshots keep separate deletion generations of the same segment")]
+    public void ReleaseSnapshot_KeepsTheOtherSnapshotsDeletions()
+    {
+        using var directory = new MMapDirectory(_path);
+        using var writer = new IndexWriter(directory, Config());
+        AddAndCommit(writer, 0, 1, 2, 3);
+        Delete(writer, 0);
+        var first = writer.CreateSnapshot();
+        string firstFile = Assert.Single(DeletionFiles());
+        Delete(writer, 1);
+        var second = writer.CreateSnapshot();
+        string secondFile = Assert.Single(DeletionFiles(), file => file != firstFile);
+
+        DeleteAndCommit(writer, 2);
+        Assert.Equal(3, DeletionFiles().Length);
+        writer.ReleaseSnapshot(first);
+        Assert.False(File.Exists(firstFile));
+        Assert.True(File.Exists(secondFile));
+
+        writer.ReleaseSnapshot(second);
+        Assert.False(File.Exists(secondFile));
+        Assert.Single(DeletionFiles());
+        Assert.Equal([3], Ids(_path));
+    }
+
     [Fact(DisplayName = "Force merge: Publishing deletions without a merge removes the earlier ones")]
     public void ForceMerge_WithNothingToMerge_RemovesEarlierDeletions()
     {

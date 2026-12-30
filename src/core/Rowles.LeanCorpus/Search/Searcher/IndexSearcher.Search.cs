@@ -109,6 +109,11 @@ public sealed partial class IndexSearcher
         if (query is BooleanQuery bq && IsAllTermQueryBoolean(bq))
             return SearchBooleanTermQueryFast(bq, topN, sideCollector, stop);
 
+        return SearchSegments(query, topN, sideCollector, stop);
+    }
+
+    private TopDocs SearchSegments(Query query, int topN, ISideCollector? sideCollector, SearchStop? stop)
+    {
         // Pattern-based queries (Prefix, Wildcard, Fuzzy) don't have static terms,
         // so PrecomputeGlobalDocFreqs produces an empty dictionary. Skip the tree walk.
         var globalDFs = PrecomputeGlobalDocFreqsForSearch(query);

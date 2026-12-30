@@ -211,6 +211,15 @@ abc/RD
         Assert.Contains("abc", dictionary.Stem("abc"));
     }
 
+    [Theory]
+    [InlineData("PFX A Y 1", "Unexpected end of Hunspell AFF rules.")]
+    [InlineData("PFX A Y 1\nPFX A 0 re", "Invalid Hunspell AFF rule: 'PFX A 0 re'.")]
+    public void HunspellDictionary_RejectsIncompleteAffixBlocks(string affixes, string message)
+    {
+        var error = Assert.Throws<InvalidDataException>(() => HunspellDictionary.Parse(affixes, "1\nwork/A"));
+        Assert.Equal(message, error.Message);
+    }
+
     [Fact(DisplayName = "Hunspell Dictionary: AFF Count Rejects Wrong Directive")]
     public void HunspellDictionary_AffCountRejectsWrongDirective()
     {

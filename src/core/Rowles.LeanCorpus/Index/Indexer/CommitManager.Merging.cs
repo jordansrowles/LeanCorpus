@@ -223,6 +223,13 @@ internal static partial class CommitManager
             context.EndPhase(CommitPhase.Merge);
         }
 
+        return AdoptBalancedMergeOutputs(writer, groups, minimumSources, outputs, consumed);
+    }
+
+    private static int AdoptBalancedMergeOutputs(
+        IndexWriter writer, List<List<SegmentInfo>> groups, int minimumSources,
+        SegmentInfo?[] outputs, List<SegmentInfo> consumed)
+    {
         int merged = 0;
         int job = 0;
         var adopted = new List<SegmentInfo>(groups.Count);
@@ -261,45 +268,19 @@ internal static partial class CommitManager
     internal static List<List<SegmentInfo>> PartitionContiguous(IReadOnlyList<SegmentInfo> segments, int maxGroups)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxGroups, 1);
-        static long Weight(SegmentInfo segment) => Math.Max(1, segment.DocCount);
-
-        long low = 0, high = 0;
-        foreach (var segment in segments)
-        {
-            low = Math.Max(low, Weight(segment));
-            high += Weight(segment);
-        }
-        while (low < high)
-        {
-            long bound = low + (high - low) / 2;
-            int needed = 1;
-            long sum = 0;
-            foreach (var segment in segments)
-            {
-                if (sum + Weight(segment) > bound)
-                {
-                    needed++;
-                    sum = 0;
-                }
-                sum += Weight(segment);
-            }
-            if (needed <= maxGroups)
-                high = bound;
-            else
-                low = bound + 1;
-        }
+        long maxGroupWeight = FindSmallestGroupWeightLimit(segments, maxGroups);
 
         var groups = new List<List<SegmentInfo>>(maxGroups);
         var current = new List<SegmentInfo>();
         long currentSum = 0;
         for (int i = 0; i < segments.Count; i++)
         {
-            long weight = Weight(segments[i]);
+            long weight = SegmentWeight(segments[i]);
             int remaining = segments.Count - i;
             int groupsAfterCurrent = maxGroups - groups.Count - 1;
             // Close the group when the bound is reached, or when every remaining segment can stay
             // on its own: merging more than the limit requires only rewrites data.
-            if (current.Count > 0 && (currentSum + weight > low || remaining <= groupsAfterCurrent))
+            if (current.Count > 0 && (currentSum + weight > maxGroupWeight || remaining <= groupsAfterCurrent))
             {
                 groups.Add(current);
                 current = [];
@@ -312,6 +293,38 @@ internal static partial class CommitManager
             groups.Add(current);
         return groups;
     }
+
+    private static long FindSmallestGroupWeightLimit(IReadOnlyList<SegmentInfo> segments, int maxGroups)
+    {
+        long low = 0, high = 0;
+        foreach (var segment in segments)
+        {
+            low = Math.Max(low, SegmentWeight(segment));
+            high += SegmentWeight(segment);
+        }
+        while (low < high)
+        {
+            long bound = low + (high - low) / 2;
+            int needed = 1;
+            long sum = 0;
+            foreach (var segment in segments)
+            {
+                if (sum + SegmentWeight(segment) > bound)
+                {
+                    needed++;
+                    sum = 0;
+                }
+                sum += SegmentWeight(segment);
+            }
+            if (needed <= maxGroups)
+                high = bound;
+            else
+                low = bound + 1;
+        }
+        return low;
+    }
+
+    private static long SegmentWeight(SegmentInfo segment) => Math.Max(1, segment.DocCount);
 
     private static SegmentMerger CreateForegroundMerger(IndexWriter writer)
         => new(writer.Directory, writer.Config.MergePolicy,
