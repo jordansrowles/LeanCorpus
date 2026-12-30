@@ -99,5 +99,8 @@ public sealed class RemoveInBoundaryTests
             Assert.Null(settings.GetProperty("AnalyserInternCacheSize"));
         }
         Assert.Null(assembly.GetType("Rowles.LeanCorpus.Index.Segment.SegmentMerger", throwOnError: true)!.GetField("DefaultSkipInterval"));
+
+        // TextFoldingFilter replaced it in 4.5.
+        Assert.Null(assembly.GetType("Rowles.LeanCorpus.Analysis.Filters.AccentFoldingFilter"));
     }
 }

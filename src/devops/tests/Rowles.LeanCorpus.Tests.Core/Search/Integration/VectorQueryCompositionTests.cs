@@ -369,6 +369,85 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         Assert.Equal(expectedScans, asyncMetrics.GetSnapshot().VectorExactScanCount);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StreamsReadInTurns_PrepareEachVectorQueryOnce(bool throughOptions)
+    {
+        var metrics = new DefaultMetricsCollector();
+        using var index = OpenVectors($"turns-{throughOptions}", multiSegment: true,
+            new IndexSearcherConfig { EnableQueryCache = false, Metrics = metrics });
+        var searcher = index.Searcher;
+
+        using var first = Stream().GetEnumerator();
+        using var second = Stream().GetEnumerator();
+        var firstDocs = new List<ScoreDoc>();
+        var secondDocs = new List<ScoreDoc>();
+        bool moreFirst, moreSecond;
+        do
+        {
+            moreFirst = first.MoveNext();
+            if (moreFirst)
+                firstDocs.Add(first.Current);
+            moreSecond = second.MoveNext();
+            if (moreSecond)
+                secondDocs.Add(second.Current);
+        }
+        while (moreFirst || moreSecond);
+
+        Assert.Equal(["v0", "v1", "v2", "v3"], IdsOf(searcher, firstDocs));
+        Assert.Equal(["v0", "v1", "v2", "v3"], IdsOf(searcher, secondDocs));
+        // Three segments hold vectors, and each of the two streams scans them once.
+        Assert.Equal(6, metrics.GetSnapshot().VectorExactScanCount);
+
+        IEnumerable<ScoreDoc> Stream()
+        {
+            var query = Bool((new VectorQuery("vec", Target, topK: 4), Occur.Must), (new TermQuery("type", "vector"), Occur.Must));
+            return throughOptions
+                ? searcher.Search(query, new SearchOptions { StreamResults = true })
+                : searcher.SearchStreaming(query);
+        }
+    }
+
+    [Fact]
+    public async Task StreamReadFromSeparateAsyncMethods_PreparesTheVectorQueryOnce()
+    {
+        var metrics = new DefaultMetricsCollector();
+        using var index = OpenVectors("async-steps", multiSegment: true,
+            new IndexSearcherConfig { EnableQueryCache = false, Metrics = metrics });
+        var query = Bool((new VectorQuery("vec", Target, topK: 4), Occur.Must), (new TermQuery("type", "vector"), Occur.Must));
+
+        using var stream = index.Searcher.SearchStreaming(query).GetEnumerator();
+        var docs = new List<ScoreDoc>();
+        while (await ReadOneAsync(stream))
+            docs.Add(stream.Current);
+
+        Assert.Equal(["v0", "v1", "v2", "v3"], IdsOf(index.Searcher, docs));
+        Assert.Equal(3, metrics.GetSnapshot().VectorExactScanCount);
+
+        // A serialiser that writes a stream of results reads each one like this.
+        static async Task<bool> ReadOneAsync(IEnumerator<ScoreDoc> stream)
+        {
+            await Task.Yield();
+            return stream.MoveNext();
+        }
+    }
+
+    [Fact]
+    public void StreamingSearches_CheckTheirArgumentsWhenCalled()
+    {
+        using var index = OpenVectors("arguments", multiSegment: false);
+        var searcher = index.Searcher;
+        var query = new TermQuery("type", "vector");
+        var options = new SearchOptions();
+
+        Assert.Equal("query", Assert.Throws<ArgumentNullException>(() => { _ = searcher.SearchStreaming(null!); }).ParamName);
+        Assert.Equal("query", Assert.Throws<ArgumentNullException>(() => { _ = searcher.Search((Query)null!, options); }).ParamName);
+        Assert.Equal("options", Assert.Throws<ArgumentNullException>(() => { _ = searcher.Search(query, (SearchOptions)null!); }).ParamName);
+        Assert.Equal("query", Assert.Throws<ArgumentNullException>(() => { _ = searcher.SearchAsync(null!, options); }).ParamName);
+        Assert.Equal("options", Assert.Throws<ArgumentNullException>(() => { _ = searcher.SearchAsync(query, null!); }).ParamName);
+    }
+
     [Fact]
     public void CancellationDuringPreparation_DoesNotLeakIntoLaterCalls()
     {

@@ -233,34 +233,10 @@ public readonly struct LeanExpressionVisitor
         switch (field.FieldType)
         {
             case FieldType.Numeric:
-                if (value is double.NaN or float.NaN)
-                    return new MatchNoDocsQuery();
-                double number = ToStoredDouble(field, value, out int numberOrder);
-                return Adjust(ref comparison, numberOrder) ? new MatchNoDocsQuery() : comparison switch
-                {
-                    Comparison.Greater => new RangeQuery(field.Name, number, double.PositiveInfinity, includeMin: false),
-                    Comparison.GreaterOrEqual => new RangeQuery(field.Name, number, double.PositiveInfinity),
-                    Comparison.Less => new RangeQuery(field.Name, double.NegativeInfinity, number, includeMax: false),
-                    Comparison.LessOrEqual => new RangeQuery(field.Name, double.NegativeInfinity, number),
-                    _ => new RangeQuery(field.Name, number, number),
-                };
+                return CompareNumeric(field, comparison, value);
 
             case FieldType.Int64:
-                if (value is double.NaN or float.NaN)
-                    return new MatchNoDocsQuery();
-                long integer = ToStoredInt64(field, value, out int integerOrder);
-                return Adjust(ref comparison, integerOrder) ? new MatchNoDocsQuery() : comparison switch
-                {
-                    Comparison.Greater => integer == long.MaxValue
-                        ? new MatchNoDocsQuery()
-                        : new Int64RangeQuery(field.Name, integer + 1, long.MaxValue),
-                    Comparison.GreaterOrEqual => new Int64RangeQuery(field.Name, integer, long.MaxValue),
-                    Comparison.Less => integer == long.MinValue
-                        ? new MatchNoDocsQuery()
-                        : new Int64RangeQuery(field.Name, long.MinValue, integer - 1),
-                    Comparison.LessOrEqual => new Int64RangeQuery(field.Name, long.MinValue, integer),
-                    _ => new Int64RangeQuery(field.Name, integer, integer),
-                };
+                return CompareInt64(field, comparison, value);
 
             case FieldType.String or FieldType.Text when comparison == Comparison.Equal:
                 return new TermQuery(field.Name, ToTerm(field, value));
@@ -273,6 +249,46 @@ public readonly struct LeanExpressionVisitor
                 throw new NotSupportedException(
                     $"Field '{field.Name}' of type {field.FieldType} cannot be used in query predicates.");
         }
+    }
+
+    private static Query CompareNumeric(IFieldDescriptor field, Comparison comparison, object value)
+    {
+        if (value is double.NaN or float.NaN)
+            return new MatchNoDocsQuery();
+        double number = ToStoredDouble(field, value, out int numberOrder);
+        if (Adjust(ref comparison, numberOrder))
+            return new MatchNoDocsQuery();
+
+        return comparison switch
+        {
+            Comparison.Greater => new RangeQuery(field.Name, number, double.PositiveInfinity, includeMin: false),
+            Comparison.GreaterOrEqual => new RangeQuery(field.Name, number, double.PositiveInfinity),
+            Comparison.Less => new RangeQuery(field.Name, double.NegativeInfinity, number, includeMax: false),
+            Comparison.LessOrEqual => new RangeQuery(field.Name, double.NegativeInfinity, number),
+            _ => new RangeQuery(field.Name, number, number),
+        };
+    }
+
+    private static Query CompareInt64(IFieldDescriptor field, Comparison comparison, object value)
+    {
+        if (value is double.NaN or float.NaN)
+            return new MatchNoDocsQuery();
+        long integer = ToStoredInt64(field, value, out int integerOrder);
+        if (Adjust(ref comparison, integerOrder))
+            return new MatchNoDocsQuery();
+
+        return comparison switch
+        {
+            Comparison.Greater => integer == long.MaxValue
+                ? new MatchNoDocsQuery()
+                : new Int64RangeQuery(field.Name, integer + 1, long.MaxValue),
+            Comparison.GreaterOrEqual => new Int64RangeQuery(field.Name, integer, long.MaxValue),
+            Comparison.Less => integer == long.MinValue
+                ? new MatchNoDocsQuery()
+                : new Int64RangeQuery(field.Name, long.MinValue, integer - 1),
+            Comparison.LessOrEqual => new Int64RangeQuery(field.Name, long.MinValue, integer),
+            _ => new Int64RangeQuery(field.Name, integer, integer),
+        };
     }
 
     /// <summary>
@@ -385,30 +401,7 @@ public readonly struct LeanExpressionVisitor
 
     private static Query CreateSetQuery(IFieldDescriptor field, object? collection)
     {
-        // HashSet<T> is the one common collection without the non-generic interface.
-        bool counted = collection is ICollection
-            || (collection?.GetType() is { IsGenericType: true } type && type.GetGenericTypeDefinition() == typeof(HashSet<>));
-        if (!counted)
-            throw new NotSupportedException(
-                "Contains() requires a concrete collection such as an array, List<T>, or HashSet<T>. " +
-                "Lazy enumerables (e.g. iterator methods, LINQ queries) are not supported.");
-
-        object? comparer = collection switch
-        {
-            HashSet<string> set => set.Comparer,
-            FrozenSet<string> set => set.Comparer,
-            ImmutableHashSet<string> set => set.KeyComparer,
-            SortedSet<string> set => set.Comparer,
-            ImmutableSortedSet<string> set => set.KeyComparer,
-            _ => null,
-        };
-        if (comparer is not null && !ReferenceEquals(comparer, StringComparer.Ordinal) && !comparer.Equals(EqualityComparer<string>.Default))
-            throw new NotSupportedException(
-                "Contains() compares text ordinally in an index. Use a set with StringComparer.Ordinal.");
-
-        if (HasOwnEquality(collection!))
-            throw new NotSupportedException(
-                "Contains() compares numbers and dates by value in an index. Use a set without a comparer of its own.");
+        ValidateSetCollection(collection);
 
         var terms = new List<string>();
         var numbers = new List<double>();
@@ -452,6 +445,34 @@ public readonly struct LeanExpressionVisitor
         if (numbers.Count > 0)
             return new PointInSetQuery(field.Name, numbers);
         return integers.Count > 0 ? new Int64PointInSetQuery(field.Name, integers) : new MatchNoDocsQuery();
+    }
+
+    private static void ValidateSetCollection(object? collection)
+    {
+        // HashSet<T> is the one common collection without the non-generic interface.
+        bool counted = collection is ICollection
+            || (collection?.GetType() is { IsGenericType: true } type && type.GetGenericTypeDefinition() == typeof(HashSet<>));
+        if (!counted)
+            throw new NotSupportedException(
+                "Contains() requires a concrete collection such as an array, List<T>, or HashSet<T>. " +
+                "Lazy enumerables (e.g. iterator methods, LINQ queries) are not supported.");
+
+        object? comparer = collection switch
+        {
+            HashSet<string> set => set.Comparer,
+            FrozenSet<string> set => set.Comparer,
+            ImmutableHashSet<string> set => set.KeyComparer,
+            SortedSet<string> set => set.Comparer,
+            ImmutableSortedSet<string> set => set.KeyComparer,
+            _ => null,
+        };
+        if (comparer is not null && !ReferenceEquals(comparer, StringComparer.Ordinal) && !comparer.Equals(EqualityComparer<string>.Default))
+            throw new NotSupportedException(
+                "Contains() compares text ordinally in an index. Use a set with StringComparer.Ordinal.");
+
+        if (HasOwnEquality(collection!))
+            throw new NotSupportedException(
+                "Contains() compares numbers and dates by value in an index. Use a set without a comparer of its own.");
     }
 
     #endregion

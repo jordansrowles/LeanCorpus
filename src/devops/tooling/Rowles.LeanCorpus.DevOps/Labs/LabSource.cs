@@ -31,8 +31,19 @@ internal sealed record LabSource(string Commit, bool Dirty, string Fingerprint)
         if (!process.Start()) throw new IOException("Could not start git provenance probe.");
         var stdout = process.StandardOutput.ReadToEndAsync(token);
         var stderr = process.StandardError.ReadToEndAsync(token);
-        try { await process.WaitForExitAsync(token); }
-        catch { if (!process.HasExited) process.Kill(entireProcessTree: true); await process.WaitForExitAsync(CancellationToken.None); throw; }
+        try
+        {
+            await process.WaitForExitAsync(token);
+        }
+        catch
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            await process.WaitForExitAsync(CancellationToken.None);
+            throw;
+        }
         var result = await stdout;
         var error = await stderr;
         if (process.ExitCode != 0) throw new IOException($"Git provenance probe failed: {error}");

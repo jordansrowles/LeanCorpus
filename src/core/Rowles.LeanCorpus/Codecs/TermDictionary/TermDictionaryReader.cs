@@ -336,7 +336,7 @@ internal sealed class TermDictionaryReader : IDisposable
         var key = pattern.ToString();
         var cache = _wildcardCache;
         var lazy = cache.GetOrAdd(key,
-            _ => new Lazy<WildcardAutomaton?>(() => WildcardAutomaton.TryCreate(key, MaxWildcardStates), LazyThreadSafetyMode.ExecutionAndPublication));
+            static patternKey => new Lazy<WildcardAutomaton?>(() => WildcardAutomaton.TryCreate(patternKey, MaxWildcardStates), LazyThreadSafetyMode.ExecutionAndPublication));
 
         if (cache.Count > MaxWildcardCacheEntries)
             Interlocked.CompareExchange(ref _wildcardCache, new(StringComparer.Ordinal), cache);

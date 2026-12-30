@@ -171,34 +171,10 @@ internal static class TestResultReader
                 ("aborted", Count(TestCaseOutcome.Aborted)),
                 ("executed", Count(TestCaseOutcome.Passed) + Count(TestCaseOutcome.Failed) + Count(TestCaseOutcome.Error) + Count(TestCaseOutcome.Timeout) + Count(TestCaseOutcome.Inconclusive))
             };
-            foreach (var (name, expected) in expectedCounters)
+            var counterError = ValidateCounters(counters, expectedCounters);
+            if (counterError is not null)
             {
-                var counter = counters.Attributes().FirstOrDefault(attribute => attribute.Name.LocalName.Equals(name, StringComparison.OrdinalIgnoreCase));
-                if (counter is null)
-                {
-                    continue;
-                }
-                if (!int.TryParse(counter.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var actual) || actual < 0)
-                {
-                    return Invalid(exists: true, $"TRX counter '{name}' is missing a valid non-negative integer value.");
-                }
-                if (actual != expected)
-                {
-                    return Invalid(exists: true, $"TRX counter mismatch: '{name}' reports {actual} but test results contain {expected}.");
-                }
-            }
-
-            foreach (var name in new[] { "disconnected", "passedButRunAborted", "inProgress", "pending" })
-            {
-                var counter = counters.Attributes().FirstOrDefault(attribute => attribute.Name.LocalName.Equals(name, StringComparison.OrdinalIgnoreCase));
-                if (counter is null)
-                {
-                    continue;
-                }
-                if (!int.TryParse(counter.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value < 0 || value != 0)
-                {
-                    return Invalid(exists: true, $"TRX counter '{name}' indicates incomplete execution evidence.");
-                }
+                return Invalid(exists: true, counterError);
             }
 
             var failed = Count(TestCaseOutcome.Failed) + Count(TestCaseOutcome.Error) + Count(TestCaseOutcome.Timeout);
@@ -213,16 +189,7 @@ internal static class TestResultReader
                 var consoleSkipReasons = await ReadConsoleSkipReasonsAsync(standardOutputPath, cancellationToken).ConfigureAwait(false);
                 if (consoleSkipReasons.Count > 0)
                 {
-                    for (var index = 0; index < tests.Count; index++)
-                    {
-                        var test = tests[index];
-                        if (test.SkipReason is null &&
-                            (test.Outcome is TestCaseOutcome.Skipped or TestCaseOutcome.NotRunnable or TestCaseOutcome.NotExecuted) &&
-                            consoleSkipReasons.TryGetValue(test.TestName, out var reason))
-                        {
-                            tests[index] = test with { SkipReason = reason };
-                        }
-                    }
+                    ApplyConsoleSkipReasons(tests, consoleSkipReasons);
                 }
             }
 
@@ -234,6 +201,56 @@ internal static class TestResultReader
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or XmlException or InvalidDataException or ArgumentException)
         {
             return Invalid(exists: true, $"TRX result file is invalid: {exception.Message}");
+        }
+    }
+
+    private static string? ValidateCounters(XElement counters, (string Name, int Value)[] expectedCounters)
+    {
+        foreach (var (name, expected) in expectedCounters)
+        {
+            var counter = counters.Attributes().FirstOrDefault(attribute => attribute.Name.LocalName.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (counter is null)
+            {
+                continue;
+            }
+            if (!int.TryParse(counter.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var actual) || actual < 0)
+            {
+                return $"TRX counter '{name}' is missing a valid non-negative integer value.";
+            }
+            if (actual != expected)
+            {
+                return $"TRX counter mismatch: '{name}' reports {actual} but test results contain {expected}.";
+            }
+        }
+
+        foreach (var name in new[] { "disconnected", "passedButRunAborted", "inProgress", "pending" })
+        {
+            var counter = counters.Attributes().FirstOrDefault(attribute => attribute.Name.LocalName.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (counter is null)
+            {
+                continue;
+            }
+            if (!int.TryParse(counter.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value < 0 || value != 0)
+            {
+                return $"TRX counter '{name}' indicates incomplete execution evidence.";
+            }
+        }
+
+        return null;
+    }
+
+    private static void ApplyConsoleSkipReasons(
+        List<TestCaseResult> tests, IReadOnlyDictionary<string, string> consoleSkipReasons)
+    {
+        for (var index = 0; index < tests.Count; index++)
+        {
+            var test = tests[index];
+            if (test.SkipReason is null &&
+                (test.Outcome is TestCaseOutcome.Skipped or TestCaseOutcome.NotRunnable or TestCaseOutcome.NotExecuted) &&
+                consoleSkipReasons.TryGetValue(test.TestName, out var reason))
+            {
+                tests[index] = test with { SkipReason = reason };
+            }
         }
     }
 
@@ -295,26 +312,10 @@ internal static class TestResultReader
                 }
                 observation.SkippedLineCount++;
 
-                if (index + 1 >= lines.Length)
+                if (index + 1 < lines.Length)
                 {
-                    continue;
+                    RecordSkipReason(observation, lines[index + 1]);
                 }
-
-                var reasonLine = lines[index + 1];
-                if (reasonLine.Length == 0 || !char.IsWhiteSpace(reasonLine[0]))
-                {
-                    continue;
-                }
-
-                var reason = reasonLine.Trim();
-                if (reason.Length == 0 || reason.StartsWith("skipped ", StringComparison.OrdinalIgnoreCase) ||
-                    reason.StartsWith("Test run summary:", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                observation.ReasonLineCount++;
-                observation.Reasons.Add(reason);
             }
 
             return reasonsByTest
@@ -325,6 +326,24 @@ internal static class TestResultReader
         {
             return new Dictionary<string, string>(StringComparer.Ordinal);
         }
+    }
+
+    private static void RecordSkipReason(ConsoleSkipReasonObservation observation, string reasonLine)
+    {
+        if (reasonLine.Length == 0 || !char.IsWhiteSpace(reasonLine[0]))
+        {
+            return;
+        }
+
+        var reason = reasonLine.Trim();
+        if (reason.Length == 0 || reason.StartsWith("skipped ", StringComparison.OrdinalIgnoreCase) ||
+            reason.StartsWith("Test run summary:", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        observation.ReasonLineCount++;
+        observation.Reasons.Add(reason);
     }
 
     private static bool TryReadSkippedTestName(string line, out string testName)

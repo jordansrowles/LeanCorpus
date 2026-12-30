@@ -82,7 +82,13 @@ public sealed class AnalysisIdentityTests
         Assert.True(normaliser.TryNormalise("Tomaten", out var normalised));
         Assert.Equal("tomaten", normalised);
 
-        Assert.False(AnalysisIdentity.Assign(new WhitespaceAnalyser(), "test/whitespace/1") is ITermNormaliser);
+        Assert.False(AnalysisIdentity.Assign(new PlainAnalyser(), "test/plain/1") is ITermNormaliser);
+    }
+
+    /// <summary>An analyser that cannot prepare a single word.</summary>
+    private sealed class PlainAnalyser : IAnalyser
+    {
+        public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink) => sink.Add(input, 0, input.Length);
     }
 
     [Theory]

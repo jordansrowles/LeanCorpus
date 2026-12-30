@@ -97,7 +97,6 @@ internal sealed class TermVectorsReader : IDisposable
         {
             tvdFrame?.Dispose();
             tvdInput.Dispose();
-            tvxInput.Dispose();
             throw;
         }
     }

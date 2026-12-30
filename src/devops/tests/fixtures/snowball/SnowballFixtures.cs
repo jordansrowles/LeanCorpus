@@ -12,7 +12,7 @@ namespace Rowles.LeanCorpus.Tests.Stemming;
 /// </summary>
 /// <remarks>
 /// Shared by source inclusion into the Rowles.Text and Core test projects. Vendored vectors are the
-/// BSD-only snowball-data lists. French and Italian include CC BY-SA words, so they are downloaded
+/// BSD-only snowball-data lists. French, Italian, Greek, Czech, Polish and Finnish have words under other licences, so they are downloaded
 /// by <c>./devops snowball fetch-data</c> instead of committed. The official Arabic list is GPLv3 and
 /// is not used; Arabic has a table written for LeanCorpus whose expected stems come from Snowball's
 /// C implementation.
@@ -39,7 +39,7 @@ internal static class SnowballFixtures
     public static IReadOnlyList<string> VendoredAlgorithms =>
         LazyManifest.Value.Algorithms.Where(static a => a.Source == "vendored").Select(static a => a.Name).ToArray();
 
-    /// <summary>All nine target algorithms.</summary>
+    /// <summary>All target algorithms.</summary>
     public static IReadOnlyList<string> Algorithms =>
         LazyManifest.Value.Algorithms.Select(static a => a.Name).ToArray();
 

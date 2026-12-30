@@ -163,93 +163,15 @@ internal static class PackageArchiveInspector
         var applicationAssets = new HashSet<string>(StringComparer.Ordinal);
         if (policy.Kind is "library" or "razor-library")
         {
-            foreach (var framework in frameworks)
-            {
-                Require(entries, $"lib/{framework}/{project.AssemblyName}.dll", "implementation assembly", packagePath);
-                if (policy.RequireXmlDocs)
-                {
-                    Require(entries, $"lib/{framework}/{project.AssemblyName}.xml", "XML documentation", packagePath);
-                }
-            }
-
-            var actualFrameworks = entries
-                .Select(GetLibraryFramework)
-                .Where(static value => value is not null)
-                .Select(static value => value!)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)
-                .ToArray();
-            var expectedFrameworks = frameworks.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-            if (!actualFrameworks.SequenceEqual(expectedFrameworks, StringComparer.Ordinal))
-            {
-                throw new InvalidDataException($"Unexpected library TFM folders in {packagePath}: '{string.Join(',', actualFrameworks)}'.");
-            }
-
-            foreach (var entry in entries.Where(static entry => entry.StartsWith("lib/", StringComparison.Ordinal)))
-            {
-                var parts = entry.Split('/');
-                var expected = new HashSet<string>(StringComparer.Ordinal) { $"lib/{parts[1]}/{project.AssemblyName}.dll" };
-                if (policy.RequireXmlDocs)
-                {
-                    expected.Add($"lib/{parts[1]}/{project.AssemblyName}.xml");
-                }
-                if (!expected.Contains(entry))
-                {
-                    throw new InvalidDataException($"Unexpected library asset '{entry}' in {packagePath}.");
-                }
-            }
+            ValidateLibraryAssets(entries, policy, project, packagePath);
         }
         else if (policy.Kind == "analyzer")
         {
-            Require(entries, $"analyzers/dotnet/cs/{project.AssemblyName}.dll", "analyser assembly", packagePath);
-            if (entries.Any(static entry => entry.StartsWith("lib/", StringComparison.Ordinal)))
-            {
-                throw new InvalidDataException($"Analyzer package must not contain a lib implementation assembly: {packagePath}.");
-            }
-            if (archive.Dependencies.Any(static dependency => dependency.Id.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal)))
-            {
-                throw new InvalidDataException($"Roslyn implementation dependencies leaked into {packagePath}.");
-            }
-            if (entries.Count(static entry => entry.StartsWith("analyzers/dotnet/cs/", StringComparison.Ordinal) && entry.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) != 1)
-            {
-                throw new InvalidDataException($"Expected exactly one C# analyser assembly in {packagePath}.");
-            }
-            if (!string.Equals(archive.LicenseType, "file", StringComparison.Ordinal) ||
-                string.IsNullOrWhiteSpace(project.LicenseFile) ||
-                !string.Equals(archive.LicenseValue, NormalisePackagePath(project.LicenseFile), StringComparison.Ordinal))
-            {
-                throw new InvalidDataException($"SourceGen package must declare its licence file in {packagePath}.");
-            }
+            ValidateAnalyserAssets(archive, project, packagePath);
         }
         else if (policy.Kind == "application")
         {
-            foreach (var framework in frameworks)
-            {
-                applicationAssets.Add($"lib/{framework}/{project.AssemblyName}.dll");
-                applicationAssets.Add($"lib/{framework}/{project.AssemblyName}.runtimeconfig.json");
-            }
-            foreach (var asset in applicationAssets)
-            {
-                Require(entries, asset, "application asset", packagePath);
-            }
-            var applicationFrameworks = entries
-                .Select(GetLibraryFramework)
-                .Where(static value => value is not null)
-                .Select(static value => value!)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)
-                .ToArray();
-            if (!applicationFrameworks.SequenceEqual(frameworks.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), StringComparer.Ordinal))
-            {
-                throw new InvalidDataException($"Unexpected application TFM folders in {packagePath}: '{string.Join(',', applicationFrameworks)}'.");
-            }
-            foreach (var entry in entries.Where(static entry => entry.StartsWith("lib/", StringComparison.Ordinal)))
-            {
-                if (!applicationAssets.Contains(entry))
-                {
-                    throw new InvalidDataException($"Unexpected application asset '{entry}' in {packagePath}.");
-                }
-            }
+            ValidateApplicationAssets(entries, frameworks, project, packagePath, applicationAssets);
         }
 
         if (string.IsNullOrWhiteSpace(project.RepositoryUrl) || !string.Equals(archive.RepositoryUrl, project.RepositoryUrl, StringComparison.Ordinal))
@@ -288,6 +210,111 @@ internal static class PackageArchiveInspector
             throw new InvalidDataException($"Unexpected package asset category/content '{entry}' in {packagePath}.");
         }
 
+        ValidateBinaries(entries, policy, project, packagePath, applicationAssets);
+    }
+
+    private static void ValidateLibraryAssets(
+        IReadOnlyList<string> entries, PackagePolicyEntry policy, PackageProjectMetadata project, string packagePath)
+    {
+        var frameworks = policy.ExpectedFrameworks;
+        foreach (var framework in frameworks)
+        {
+            Require(entries, $"lib/{framework}/{project.AssemblyName}.dll", "implementation assembly", packagePath);
+            if (policy.RequireXmlDocs)
+            {
+                Require(entries, $"lib/{framework}/{project.AssemblyName}.xml", "XML documentation", packagePath);
+            }
+        }
+
+        var actualFrameworks = entries
+            .Select(GetLibraryFramework)
+            .Where(static value => value is not null)
+            .Select(static value => value!)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        var expectedFrameworks = frameworks.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        if (!actualFrameworks.SequenceEqual(expectedFrameworks, StringComparer.Ordinal))
+        {
+            throw new InvalidDataException($"Unexpected library TFM folders in {packagePath}: '{string.Join(',', actualFrameworks)}'.");
+        }
+
+        foreach (var entry in entries.Where(static entry => entry.StartsWith("lib/", StringComparison.Ordinal)))
+        {
+            var parts = entry.Split('/');
+            var expected = new HashSet<string>(StringComparer.Ordinal) { $"lib/{parts[1]}/{project.AssemblyName}.dll" };
+            if (policy.RequireXmlDocs)
+            {
+                expected.Add($"lib/{parts[1]}/{project.AssemblyName}.xml");
+            }
+            if (!expected.Contains(entry))
+            {
+                throw new InvalidDataException($"Unexpected library asset '{entry}' in {packagePath}.");
+            }
+        }
+    }
+
+    private static void ValidateAnalyserAssets(ArchiveInfo archive, PackageProjectMetadata project, string packagePath)
+    {
+        var entries = archive.Entries;
+        Require(entries, $"analyzers/dotnet/cs/{project.AssemblyName}.dll", "analyser assembly", packagePath);
+        if (entries.Any(static entry => entry.StartsWith("lib/", StringComparison.Ordinal)))
+        {
+            throw new InvalidDataException($"Analyzer package must not contain a lib implementation assembly: {packagePath}.");
+        }
+        if (archive.Dependencies.Any(static dependency => dependency.Id.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal)))
+        {
+            throw new InvalidDataException($"Roslyn implementation dependencies leaked into {packagePath}.");
+        }
+        if (entries.Count(static entry => entry.StartsWith("analyzers/dotnet/cs/", StringComparison.Ordinal) && entry.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) != 1)
+        {
+            throw new InvalidDataException($"Expected exactly one C# analyser assembly in {packagePath}.");
+        }
+        if (!string.Equals(archive.LicenseType, "file", StringComparison.Ordinal) ||
+            string.IsNullOrWhiteSpace(project.LicenseFile) ||
+            !string.Equals(archive.LicenseValue, NormalisePackagePath(project.LicenseFile), StringComparison.Ordinal))
+        {
+            throw new InvalidDataException($"SourceGen package must declare its licence file in {packagePath}.");
+        }
+    }
+
+    private static void ValidateApplicationAssets(
+        IReadOnlyList<string> entries, IReadOnlyList<string> frameworks, PackageProjectMetadata project,
+        string packagePath, HashSet<string> applicationAssets)
+    {
+        foreach (var framework in frameworks)
+        {
+            applicationAssets.Add($"lib/{framework}/{project.AssemblyName}.dll");
+            applicationAssets.Add($"lib/{framework}/{project.AssemblyName}.runtimeconfig.json");
+        }
+        foreach (var asset in applicationAssets)
+        {
+            Require(entries, asset, "application asset", packagePath);
+        }
+        var applicationFrameworks = entries
+            .Select(GetLibraryFramework)
+            .Where(static value => value is not null)
+            .Select(static value => value!)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        if (!applicationFrameworks.SequenceEqual(frameworks.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), StringComparer.Ordinal))
+        {
+            throw new InvalidDataException($"Unexpected application TFM folders in {packagePath}: '{string.Join(',', applicationFrameworks)}'.");
+        }
+        foreach (var entry in entries.Where(static entry => entry.StartsWith("lib/", StringComparison.Ordinal)))
+        {
+            if (!applicationAssets.Contains(entry))
+            {
+                throw new InvalidDataException($"Unexpected application asset '{entry}' in {packagePath}.");
+            }
+        }
+    }
+
+    private static void ValidateBinaries(
+        IReadOnlyList<string> entries, PackagePolicyEntry policy, PackageProjectMetadata project,
+        string packagePath, HashSet<string> applicationAssets)
+    {
         foreach (var entry in entries.Where(IsBinary))
         {
             if (entry.Contains("test", StringComparison.OrdinalIgnoreCase) || entry.Contains("benchmark", StringComparison.OrdinalIgnoreCase))

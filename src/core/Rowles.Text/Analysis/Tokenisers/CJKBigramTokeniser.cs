@@ -10,7 +10,8 @@ using Rowles.LeanCorpus.Analysis;
 /// </summary>
 /// <remarks>
 /// Hiragana, Katakana, and Hangul are not bigrammed. They are syllabaries
-/// or composed syllables and are word-tokenised instead. Supplementary-plane
+/// or composed syllables and are word-tokenised instead. A word ends where ideographs
+/// begin, with or without a space between them. Supplementary-plane
 /// CJK ideographs (Extension B+) are supported via surrogate pair decoding.
 /// </remarks>
 public sealed class CJKBigramTokeniser : IShareableSpanTokeniser
@@ -73,11 +74,12 @@ public sealed class CJKBigramTokeniser : IShareableSpanTokeniser
             }
             else if (UnicodeTokenisation.IsLetterOrDigit(input, i, out int scalarLength))
             {
-                // Use standard word tokenisation outside ideograph runs.
+                // Use standard word tokenisation up to the next ideograph, which starts a run of its own.
                 int start = i;
                 i += scalarLength;
                 while (i < input.Length
-                    && UnicodeTokenisation.IsWordPart(input, i, out scalarLength))
+                    && UnicodeTokenisation.IsWordPart(input, i, out scalarLength)
+                    && !CjkUnicode.IsIdeograph(CjkUnicode.DecodeCodePoint(input, i, out _)))
                 {
                     i += scalarLength;
                 }

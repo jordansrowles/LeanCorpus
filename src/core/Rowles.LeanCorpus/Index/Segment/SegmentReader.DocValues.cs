@@ -23,10 +23,6 @@ internal sealed partial class SegmentReaderState
             if (_numericDocValues is not null)
                 return _numericDocValues;
             _numericDocValues = MaterialiseColumns(columns, static column => column.Materialise());
-            _numericDocValuesPresence = columns.ToDictionary(
-                static entry => entry.Key,
-                static entry => entry.Value.Presence,
-                StringComparer.Ordinal);
             return _numericDocValues;
         }
     }
@@ -47,10 +43,6 @@ internal sealed partial class SegmentReaderState
             if (_int64DocValues is not null)
                 return _int64DocValues;
             _int64DocValues = MaterialiseColumns(columns, static column => column.Materialise());
-            _int64DocValuesPresence = columns.ToDictionary(
-                static entry => entry.Key,
-                static entry => entry.Value.Presence,
-                StringComparer.Ordinal);
             return _int64DocValues;
         }
     }
@@ -88,10 +80,6 @@ internal sealed partial class SegmentReaderState
             if (_sortedDocValues is not null)
                 return _sortedDocValues;
             _sortedDocValues = MaterialiseColumns(columns, static column => column.Materialise());
-            _sortedDocValuesPresence = columns.ToDictionary(
-                static entry => entry.Key,
-                static entry => entry.Value.Presence,
-                StringComparer.Ordinal);
             return _sortedDocValues;
         }
     }

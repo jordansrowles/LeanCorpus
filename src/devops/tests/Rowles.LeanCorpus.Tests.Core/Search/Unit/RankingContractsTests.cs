@@ -15,6 +15,20 @@ public sealed class RankingContractsTests
     private static readonly DateTimeOffset s_noon = new(2026, 12, 25, 12, 0, 0, TimeSpan.Zero);
     private static readonly QueryRuleMatch s_any = new();
 
+    [Fact(DisplayName = "Ranking profiles identify the argument with an invalid weight")]
+    public void Profile_InvalidWeightNamesFieldWeights()
+    {
+        var weights = new Dictionary<string, float> { ["title"] = 0 };
+        Assert.Throws<ArgumentOutOfRangeException>("fieldWeights", () => new RankingProfile("p", "1", fieldWeights: weights));
+    }
+
+    [Fact(DisplayName = "Ranking profiles identify the argument with a missing similarity")]
+    public void Profile_NullSimilarityNamesFieldSimilarities()
+    {
+        var similarities = new Dictionary<string, ISimilarity> { ["title"] = null! };
+        Assert.Throws<ArgumentNullException>("fieldSimilarities", () => new RankingProfile("p", "1", fieldSimilarities: similarities));
+    }
+
     [Theory(DisplayName = "Ranking Rules: A rule applies from its start up to, but not at, its end")]
     [InlineData(null, null, true)]
     [InlineData(0, null, true)]

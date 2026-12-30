@@ -131,16 +131,15 @@ public sealed class BoundedLruCacheTests
     {
         using var cache = new BoundedLruCache<string, TestState>(4, StringComparer.Ordinal);
         int loads = 0;
-        using var gate = new Barrier(16);
+        using var ready = new CountdownEvent(16);
 
         var tasks = Enumerable.Range(0, 16).Select(_ => Task.Factory.StartNew(() =>
         {
-            gate.SignalAndWait();
+            ready.Signal();
             using var lease = cache.Acquire("shared", () =>
             {
                 Interlocked.Increment(ref loads);
-                // Long enough for the others to ask while the value is still loading.
-                Thread.Sleep(250);
+                Assert.True(ready.Wait(TimeSpan.FromSeconds(10)));
                 return new TestState();
             });
             Assert.NotNull(lease.Value);

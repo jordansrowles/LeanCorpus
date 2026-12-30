@@ -23,6 +23,7 @@ public sealed class StandalonePackageTests
         Assert.All(assembly.GetReferencedAssemblies(), static reference => Assert.StartsWith("System", reference.Name, StringComparison.Ordinal));
         Assert.Null(assembly.GetType("Rowles.LeanCorpus.Analysis.Tokenisers.ChineseLexicon"));
         Assert.Null(assembly.GetType("Rowles.LeanCorpus.Analysis.Tokenisers.Uax29UrlEmailTokeniser"));
+        Assert.Null(assembly.GetType("Rowles.LeanCorpus.Analysis.Filters.AccentFoldingFilter"));
     }
 
     [Fact]

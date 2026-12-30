@@ -119,7 +119,10 @@ internal struct SpatialShapeVisitor : IPackedBkdIntersectVisitor
             case SpatialRelation.Contains:
                 var key = (docId, primitive.ValueOrdinal);
                 if (!_values.TryGetValue(key, out List<ShapePrimitive>? value))
-                    _values.Add(key, value = []);
+                {
+                    value = [];
+                    _values.Add(key, value);
+                }
                 value.Add(primitive);
                 break;
             default:

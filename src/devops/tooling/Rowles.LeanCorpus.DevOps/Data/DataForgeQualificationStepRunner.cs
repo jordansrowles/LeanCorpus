@@ -35,7 +35,7 @@ internal sealed class DataForgeQualificationStepRunner(
             DataForgeQualificationStepKind.Build => RunBuildAsync(checkout, cancellationToken),
             DataForgeQualificationStepKind.ProfileVerification => RunDataForgeAsync(checkout, step, cancellationToken),
             DataForgeQualificationStepKind.ReferenceVerification => RunDataForgeAsync(checkout, step, cancellationToken),
-            DataForgeQualificationStepKind.Test => RunTestAsync(checkout, step, qualificationDirectory, cancellationToken),
+            DataForgeQualificationStepKind.Test => RunTestAsync(checkout, step, cancellationToken),
             DataForgeQualificationStepKind.Benchmark => RunBenchmarkAsync(checkout, step, cancellationToken),
             _ => throw new ArgumentOutOfRangeException(nameof(step), step.Kind, "Unsupported DataForge qualification step.")
         };
@@ -94,7 +94,6 @@ internal sealed class DataForgeQualificationStepRunner(
     private async Task<DataForgeQualificationStepResult> RunTestAsync(
         CheckoutIdentity checkout,
         DataForgeQualificationStep step,
-        string qualificationDirectory,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(step.Suite) || !testSuites.TryGetValue(step.Suite, out var suite))
@@ -114,7 +113,6 @@ internal sealed class DataForgeQualificationStepRunner(
         if (!IsWithin(checkout.RepositoryRoot, projectPath) || !File.Exists(projectPath))
             return new DataForgeQualificationStepResult("Failed", null, 0, Error: $"Qualification test project was not found inside the selected checkout: '{projectPath}'.");
 
-        var command = new[] { "test", "-Suite", step.Suite, "-Framework", step.Framework, "-CI" };
         var runStore = new ArtifactRunStore(artifactPaths, runCategory: "test");
         var manifest = await runStore.StartAsync("test",
             new Dictionary<string, string>(StringComparer.Ordinal)
@@ -218,7 +216,13 @@ internal sealed class DataForgeQualificationStepRunner(
             };
             var finished = await runStore.FinishAsync(manifest, state, child.RawExitCode, artifacts,
                 passed ? null : trx.Failure ?? child.Failure, CancellationToken.None).ConfigureAwait(false);
-            return new DataForgeQualificationStepResult(passed ? "Passed" : state == RunState.Cancelled ? "Cancelled" : "Failed",
+            var status = state switch
+            {
+                RunState.Succeeded => "Passed",
+                RunState.Cancelled => "Cancelled",
+                _ => "Failed"
+            };
+            return new DataForgeQualificationStepResult(status,
                 child.RawExitCode, timer.Elapsed.TotalSeconds, finished.RunId, "test",
                 Path.GetRelativePath(checkout.RepositoryRoot, runDirectory).Replace('\\', '/'), runDirectory,
                 passed ? null : trx.Failure ?? child.Failure);

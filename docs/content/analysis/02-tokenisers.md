@@ -10,7 +10,7 @@ Tokenisers split raw text into token boundaries. Choose based on the input struc
 | `LetterTokeniser` | Emits letter runs only; drops digits and punctuation |
 | `NGramTokeniser` | Sliding n-grams across tokens |
 | `EdgeNGramTokeniser` | Prefix n-grams; useful for autocomplete-style matching |
-| `CJKBigramTokeniser` | Overlapping bigrams for CJK ideographs with supplementary-plane support |
+| `CJKBigramTokeniser` | Overlapping bigrams for CJK ideographs with supplementary-plane support. Other text is split into words, which end where ideographs begin |
 | `ChineseLexiconTokeniser` | Greedy longest-match Chinese segmentation with unigram fallback |
 | `ChineseWordGraphTokeniser` | Chinese segmentation by the most probable path through the dictionary word graph, using jieba-format word frequencies (jieba without its HMM) |
 | `JapaneseTokeniser` | Dictionary-backed least-cost segmentation using the versioned Japanese `.jlc` codec. Custom dictionaries are owned by `JapaneseDictionary` and borrowed by the tokeniser |

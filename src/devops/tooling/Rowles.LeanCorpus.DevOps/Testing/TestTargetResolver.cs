@@ -107,9 +107,9 @@ internal sealed class TestTargetResolver(IReadOnlyDictionary<string, TestSuiteCo
                 techniques: SplitValues(request.Technique),
                 filter: request.Filter,
                 defaultFilter: suite.DefaultFilter);
-            var runtimeIdentifier = runnerKind == TestRunnerKind.AotNative || suiteKey == "abi" && request.AbiMode != "managed"
-                ? string.IsNullOrWhiteSpace(request.RuntimeIdentifier) ? GetCurrentRuntimeIdentifier() : request.RuntimeIdentifier
-                : string.Empty;
+            var runtimeIdentifier = string.Empty;
+            if (runnerKind == TestRunnerKind.AotNative || (suiteKey == "abi" && request.AbiMode != "managed"))
+                runtimeIdentifier = string.IsNullOrWhiteSpace(request.RuntimeIdentifier) ? GetCurrentRuntimeIdentifier() : request.RuntimeIdentifier;
 
             foreach (var framework in frameworks)
             {
@@ -161,7 +161,7 @@ internal sealed class TestTargetResolver(IReadOnlyDictionary<string, TestSuiteCo
             .ToArray();
     }
 
-    private IReadOnlyList<string> SelectFrameworks(
+    private static IReadOnlyList<string> SelectFrameworks(
         string suiteKey,
         TestSuiteConfiguration suite,
         TestTargetRequest request,

@@ -225,6 +225,13 @@ public sealed class SegmentInfo
         if (EarliestSoftDeleteTimestamp is < 0)
             throw new InvalidDataException($"Segment '{SegmentId}' has a negative earliest soft-delete timestamp.");
 
+        ValidateFieldMetadata();
+        ValidateVectorFields();
+        ValidateSpatialFields();
+    }
+
+    private void ValidateFieldMetadata()
+    {
         if (FieldNames is null)
             throw new InvalidDataException($"Segment '{SegmentId}' has a null FieldNames list.");
         if (VectorFields is null)
@@ -258,7 +265,10 @@ public sealed class SegmentInfo
                     throw new InvalidDataException($"Segment '{SegmentId}' has invalid index-sort metadata at position {i}.");
             }
         }
+    }
 
+    private void ValidateVectorFields()
+    {
         var vectorFieldNames = new HashSet<string>(StringComparer.Ordinal);
         var vectorFileStems = new HashSet<string>(StringComparer.Ordinal);
         foreach (var vf in VectorFields)
@@ -271,7 +281,10 @@ public sealed class SegmentInfo
             if (!vectorFileStems.Add(VectorFieldFiles.StemOf(vf)))
                 throw new InvalidDataException($"Segment '{SegmentId}' gives vector field '{vf.FieldName}' the same files as another field.");
         }
+    }
 
+    private void ValidateSpatialFields()
+    {
         var spatialFieldNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var spatialField in SpatialFields)
         {

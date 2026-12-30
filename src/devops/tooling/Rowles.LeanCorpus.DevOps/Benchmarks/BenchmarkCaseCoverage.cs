@@ -89,10 +89,7 @@ internal static class BenchmarkCaseCoverage
         for (var index = 0; index < plan.Invocations.Count; index++)
         {
             var invocation = plan.Invocations[index];
-            var invocationName = invocation.BenchmarkClass is null
-                ? invocation.ProjectKey
-                : $"{invocation.ProjectKey}/{invocation.BenchmarkClass}" +
-                  (invocation.BenchmarkFilter is null ? string.Empty : $" {invocation.BenchmarkFilter}");
+            var invocationName = invocation.GetDisplayName();
             var projectDirectory = Path.Combine(runDirectory, invocation.ProjectKey,
                 index.ToString("D3", System.Globalization.CultureInfo.InvariantCulture));
             var stdoutPath = Path.Combine(projectDirectory, "process.stdout.log");
@@ -108,35 +105,13 @@ internal static class BenchmarkCaseCoverage
             var buildStdoutPath = Path.Combine(projectDirectory, "build.stdout.log");
             var state = projectResult?.Status.ToLowerInvariant() ??
                 ((File.Exists(stdoutPath) || File.Exists(buildStdoutPath)) ? "interrupted" : "never-started");
-            var invocationLocations = new List<string>();
-            AddExistingLocation(runDirectory, buildStdoutPath, invocationLocations);
-            AddExistingLocation(runDirectory, Path.Combine(projectDirectory, "build.stderr.log"), invocationLocations);
-            AddExistingLocation(runDirectory, stdoutPath, invocationLocations);
-            AddExistingLocation(runDirectory, Path.Combine(projectDirectory, "process.stderr.log"), invocationLocations);
-            if (Directory.Exists(resultsDirectory))
-            {
-                foreach (var resultPath in Directory.EnumerateFiles(resultsDirectory, "*", SearchOption.AllDirectories)
-                             .OrderBy(static path => path, StringComparer.Ordinal))
-                    AddExistingLocation(runDirectory, resultPath, invocationLocations);
-            }
+            var invocationLocations = GetInvocationLocations(runDirectory, projectDirectory, buildStdoutPath, stdoutPath, resultsDirectory);
 
             invocationCoverage.Add(new BenchmarkInvocationCoverage(invocation.ProjectKey, invocationName, state,
                 parsed.InventoryKnown, parsed.InventoryKnown ? parsed.PlannedCaseCount : null, parsed.UnenumeratedCaseCount,
                 projectResult?.BuildDuration, projectResult?.RunDuration, invocationLocations, parsed.Diagnostics));
 
-            var unfinishedCases = parsed.Cases.Where(static item => item.State != "completed").ToArray();
-            var rerunClasses = unfinishedCases.Select(static item => item.BenchmarkClass)
-                .Where(static name => !string.IsNullOrWhiteSpace(name))
-                .Distinct(StringComparer.Ordinal)
-                .OrderBy(static name => name, StringComparer.Ordinal)
-                .ToArray();
-            if (invocation.BenchmarkClass is not null && (unfinishedCases.Length > 0 || projectResult?.Status != "Passed"))
-                rerunClasses = [invocation.BenchmarkClass];
-            if (rerunClasses.Length == 0 && (unfinishedCases.Length > 0 || projectResult?.Status != "Passed"))
-                reruns.Add(BuildRerunArguments(plan, invocation, null));
-            else
-                foreach (var benchmarkClass in rerunClasses)
-                    reruns.Add(BuildRerunArguments(plan, invocation, benchmarkClass));
+            AddTargetedReruns(plan, invocation, parsed, projectResult, reruns);
         }
 
         var completed = cases.Count(static item => item.State == "completed");
@@ -168,6 +143,42 @@ internal static class BenchmarkCaseCoverage
             ExistingResultsMayBeStitched: false);
     }
 
+    private static List<string> GetInvocationLocations(
+        string runDirectory, string projectDirectory, string buildStdoutPath, string stdoutPath, string resultsDirectory)
+    {
+        var invocationLocations = new List<string>();
+        AddExistingLocation(runDirectory, buildStdoutPath, invocationLocations);
+        AddExistingLocation(runDirectory, Path.Combine(projectDirectory, "build.stderr.log"), invocationLocations);
+        AddExistingLocation(runDirectory, stdoutPath, invocationLocations);
+        AddExistingLocation(runDirectory, Path.Combine(projectDirectory, "process.stderr.log"), invocationLocations);
+        if (Directory.Exists(resultsDirectory))
+        {
+            foreach (var resultPath in Directory.EnumerateFiles(resultsDirectory, "*", SearchOption.AllDirectories)
+                         .OrderBy(static path => path, StringComparer.Ordinal))
+                AddExistingLocation(runDirectory, resultPath, invocationLocations);
+        }
+        return invocationLocations;
+    }
+
+    private static void AddTargetedReruns(
+        BenchmarkExecutionPlan plan, BenchmarkInvocation invocation, ParsedInvocation parsed,
+        BenchmarkProjectResult? projectResult, List<IReadOnlyList<string>> reruns)
+    {
+        var unfinishedCases = parsed.Cases.Where(static item => item.State != "completed").ToArray();
+        var rerunClasses = unfinishedCases.Select(static item => item.BenchmarkClass)
+            .Where(static name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(static name => name, StringComparer.Ordinal)
+            .ToArray();
+        if (invocation.BenchmarkClass is not null && (unfinishedCases.Length > 0 || projectResult?.Status != "Passed"))
+            rerunClasses = [invocation.BenchmarkClass];
+        if (rerunClasses.Length == 0 && (unfinishedCases.Length > 0 || projectResult?.Status != "Passed"))
+            reruns.Add(BuildRerunArguments(plan, invocation, null));
+        else
+            foreach (var benchmarkClass in rerunClasses)
+                reruns.Add(BuildRerunArguments(plan, invocation, benchmarkClass));
+    }
+
     private static IReadOnlyList<BenchmarkProjectCoverageSummary> BuildProjectSummaries(
         IReadOnlyList<BenchmarkInvocationCoverage> invocationCoverage,
         IReadOnlyList<BenchmarkCaseCoverageRecord> cases)
@@ -188,17 +199,18 @@ internal static class BenchmarkCaseCoverage
             int interruptedCaseCount = projectCases.Count(static item => item.State == "interrupted");
             int neverStartedCaseCount = projectCases.Count(static item => item.State == "never-started");
             int unenumeratedCaseCount = projectInvocations.Sum(static item => item.UnenumeratedCaseCount);
-            string state = allNeverStarted
-                ? "never-started"
-                : failedCaseCount > 0 || states.Any(static item => item == "failed")
-                    ? "failed"
-                    : interruptedCaseCount > 0 || states.Any(static item => item == "interrupted")
-                        ? "interrupted"
-                        : !inventoryKnown || neverStartedCaseCount > 0 || unenumeratedCaseCount > 0
-                            ? "partial"
-                            : states.All(static item => item == "passed")
-                            ? "passed"
-                            : "partial";
+            string state;
+            if (allNeverStarted)
+                state = "never-started";
+            else if (failedCaseCount > 0 || states.Any(static item => item == "failed"))
+                state = "failed";
+            else if (interruptedCaseCount > 0 || states.Any(static item => item == "interrupted"))
+                state = "interrupted";
+            else if (inventoryKnown && neverStartedCaseCount == 0 && unenumeratedCaseCount == 0 &&
+                states.All(static item => item == "passed"))
+                state = "passed";
+            else
+                state = "partial";
 
             summaries.Add(new BenchmarkProjectCoverageSummary(
                 projectGroup.Key,
@@ -247,36 +259,46 @@ internal static class BenchmarkCaseCoverage
         try
         {
             using var document = JsonDocument.Parse(File.ReadAllBytes(reportPath));
-            if (!document.RootElement.TryGetProperty("suites", out var suites) || suites.ValueKind != JsonValueKind.Array)
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty("suites", out var suites) || suites.ValueKind != JsonValueKind.Array)
                 return result;
             foreach (var suite in suites.EnumerateArray())
             {
-                if (!suite.TryGetProperty("benchmarks", out var rows) || rows.ValueKind != JsonValueKind.Array)
+                if (suite.ValueKind != JsonValueKind.Object ||
+                    !suite.TryGetProperty("benchmarks", out var rows) || rows.ValueKind != JsonValueKind.Array)
                     continue;
                 foreach (var row in rows.EnumerateArray())
-                {
-                    if (!row.TryGetProperty("displayInfo", out var display) || display.ValueKind != JsonValueKind.String ||
-                        !row.TryGetProperty("warnings", out var warnings) || warnings.ValueKind != JsonValueKind.Array)
-                        continue;
-                    var codes = warnings.EnumerateArray()
-                        .Select(static warning => warning.TryGetProperty("code", out var code) ? code.GetString() : null)
-                        .OfType<string>()
-                        .Distinct(StringComparer.Ordinal)
-                        .Order(StringComparer.Ordinal)
-                        .ToArray();
-                    if (codes.Length == 0)
-                        continue;
-                    string name = display.GetString()!;
-                    result[name] = result.TryGetValue(name, out var earlier)
-                        ? codes.Union(earlier, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()
-                        : codes;
-                }
+                    AddCaseWarnings(row, result);
             }
         }
         catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException)
         {
+            // Keep any warnings already read from the report.
         }
         return result;
+    }
+
+    private static void AddCaseWarnings(JsonElement row, Dictionary<string, IReadOnlyList<string>> result)
+    {
+        if (row.ValueKind != JsonValueKind.Object ||
+            !row.TryGetProperty("displayInfo", out var display) || display.ValueKind != JsonValueKind.String ||
+            !row.TryGetProperty("warnings", out var warnings) || warnings.ValueKind != JsonValueKind.Array)
+            return;
+
+        var codes = warnings.EnumerateArray()
+            .Select(static warning => warning.ValueKind == JsonValueKind.Object &&
+                warning.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String ? code.GetString() : null)
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        if (codes.Length == 0)
+            return;
+
+        string name = display.GetString()!;
+        result[name] = result.TryGetValue(name, out var earlier)
+            ? codes.Union(earlier, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()
+            : codes;
     }
 
     private static ParsedInvocation ParseInvocation(
@@ -291,110 +313,11 @@ internal static class BenchmarkCaseCoverage
     {
         var planned = new List<PlannedCase>();
         var diagnostics = new List<string>();
-        var inventoryKnown = false;
-        var collectingInventory = false;
-        var inDetailedResults = false;
-        int? expectedInventoryCount = null;
-        bool inventoryCountParsingFailed = false;
-        PlannedCase? currentBenchmark = null;
-        int lineNumber = 0;
-
-        if (File.Exists(stdoutPath))
-        {
-            foreach (var line in File.ReadLines(stdoutPath))
-            {
-                lineNumber++;
-                if (line.StartsWith("// Found ", StringComparison.Ordinal) && line.Contains(" benchmarks:", StringComparison.Ordinal))
-                {
-                    inDetailedResults = false;
-                    currentBenchmark = null;
-                    inventoryKnown = true;
-                    collectingInventory = true;
-                    var countText = line[9..line.IndexOf(" benchmarks:", StringComparison.Ordinal)];
-                    if (int.TryParse(countText, System.Globalization.NumberStyles.None,
-                            System.Globalization.CultureInfo.InvariantCulture, out var count))
-                        expectedInventoryCount = (expectedInventoryCount ?? 0) + count;
-                    else
-                        inventoryCountParsingFailed = true;
-                    continue;
-                }
-
-                if (line.StartsWith("// * Detailed results *", StringComparison.Ordinal))
-                {
-                    currentBenchmark = null;
-                    collectingInventory = false;
-                    inDetailedResults = true;
-                    continue;
-                }
-
-                if (inDetailedResults)
-                    continue;
-
-                if (collectingInventory)
-                {
-                    if (line.StartsWith("//   ", StringComparison.Ordinal))
-                    {
-                        var displayInfo = line[5..].TrimEnd();
-                        if (displayInfo.Length > 0)
-                            AddPlanned(planned, displayInfo, lineNumber, allowDuplicate: true);
-                        continue;
-                    }
-                    if (line.StartsWith("//", StringComparison.Ordinal))
-                        collectingInventory = false;
-                }
-
-                const string benchmarkPrefix = "// Benchmark: ";
-                if (line.StartsWith(benchmarkPrefix, StringComparison.Ordinal))
-                {
-                    var displayInfo = line[benchmarkPrefix.Length..].TrimEnd();
-                    currentBenchmark = planned.FirstOrDefault(item => item.DisplayInfo.Equals(displayInfo, StringComparison.Ordinal) &&
-                        item.StartedAtLine is null) ?? AddPlanned(planned, displayInfo, allowDuplicate: true);
-                    currentBenchmark.StartedAtLine = lineNumber;
-                    continue;
-                }
-
-                if (currentBenchmark is not null && line.StartsWith("// Execute: ", StringComparison.Ordinal))
-                {
-                    currentBenchmark.SetIdentity(ParseBenchmarkFullName(ExtractBenchmarkName(line)));
-                    continue;
-                }
-
-                const string exitMarker = " has exited with code ";
-                var exitMarkerIndex = line.IndexOf(exitMarker, StringComparison.Ordinal);
-                if (currentBenchmark is not null && line.StartsWith("// Benchmark Process ", StringComparison.Ordinal) && exitMarkerIndex >= 0)
-                {
-                    var codeText = line[(exitMarkerIndex + exitMarker.Length)..].TrimEnd('.');
-                    if (int.TryParse(codeText, System.Globalization.NumberStyles.Integer,
-                            System.Globalization.CultureInfo.InvariantCulture, out var exitCode) && exitCode != 0)
-                        currentBenchmark.Failed = true;
-                    continue;
-                }
-
-                if (currentBenchmark is not null && line.StartsWith("Mean = ", StringComparison.Ordinal))
-                    currentBenchmark.CompletedAtLine = lineNumber;
-            }
-        }
+        var (inventoryKnown, expectedInventoryCount, inventoryCountParsingFailed) = ReadDiscoveryLog(stdoutPath, planned);
 
         var rawResults = ReadRawResults(runDirectory, resultsDirectory, diagnostics);
         foreach (var result in rawResults)
-        {
-            var matchingCase = result.FullName is null
-                ? null
-                : planned.FirstOrDefault(item => item.DisplayInfo.Equals(result.DisplayInfo, StringComparison.Ordinal) &&
-                    item.FullName?.Equals(result.FullName, StringComparison.Ordinal) == true);
-            matchingCase ??= planned.FirstOrDefault(item => item.DisplayInfo.Equals(result.DisplayInfo, StringComparison.Ordinal) &&
-                item.FullName is null && !item.HasRawResult);
-            matchingCase ??= result.FullName is null
-                ? planned.FirstOrDefault(item => item.DisplayInfo.Equals(result.DisplayInfo, StringComparison.Ordinal) && item.HasRawResult)
-                : null;
-            matchingCase ??= AddPlanned(planned, result.DisplayInfo, identity: new BenchmarkIdentity(
-                result.BenchmarkClass, result.BenchmarkMethod, result.FullName), allowDuplicate: true);
-            matchingCase.SetIdentity(new BenchmarkIdentity(result.BenchmarkClass, result.BenchmarkMethod, result.FullName));
-            matchingCase.RawCompleted |= result.Completed;
-            matchingCase.RawFailed |= result.Failed;
-            matchingCase.HasRawResult = true;
-            matchingCase.ResultLocations.AddRange(result.ResultLocations);
-        }
+            MergeRawResult(planned, result);
 
         if (inventoryCountParsingFailed)
         {
@@ -414,26 +337,8 @@ internal static class BenchmarkCaseCoverage
             timeoutSource is "aggregate" or "project" or "external-cancellation";
         foreach (var (item, occurrence) in planned.Select(static (item, occurrence) => (item, occurrence)))
         {
-            var hasStarted = item.StartedAtLine is not null;
-            var isFailed = item.Failed || item.RawFailed;
-            var isCompleted = !isFailed && (item.CompletedAtLine is not null || item.RawCompleted);
-            var state = isFailed
-                ? "failed"
-                : isCompleted
-                    ? "completed"
-                    : hasStarted
-                        ? runWasInterrupted
-                            ? "interrupted"
-                            : "failed"
-                        : "never-started";
-            var locations = new List<string>();
-            if (item.ListedAtLine is int discoveredLine)
-                locations.Add($"{Relative(runDirectory, stdoutPath)}#L{discoveredLine}");
-            if (item.StartedAtLine is int startLine)
-                locations.Add($"{Relative(runDirectory, stdoutPath)}#L{startLine}");
-            if (item.CompletedAtLine is int completionLine)
-                locations.Add($"{Relative(runDirectory, stdoutPath)}#L{completionLine}");
-            locations.AddRange(item.ResultLocations);
+            var state = GetCaseState(item, runWasInterrupted);
+            var locations = GetCaseLocations(item, runDirectory, stdoutPath);
             parsedCases.Add(new BenchmarkCaseCoverageRecord(
                 CreateCaseId(projectKey, item.DisplayInfo + "\0" + (item.FullName ?? string.Empty) + "\0" +
                     occurrence.ToString(System.Globalization.CultureInfo.InvariantCulture)),
@@ -458,6 +363,146 @@ internal static class BenchmarkCaseCoverage
             unenumeratedCaseCount, parsedCases, diagnostics);
     }
 
+    private static (bool InventoryKnown, int? ExpectedCount, bool CountParsingFailed) ReadDiscoveryLog(
+        string stdoutPath, List<PlannedCase> planned)
+    {
+        var inventoryKnown = false;
+        var collectingInventory = false;
+        var inDetailedResults = false;
+        int? expectedInventoryCount = null;
+        bool inventoryCountParsingFailed = false;
+        PlannedCase? currentBenchmark = null;
+        int lineNumber = 0;
+
+        if (!File.Exists(stdoutPath))
+            return (false, null, false);
+
+        foreach (var line in File.ReadLines(stdoutPath))
+        {
+            lineNumber++;
+            if (line.StartsWith("// Found ", StringComparison.Ordinal) && line.Contains(" benchmarks:", StringComparison.Ordinal))
+            {
+                inDetailedResults = false;
+                currentBenchmark = null;
+                inventoryKnown = true;
+                collectingInventory = true;
+                var countText = line[9..line.IndexOf(" benchmarks:", StringComparison.Ordinal)];
+                if (int.TryParse(countText, System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture, out var count))
+                    expectedInventoryCount = (expectedInventoryCount ?? 0) + count;
+                else
+                    inventoryCountParsingFailed = true;
+                continue;
+            }
+
+            if (line.StartsWith("// * Detailed results *", StringComparison.Ordinal))
+            {
+                currentBenchmark = null;
+                collectingInventory = false;
+                inDetailedResults = true;
+                continue;
+            }
+
+            if (inDetailedResults)
+                continue;
+
+            if (collectingInventory)
+            {
+                if (line.StartsWith("//   ", StringComparison.Ordinal))
+                {
+                    var displayInfo = line[5..].TrimEnd();
+                    if (displayInfo.Length > 0)
+                        AddPlanned(planned, displayInfo, lineNumber, allowDuplicate: true);
+                    continue;
+                }
+                if (line.StartsWith("//", StringComparison.Ordinal))
+                    collectingInventory = false;
+            }
+
+            const string benchmarkPrefix = "// Benchmark: ";
+            if (line.StartsWith(benchmarkPrefix, StringComparison.Ordinal))
+            {
+                var displayInfo = line[benchmarkPrefix.Length..].TrimEnd();
+                currentBenchmark = planned.FirstOrDefault(item => item.DisplayInfo.Equals(displayInfo, StringComparison.Ordinal) &&
+                    item.StartedAtLine is null) ?? AddPlanned(planned, displayInfo, allowDuplicate: true);
+                currentBenchmark.StartedAtLine = lineNumber;
+                continue;
+            }
+
+            if (currentBenchmark is not null)
+                ReadBenchmarkProgress(currentBenchmark, line, lineNumber);
+        }
+
+        return (inventoryKnown, expectedInventoryCount, inventoryCountParsingFailed);
+    }
+
+    private static void ReadBenchmarkProgress(PlannedCase currentBenchmark, string line, int lineNumber)
+    {
+        if (line.StartsWith("// Execute: ", StringComparison.Ordinal))
+        {
+            currentBenchmark.SetIdentity(ParseBenchmarkFullName(ExtractBenchmarkName(line)));
+            return;
+        }
+
+        const string exitMarker = " has exited with code ";
+        var exitMarkerIndex = line.IndexOf(exitMarker, StringComparison.Ordinal);
+        if (line.StartsWith("// Benchmark Process ", StringComparison.Ordinal) && exitMarkerIndex >= 0)
+        {
+            var codeText = line[(exitMarkerIndex + exitMarker.Length)..].TrimEnd('.');
+            if (int.TryParse(codeText, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var exitCode) && exitCode != 0)
+                currentBenchmark.Failed = true;
+            return;
+        }
+
+        if (line.StartsWith("Mean = ", StringComparison.Ordinal))
+            currentBenchmark.CompletedAtLine = lineNumber;
+    }
+
+    private static void MergeRawResult(List<PlannedCase> planned, RawResult result)
+    {
+        var matchingCase = result.FullName is null
+            ? null
+            : planned.FirstOrDefault(item => item.DisplayInfo.Equals(result.DisplayInfo, StringComparison.Ordinal) &&
+                item.FullName?.Equals(result.FullName, StringComparison.Ordinal) == true);
+        matchingCase ??= planned.FirstOrDefault(item => item.DisplayInfo.Equals(result.DisplayInfo, StringComparison.Ordinal) &&
+            item.FullName is null && !item.HasRawResult);
+        matchingCase ??= result.FullName is null
+            ? planned.FirstOrDefault(item => item.DisplayInfo.Equals(result.DisplayInfo, StringComparison.Ordinal) && item.HasRawResult)
+            : null;
+        matchingCase ??= AddPlanned(planned, result.DisplayInfo, identity: new BenchmarkIdentity(
+            result.BenchmarkClass, result.BenchmarkMethod, result.FullName), allowDuplicate: true);
+        matchingCase.SetIdentity(new BenchmarkIdentity(result.BenchmarkClass, result.BenchmarkMethod, result.FullName));
+        matchingCase.RawCompleted |= result.Completed;
+        matchingCase.RawFailed |= result.Failed;
+        matchingCase.HasRawResult = true;
+        matchingCase.ResultLocations.AddRange(result.ResultLocations);
+    }
+
+    private static string GetCaseState(PlannedCase item, bool runWasInterrupted)
+    {
+        if (item.Failed || item.RawFailed)
+            return "failed";
+        if (item.CompletedAtLine is not null || item.RawCompleted)
+            return "completed";
+        if (item.StartedAtLine is null)
+            return "never-started";
+        return runWasInterrupted ? "interrupted" : "failed";
+    }
+
+    private static List<string> GetCaseLocations(PlannedCase item, string runDirectory, string stdoutPath)
+    {
+        var locations = new List<string>();
+        if (item.ListedAtLine is int discoveredLine)
+            locations.Add($"{Relative(runDirectory, stdoutPath)}#L{discoveredLine}");
+        if (item.StartedAtLine is int startLine)
+            locations.Add($"{Relative(runDirectory, stdoutPath)}#L{startLine}");
+        if (item.CompletedAtLine is int completionLine)
+            locations.Add($"{Relative(runDirectory, stdoutPath)}#L{completionLine}");
+        locations.AddRange(item.ResultLocations);
+        return locations;
+    }
+
     private static IReadOnlyList<RawResult> ReadRawResults(
         string runDirectory,
         string resultsDirectory,
@@ -475,22 +520,7 @@ internal static class BenchmarkCaseCoverage
                 using var document = JsonDocument.Parse(File.ReadAllBytes(path));
                 if (!document.RootElement.TryGetProperty("Benchmarks", out var benchmarks) || benchmarks.ValueKind != JsonValueKind.Array)
                     continue;
-                foreach (var benchmark in benchmarks.EnumerateArray())
-                {
-                    if (!benchmark.TryGetProperty("DisplayInfo", out var displayInfoElement) || displayInfoElement.ValueKind != JsonValueKind.String)
-                        continue;
-                    var displayInfo = displayInfoElement.GetString();
-                    if (string.IsNullOrWhiteSpace(displayInfo))
-                        continue;
-                    var identity = ReadBenchmarkIdentity(benchmark, displayInfo);
-                    var completed = benchmark.TryGetProperty("Statistics", out var statistics) &&
-                        statistics.ValueKind == JsonValueKind.Object &&
-                        statistics.TryGetProperty("N", out var count) && count.TryGetInt32(out var samples) && samples > 0;
-                    var failed = benchmark.TryGetProperty("Result", out var resultElement) && resultElement.ValueKind is not JsonValueKind.Null and not JsonValueKind.Undefined;
-                    var location = Relative(runDirectory, path);
-                    results.Add(new RawResult(displayInfo, identity.BenchmarkClass, identity.BenchmarkMethod,
-                        identity.FullName, completed, failed, [location]));
-                }
+                ReadBenchmarkRows(benchmarks, runDirectory, path, results);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
             {
@@ -499,6 +529,26 @@ internal static class BenchmarkCaseCoverage
         }
 
         return results;
+    }
+
+    private static void ReadBenchmarkRows(JsonElement benchmarks, string runDirectory, string path, List<RawResult> results)
+    {
+        foreach (var benchmark in benchmarks.EnumerateArray())
+        {
+            if (!benchmark.TryGetProperty("DisplayInfo", out var displayInfoElement) || displayInfoElement.ValueKind != JsonValueKind.String)
+                continue;
+            var displayInfo = displayInfoElement.GetString();
+            if (string.IsNullOrWhiteSpace(displayInfo))
+                continue;
+            var identity = ReadBenchmarkIdentity(benchmark, displayInfo);
+            var completed = benchmark.TryGetProperty("Statistics", out var statistics) &&
+                statistics.ValueKind == JsonValueKind.Object &&
+                statistics.TryGetProperty("N", out var count) && count.TryGetInt32(out var samples) && samples > 0;
+            var failed = benchmark.TryGetProperty("Result", out var resultElement) && resultElement.ValueKind is not JsonValueKind.Null and not JsonValueKind.Undefined;
+            var location = Relative(runDirectory, path);
+            results.Add(new RawResult(displayInfo, identity.BenchmarkClass, identity.BenchmarkMethod,
+                identity.FullName, completed, failed, [location]));
+        }
     }
 
     private static IReadOnlyList<string> BuildRerunArguments(
@@ -585,12 +635,13 @@ internal static class BenchmarkCaseCoverage
             return value.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries)[0];
 
         var builder = new StringBuilder(value.Length);
-        for (var index = 1; index < value.Length; index++)
+        var index = 1;
+        while (index < value.Length)
         {
-            var character = value[index];
+            var character = value[index++];
             if (character == quote)
                 return builder.ToString();
-            if (character == '\\' && index + 1 < value.Length && value[index + 1] == quote)
+            if (character == '\\' && index < value.Length && value[index] == quote)
             {
                 builder.Append(quote);
                 index++;
@@ -649,11 +700,9 @@ internal static class BenchmarkCaseCoverage
         var parsedFullName = ParseBenchmarkFullName(fullName ?? string.Empty);
         var benchmarkNamespace = ReadStringProperty(benchmark, "Namespace");
         var benchmarkType = ReadStringProperty(benchmark, "Type");
-        var benchmarkClass = !string.IsNullOrWhiteSpace(benchmarkType)
-            ? string.IsNullOrWhiteSpace(benchmarkNamespace)
-                ? benchmarkType
-                : $"{benchmarkNamespace}.{benchmarkType}"
-            : parsedFullName.BenchmarkClass;
+        var benchmarkClass = parsedFullName.BenchmarkClass;
+        if (!string.IsNullOrWhiteSpace(benchmarkType))
+            benchmarkClass = string.IsNullOrWhiteSpace(benchmarkNamespace) ? benchmarkType : $"{benchmarkNamespace}.{benchmarkType}";
         var benchmarkMethod = ReadStringProperty(benchmark, "Method") ?? parsedFullName.BenchmarkMethod;
 
         if (benchmarkClass is null || benchmarkMethod is null)

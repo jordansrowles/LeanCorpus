@@ -67,6 +67,48 @@ public sealed class CJKTokeniserTests
         Assert.Equal(["日本", "本語", "べる"], sink.Tokens.Select(static token => token.Text));
     }
 
+    [Theory]
+    [InlineData("東京は日本の首都です", "東京 は 日本 の 首都 です")]
+    [InlineData("2024年北京", "2024 年北 北京")]
+    [InlineData("iPhone手机很好", "iPhone 手机 机很 很好")]
+    [InlineData("대한민국大韓民國", "대한민국 大韓 韓民 民國")]
+    [InlineData("서울 漢字를 한자漢로", "서울 漢字 를 한자 漢 로")]
+    [InlineData("York\U00020000\U00020001 Leeds", "York \U00020000\U00020001 Leeds")]
+    public void CJKBigramTokeniser_IdeographsAfterAWord_AreBigrammed(string input, string expected)
+    {
+        var sink = new MaterialisingTokenSink();
+        new CJKBigramTokeniser().Tokenise(input, sink);
+
+        Assert.Equal(expected.Split(' '), sink.Tokens.Select(static token => token.Text));
+        Assert.All(sink.Tokens, token => Assert.Equal(token.Text, input[token.StartOffset..token.EndOffset]));
+        Assert.All(sink.Tokens, static token =>
+            Assert.Equal(CjkUnicode.IsIdeograph(char.ConvertToUtf32(token.Text, 0)), token.Type == CJKBigramTokeniser.CjkType));
+    }
+
+    [Fact]
+    public void CJKBigramTokeniser_MixedText_GivesTheTokensOfItsPartsInOrder()
+    {
+        // Parts alternate between ideographs and other text, so a word must never run into the next part.
+        string[] ideographs = ["日", "日本", "大韓民國", "\U00020000", "北\U00020001京"];
+        string[] others = ["London", "42", "한국어", "は", "テスト", " ", ", ", "e\u0301", "Leeds 7 ", "\U00010400"];
+        var random = new Random(20261230); // NOSONAR: S2245, repeatable test data.
+        for (int round = 0; round < 500; round++)
+        {
+            var parts = Enumerable.Range(0, random.Next(2, 9))
+                .Select(i => i % 2 == 0 ? others[random.Next(others.Length)] : ideographs[random.Next(ideographs.Length)]).ToArray();
+            var expected = parts.SelectMany(static part => Tokens(part));
+
+            Assert.Equal(expected, Tokens(string.Concat(parts)));
+        }
+
+        static string[] Tokens(string text)
+        {
+            var sink = new MaterialisingTokenSink();
+            new CJKBigramTokeniser().Tokenise(text, sink);
+            return sink.Tokens.Select(static token => token.Text).ToArray();
+        }
+    }
+
     [Fact(DisplayName = "CJKBigramTokeniser: CJK compatibility ideographs bigrammed")]
     public void CJKBigramTokeniser_CjkCompatibilityIdeographs_Bigrammed()
     {

@@ -26,8 +26,8 @@ public class IndexingPhasedBenchmarks
     private string[] _documents = [];
     private ActivityListener? _listener;
     private readonly Lock _phaseLock = new();
-    private Dictionary<string, TimeSpan> _phaseTimings = new(StringComparer.Ordinal);
-    private Dictionary<string, int> _phaseCounts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TimeSpan> _phaseTimings = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _phaseCounts = new(StringComparer.Ordinal);
 
     private string _indexPath = string.Empty;
     private MMapDirectory? _directory;
@@ -109,7 +109,7 @@ public class IndexingPhasedBenchmarks
     {
         if (_phaseTimings.Count == 0)
         {
-            Console.Error.WriteLine("  [profiling] No activity spans captured — is ActivitySource configured?");
+            Console.Error.WriteLine("  [profiling] No activity spans captured. Is ActivitySource configured?");
             return;
         }
 

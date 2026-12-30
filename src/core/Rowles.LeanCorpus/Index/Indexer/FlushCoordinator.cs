@@ -117,31 +117,29 @@ internal sealed class FlushCoordinator
                 if (_startedCount < count || _pending.Take(count).Any(static state => !state.ExecutionTask!.IsCompleted))
                     continue;
 
-                if (failure is null)
-                {
-                    int published = 0;
-                    try
-                    {
-                        while (published < count)
-                        {
-                            Publish(_pending[published]);
-                            published++;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        failure = ExceptionDispatchInfo.Capture(ex);
-                    }
-
-                    RemovePending(published);
-                }
-                else
+                if (failure is not null)
                 {
                     // All snapshots are terminal and have released their owned memory.
                     // A failed reserved state prevents later work from becoming writer-visible.
                     RemovePending(count);
                     break;
                 }
+
+                int published = 0;
+                try
+                {
+                    while (published < count)
+                    {
+                        Publish(_pending[published]);
+                        published++;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    failure = ExceptionDispatchInfo.Capture(ex);
+                }
+
+                RemovePending(published);
             }
         }
 

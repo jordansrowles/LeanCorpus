@@ -10,7 +10,8 @@ internal static class IndexSchemaValidator
 {
     internal static readonly FrozenSet<string> BuiltInAnalysers = new[]
     {
-        "standard", "keyword", "en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar", "zh", "ja", "ko", "sk"
+        "standard", "keyword", "en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar", "zh", "ja", "ko", "sk",
+        "el", "cs", "pl", "hu", "ro", "sv", "da", "no", "nb", "nn", "fi"
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     internal static void Validate(IndexSchema schema, IndexTopologySettings topology, MutableIndexSettings? settings = null)

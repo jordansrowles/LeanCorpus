@@ -50,12 +50,9 @@ public class GutenbergSearchBenchmarks
     private string _englishQueryTerm  = string.Empty;
     private string _luceneQueryTerm   = string.Empty;
 
-    // Indexes — built once regardless of SearchTerm [Params] combos
+    // Build the indexes once for all SearchTerm values.
     private static readonly Lock s_gate = new();
     private static bool s_built;
-    private static string s_standardIndexPath = string.Empty;
-    private static string s_englishIndexPath  = string.Empty;
-    private static string s_luceneIndexPath   = string.Empty;
     private static LeanIndexSearcher? s_standardSearcher;
     private static LeanIndexSearcher? s_englishSearcher;
     private static Lucene.Net.Store.FSDirectory? s_luceneDirectory;
@@ -137,14 +134,14 @@ public class GutenbergSearchBenchmarks
                 return;
 
             var paragraphs = GutenbergCorpusLoader.Load();
-            s_standardIndexPath = BuildLeanIndex(paragraphs, new StandardAnalyser(), "standard");
-            s_englishIndexPath  = BuildLeanIndex(paragraphs, new EnglishAnalyser(),  "english");
-            s_luceneIndexPath   = BuildLuceneIndex(paragraphs);
+            var standardIndexPath = BuildLeanIndex(paragraphs, new StandardAnalyser(), "standard");
+            var englishIndexPath  = BuildLeanIndex(paragraphs, new EnglishAnalyser(),  "english");
+            var luceneIndexPath   = BuildLuceneIndex(paragraphs);
 
-            s_standardSearcher = new LeanIndexSearcher(new LeanMMapDirectory(s_standardIndexPath));
-            s_englishSearcher  = new LeanIndexSearcher(new LeanMMapDirectory(s_englishIndexPath));
+            s_standardSearcher = new LeanIndexSearcher(new LeanMMapDirectory(standardIndexPath));
+            s_englishSearcher  = new LeanIndexSearcher(new LeanMMapDirectory(englishIndexPath));
 
-            s_luceneDirectory  = new Lucene.Net.Store.MMapDirectory(new DirectoryInfo(s_luceneIndexPath));
+            s_luceneDirectory  = new Lucene.Net.Store.MMapDirectory(new DirectoryInfo(luceneIndexPath));
             s_luceneReader     = DirectoryReader.Open(s_luceneDirectory);
             s_luceneSearcher   = new LuceneIndexSearcher(s_luceneReader);
 

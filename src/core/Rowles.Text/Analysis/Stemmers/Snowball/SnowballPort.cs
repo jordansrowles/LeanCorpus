@@ -12,6 +12,15 @@ internal enum SnowballAlgorithm
     Dutch,
     Russian,
     Arabic,
+    Greek,
+    Czech,
+    Polish,
+    Hungarian,
+    Romanian,
+    Swedish,
+    Danish,
+    Norwegian,
+    Finnish,
 }
 
 /// <summary>
@@ -101,6 +110,15 @@ internal static class SnowballPort
         SnowballAlgorithm.Dutch => new DutchSnowballAlgorithm(),
         SnowballAlgorithm.Russian => new RussianSnowballAlgorithm(),
         SnowballAlgorithm.Arabic => new ArabicSnowballAlgorithm(),
+        SnowballAlgorithm.Greek => new GreekSnowballAlgorithm(),
+        SnowballAlgorithm.Czech => new CzechSnowballAlgorithm(),
+        SnowballAlgorithm.Polish => new PolishSnowballAlgorithm(),
+        SnowballAlgorithm.Hungarian => new HungarianSnowballAlgorithm(),
+        SnowballAlgorithm.Romanian => new RomanianSnowballAlgorithm(),
+        SnowballAlgorithm.Swedish => new SwedishSnowballAlgorithm(),
+        SnowballAlgorithm.Danish => new DanishSnowballAlgorithm(),
+        SnowballAlgorithm.Norwegian => new NorwegianSnowballAlgorithm(),
+        SnowballAlgorithm.Finnish => new FinnishSnowballAlgorithm(),
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm), algorithm, "Unknown Snowball algorithm."),
     };
 }

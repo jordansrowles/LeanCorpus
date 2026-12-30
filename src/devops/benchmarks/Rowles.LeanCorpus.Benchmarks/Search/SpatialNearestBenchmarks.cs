@@ -109,7 +109,7 @@ public class SpatialNearestBenchmarks
 
         SortField sort = CreateSort();
         TopDocs nearest = _searcher.Search(_query, TopN, sort);
-        TopDocs exhaustive = _searcher.Search(_query, TopN, [sort, SortField.DocId]);
+        TopDocs exhaustive = _searcher.Search(_query, TopN, sort, SortField.DocId);
         if (nearest.TotalHits != exhaustive.TotalHits
             || !nearest.ScoreDocs.Select(static hit => hit.DocId)
                 .SequenceEqual(exhaustive.ScoreDocs.Select(static hit => hit.DocId)))
@@ -148,7 +148,7 @@ public class SpatialNearestBenchmarks
     private int RunExhaustive()
     {
         SortField sort = CreateSort();
-        TopDocs result = _searcher!.Search(_query, TopN, [sort, SortField.DocId]);
+        TopDocs result = _searcher!.Search(_query, TopN, sort, SortField.DocId);
         return result.ScoreDocs.Length == 0 ? -1 : result.ScoreDocs[^1].DocId;
     }
 
@@ -210,9 +210,11 @@ public class SpatialNearestBenchmarks
     }
 
     private int GetPointCount(int documentId)
-        => Distribution == "MultiValue"
-            ? (documentId % 10 == 0 ? 3 : 2)
-            : (documentId % 17 == 0 ? 2 : 1);
+    {
+        if (Distribution == "MultiValue")
+            return documentId % 10 == 0 ? 3 : 2;
+        return documentId % 17 == 0 ? 2 : 1;
+    }
 
     private static IEnumerable<string> GetStringParameterValues(string environmentVariable, params string[] defaults)
     {
@@ -269,15 +271,13 @@ public class SpatialNearestBenchmarks
             return;
 
         System.IO.Directory.CreateDirectory(directory);
-        string fileName = string.Join("_", new[]
-        {
+        string fileName = string.Join("_",
             "nearest",
             SpatialKind.ToLowerInvariant(),
             Distribution.ToLowerInvariant(),
             FilterSelectivity.Replace("%", "percent", StringComparison.Ordinal).ToLowerInvariant(),
             DocumentCount.ToString(CultureInfo.InvariantCulture),
-            TopN.ToString(CultureInfo.InvariantCulture)
-        }) + ".json";
+            TopN.ToString(CultureInfo.InvariantCulture)) + ".json";
         var evidence = new ObserverEvidence(
             DocumentCount,
             TopN,

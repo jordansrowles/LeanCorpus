@@ -104,24 +104,7 @@ internal static class VectorGraphReader
 
         var docIds = new int[nodeCount];
         body.ReadInt32Array(docIds, nodeCount, ref position);
-        int previous = -1;
-        foreach (int docId in docIds)
-        {
-            if (docId <= previous || docId >= expected.DocCount)
-                throw Invalid("document IDs are not strictly ascending within the segment");
-            if (!expected.HasVector(docId))
-                throw Invalid($"node document {docId} has no stored vector");
-            previous = docId;
-        }
-
-        int presentCount = 0;
-        for (int docId = 0; docId < expected.DocCount; docId++)
-        {
-            if (expected.HasVector(docId))
-                presentCount++;
-        }
-        if (presentCount != nodeCount)
-            throw Invalid($"node count {nodeCount} differs from the {presentCount} stored vectors");
+        ValidateDocumentIds(docIds, in expected);
 
         int stride0 = 1 + m0;
         long level0Offset = position;
@@ -216,6 +199,28 @@ internal static class VectorGraphReader
         }
 
         return new ReadResult(graph, HasMappedBody: level0 is null);
+    }
+
+    private static void ValidateDocumentIds(int[] docIds, in Expectation expected)
+    {
+        int previous = -1;
+        foreach (int docId in docIds)
+        {
+            if (docId <= previous || docId >= expected.DocCount)
+                throw Invalid("document IDs are not strictly ascending within the segment");
+            if (!expected.HasVector(docId))
+                throw Invalid($"node document {docId} has no stored vector");
+            previous = docId;
+        }
+
+        int presentCount = 0;
+        for (int docId = 0; docId < expected.DocCount; docId++)
+        {
+            if (expected.HasVector(docId))
+                presentCount++;
+        }
+        if (presentCount != docIds.Length)
+            throw Invalid($"node count {docIds.Length} differs from the {presentCount} stored vectors");
     }
 
     private static void ValidateLevelZero(

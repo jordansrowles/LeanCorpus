@@ -9,3 +9,4 @@
 
 - **Breaking:** Removed `Uax29UrlEmailTokeniser`; use `UrlEmailTokeniser`.
 - **Breaking:** Removed `ChineseLexicon`, including `Default`, `IsFallback`, implicit dictionary-file discovery and the built-in fallback. Register or explicitly supply a `LanguageLexicon` instead. No language pack dependency is added.
+- **Breaking:** Removed `AccentFoldingFilter`, deprecated in 2.2.0. `new TextFoldingFilter(TextFolding.AccentsOnly)` gives the same terms. (LINK)

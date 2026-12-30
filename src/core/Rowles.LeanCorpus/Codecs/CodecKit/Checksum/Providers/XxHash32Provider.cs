@@ -23,7 +23,7 @@ internal sealed class XxHash32Provider : IChecksumProvider
         return hash == exp;
     }
 
-    private uint ComputeThenHash(ReadOnlySequence<byte> data)
+    private static uint ComputeThenHash(ReadOnlySequence<byte> data)
     {
         var buf = new byte[(int)data.Length];
         data.CopyTo(buf);

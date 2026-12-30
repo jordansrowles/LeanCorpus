@@ -103,13 +103,15 @@ internal sealed class WorkflowRunner
 
             var failed = states.Where(pair => pair.Value == WorkflowTargetState.Failed).Select(pair => pair.Key).Order(StringComparer.Ordinal).ToArray();
             var skippedTargets = states.Where(pair => pair.Value == WorkflowTargetState.Skipped).Select(pair => pair.Key).Order(StringComparer.Ordinal).ToArray();
-            var outcome = cancellationToken.IsCancellationRequested || states.Values.Contains(WorkflowTargetState.Cancelled)
-                ? OutcomeKind.Cancelled
-                : failed.Length > 0
-                    ? OutcomeKind.CommandFailure
-                    : runnerFailure is not null
-                        ? OutcomeKind.ValidationFailure
-                        : OutcomeKind.Success;
+            OutcomeKind outcome;
+            if (cancellationToken.IsCancellationRequested || states.Values.Contains(WorkflowTargetState.Cancelled))
+                outcome = OutcomeKind.Cancelled;
+            else if (failed.Length > 0)
+                outcome = OutcomeKind.CommandFailure;
+            else if (runnerFailure is not null)
+                outcome = OutcomeKind.ValidationFailure;
+            else
+                outcome = OutcomeKind.Success;
             return new WorkflowResult(outcome, events.ToArray(), failed, skippedTargets, firstFailure?.Message);
         }
     }
@@ -152,6 +154,11 @@ internal sealed class WorkflowRunner
             }
         }
 
+        CheckForCycles(definitions, requested);
+    }
+
+    private static void CheckForCycles(Dictionary<string, WorkflowTarget> definitions, IReadOnlyList<string> requested)
+    {
         var visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         void Visit(string name)

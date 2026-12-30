@@ -225,7 +225,7 @@ internal sealed class BoundedLruCache<TKey, TValue> : IDisposable, ILifetimeLeas
         }
     }
 
-    private TValue? TakeRetiredValue(Entry entry)
+    private static TValue? TakeRetiredValue(Entry entry)
     {
         if (!entry.Retired || entry.LeaseCount != 0 || entry.DisposalStarted)
             return null;
@@ -276,7 +276,7 @@ internal sealed class BoundedLruCache<TKey, TValue> : IDisposable, ILifetimeLeas
         _lru.AddFirst(entry.Node);
     }
 
-    private AggregateException? DisposeValues(List<TValue>? values)
+    private static AggregateException? DisposeValues(List<TValue>? values)
     {
         if (values is null)
             return null;

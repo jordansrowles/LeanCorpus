@@ -17,7 +17,6 @@ public class WindowsStoragePathBenchmarks
     private const int SequentialWriteBytes = 16 * 1024 * 1024;
 
     private string _path = string.Empty;
-    private string _varIntPath = string.Empty;
     private string _compoundPath = string.Empty;
     private string _unallocatedOutputPath = string.Empty;
     private string _preallocatedOutputPath = string.Empty;
@@ -32,12 +31,12 @@ public class WindowsStoragePathBenchmarks
     {
         _path = Path.Combine(BenchmarkHelpers.TempRoot, $"windows-storage-path-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_path);
-        _varIntPath = Path.Combine(_path, "values.bin");
+        var varIntPath = Path.Combine(_path, "values.bin");
         _compoundPath = Path.Combine(_path, "shared.cfs");
         _unallocatedOutputPath = Path.Combine(_path, "sequential.bin");
         _preallocatedOutputPath = Path.Combine(_path, "sequential-preallocated.bin");
 
-        using (var output = new IndexOutput(_varIntPath))
+        using (var output = new IndexOutput(varIntPath))
         {
             for (int i = 0; i < ValueCount; i++)
                 output.WriteVarInt(i & 0x3fff);
@@ -47,7 +46,7 @@ public class WindowsStoragePathBenchmarks
         WriteCompoundFile(_compoundPath, "member.bin", new byte[_memberLength], out _memberOffset);
         _writeBuffer = new byte[64 * 1024];
         Array.Fill<byte>(_writeBuffer, 0x5a);
-        _varIntInput = new IndexInput(_varIntPath);
+        _varIntInput = new IndexInput(varIntPath);
         _directory = new MMapDirectory(_path);
     }
 

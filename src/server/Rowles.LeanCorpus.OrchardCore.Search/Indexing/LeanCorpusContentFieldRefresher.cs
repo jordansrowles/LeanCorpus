@@ -66,38 +66,50 @@ internal sealed class LeanCorpusContentFieldRefresher(
                 continue;
 
             var refreshed = new ContentItemDocumentIndex(source.Id, source.ContentItemVersionId);
-            var context = new BuildDocumentIndexContext(refreshed, item, [item.ContentType], settings);
-            foreach (ContentTypePartDefinition typePart in typeDefinition.Parts)
-            {
-                ContentPart? contentPart = ((ContentElement)item).Get<ContentPart>(typePart.Name);
-                if (contentPart is null)
-                    continue;
-
-                foreach (IContentPartIndexHandler handler in _partHandlers)
-                    await handler.BuildIndexAsync(contentPart, typePart, context, settings).ConfigureAwait(false);
-
-                foreach (ContentPartFieldDefinition field in typePart.PartDefinition.Fields)
-                foreach (IContentFieldIndexHandler handler in _fieldHandlers)
-                    await handler.BuildIndexAsync(contentPart, typePart, field, context, settings).ConfigureAwait(false);
-            }
-
+            await BuildEntriesAsync(refreshed, item, typeDefinition, settings).ConfigureAwait(false);
             if (refreshed.Entries.Count == 0)
                 continue;
 
-            HashSet<string> refreshedFieldNames = refreshed.Entries.Select(entry => entry.Name)
-                .ToHashSet(StringComparer.Ordinal);
-            var merged = new ContentItemDocumentIndex(source.Id, source.ContentItemVersionId);
-            foreach (DocumentIndex.DocumentIndexEntry entry in source.Entries)
-            {
-                if (!refreshedFieldNames.Contains(entry.Name))
-                    merged.Entries.Add(entry);
-            }
-
-            merged.Entries.AddRange(refreshed.Entries);
-            refreshedDocuments[documentIndex] = merged;
+            refreshedDocuments[documentIndex] = MergeEntries(source, refreshed);
         }
 
         return refreshedDocuments;
+    }
+
+    private static ContentItemDocumentIndex MergeEntries(ContentItemDocumentIndex source, ContentItemDocumentIndex refreshed)
+    {
+        HashSet<string> refreshedFieldNames = refreshed.Entries.Select(entry => entry.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        var merged = new ContentItemDocumentIndex(source.Id, source.ContentItemVersionId);
+        foreach (DocumentIndex.DocumentIndexEntry entry in source.Entries)
+        {
+            if (!refreshedFieldNames.Contains(entry.Name))
+                merged.Entries.Add(entry);
+        }
+
+        merged.Entries.AddRange(refreshed.Entries);
+        return merged;
+    }
+
+    private async ValueTask BuildEntriesAsync(ContentItemDocumentIndex refreshed, ContentItem item,
+        ContentTypeDefinition typeDefinition, IContentIndexSettings settings)
+    {
+        var context = new BuildDocumentIndexContext(refreshed, item, [item.ContentType], settings);
+        foreach (ContentTypePartDefinition typePart in typeDefinition.Parts)
+        {
+            ContentPart? contentPart = ((ContentElement)item).Get<ContentPart>(typePart.Name);
+            if (contentPart is null)
+                continue;
+
+            foreach (IContentPartIndexHandler handler in _partHandlers)
+                await handler.BuildIndexAsync(contentPart, typePart, context, settings).ConfigureAwait(false);
+
+            foreach (ContentPartFieldDefinition field in typePart.PartDefinition.Fields)
+            {
+                foreach (IContentFieldIndexHandler handler in _fieldHandlers)
+                    await handler.BuildIndexAsync(contentPart, typePart, field, context, settings).ConfigureAwait(false);
+            }
+        }
     }
 
     private static Expression<Func<ContentItemIndex, bool>> CreateVersionPredicate(string[] versionIds)

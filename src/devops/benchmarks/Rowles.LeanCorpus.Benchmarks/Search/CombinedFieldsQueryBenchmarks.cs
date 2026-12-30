@@ -53,7 +53,6 @@ public class CombinedFieldsQueryBenchmarks
     public int MinimumShouldMatch { get; set; } = 1;
 
     private string _leanIndexPath = string.Empty;
-    private LeanMMapDirectory? _leanDirectory;
     private LeanIndexSearcher? _leanSearcher;
 
     // Lucene.NET state
@@ -150,9 +149,9 @@ public class CombinedFieldsQueryBenchmarks
     {
         _leanIndexPath = Path.Combine(BenchmarkHelpers.TempRoot, $"leancorpus-bench-combined-{Guid.NewGuid():N}");
         IODirectory.CreateDirectory(_leanIndexPath);
-        _leanDirectory = new LeanMMapDirectory(_leanIndexPath);
+        var leanDirectory = new LeanMMapDirectory(_leanIndexPath);
         using var writer = new Rowles.LeanCorpus.Index.Indexer.IndexWriter(
-            _leanDirectory,
+            leanDirectory,
             new Rowles.LeanCorpus.Index.Indexer.IndexWriterConfig { MaxBufferedDocs = 10_000, RamBufferSizeMB = 256 });
         AddDocuments(documents, (id, title, body) =>
         {
@@ -163,8 +162,8 @@ public class CombinedFieldsQueryBenchmarks
             writer.AddDocument(doc);
         });
         writer.Commit();
-        _leanSearcher = new LeanIndexSearcher(_leanDirectory);
-        BenchmarkFixtureEvidence.RecordLeanCorpus(TopologyFixture, _leanDirectory!, _leanSearcher);
+        _leanSearcher = new LeanIndexSearcher(leanDirectory);
+        BenchmarkFixtureEvidence.RecordLeanCorpus(TopologyFixture, leanDirectory, _leanSearcher);
     }
 
     /// <summary>

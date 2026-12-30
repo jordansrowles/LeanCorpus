@@ -29,7 +29,6 @@ public class DiagnosticsBenchmarks
     public int DocumentCount { get; set; }
 
     private string _indexPath = string.Empty;
-    private LeanMMapDirectory? _directory;
     private LeanIndexSearcher? _noHooksSearcher;
     private LeanIndexSearcher? _slowLogSearcher;
     private LeanIndexSearcher? _analyticsSearcher;
@@ -42,10 +41,10 @@ public class DiagnosticsBenchmarks
         _indexPath = Path.Combine(BenchmarkHelpers.TempRoot, $"leancorpus-bench-diag-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_indexPath);
 
-        _directory = new LeanMMapDirectory(_indexPath);
+        var directory = new LeanMMapDirectory(_indexPath);
         var docs = BenchmarkData.BuildDocuments(DocumentCount);
 
-        using (var writer = new IndexWriter(_directory, new IndexWriterConfig
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig
         {
             MaxBufferedDocs = 10_000,
             RamBufferSizeMB = 256
@@ -61,19 +60,19 @@ public class DiagnosticsBenchmarks
             writer.Commit();
         }
 
-        // High threshold so nothing is actually logged — measures pure hook overhead
+        // The high threshold prevents logging so we measure only the hook overhead.
         _slowLog = new SlowQueryLog(999_999, TextWriter.Null);
 
-        _noHooksSearcher = new LeanIndexSearcher(_directory);
-        _slowLogSearcher = new LeanIndexSearcher(_directory, new LeanIndexSearcherConfig
+        _noHooksSearcher = new LeanIndexSearcher(directory);
+        _slowLogSearcher = new LeanIndexSearcher(directory, new LeanIndexSearcherConfig
         {
             SlowQueryLog = _slowLog
         });
-        _analyticsSearcher = new LeanIndexSearcher(_directory, new LeanIndexSearcherConfig
+        _analyticsSearcher = new LeanIndexSearcher(directory, new LeanIndexSearcherConfig
         {
             SearchAnalytics = new SearchAnalytics(1000)
         });
-        _allHooksSearcher = new LeanIndexSearcher(_directory, new LeanIndexSearcherConfig
+        _allHooksSearcher = new LeanIndexSearcher(directory, new LeanIndexSearcherConfig
         {
             SlowQueryLog = _slowLog,
             SearchAnalytics = new SearchAnalytics(1000)

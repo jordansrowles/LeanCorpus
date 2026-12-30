@@ -6,30 +6,40 @@ namespace Rowles.LeanCorpus.Search.Highlighting;
 
 /// <summary>
 /// Extracts text snippets from stored fields with matching terms highlighted.
-/// Query term occurrences are located directly in the text via case-insensitive
-/// substring search with word-boundary validation, avoiding the cost of full
-/// re-analysis through the standard analyser pipeline. One instance can be used by several threads.
+/// One instance can be used by several threads.
 /// </summary>
-/// <remarks><inheritdoc cref="IHighlighter" path="/remarks"/></remarks>
+/// <remarks>
+/// <para>
+/// Without an analyser, the query terms are looked for in the text itself, as whole words and ignoring case.
+/// That is fast, and right for fields whose analyser only changes the case.
+/// </para>
+/// <para>
+/// With the analyser of the field, the text is analysed and a word is marked when its analysed form is one that
+/// the query finds. Use this for fields with a stemmer, where the query holds <c>run</c> and the text
+/// <c>running</c>. It takes longer, because the whole text is analysed for every snippet.
+/// </para>
+/// <inheritdoc cref="IHighlighter" path="/remarks"/>
+/// </remarks>
 public sealed class Highlighter : IHighlighter
 {
     private readonly string _preTag;
     private readonly string _postTag;
     private readonly StopWordFilter _stopWordFilter;
+    private readonly HighlightAnalysis? _analysis;
 
     /// <summary>Initialises a new <see cref="Highlighter"/> with the given tags.</summary>
     /// <param name="preTag">Opening highlight tag, e.g. "&lt;b&gt;" or "&lt;em&gt;".</param>
     /// <param name="postTag">Closing highlight tag, e.g. "&lt;/b&gt;" or "&lt;/em&gt;".</param>
     /// <param name="analyser">
-    /// Retained for binary compatibility; no longer used. Highlighting now locates
-    /// query terms directly in the stored text without re-analysing.
+    /// The analyser of the field, or <see langword="null"/> to look for the query terms in the text itself.
+    /// It needs no copy per thread: the highlighter makes its own.
     /// </param>
     public Highlighter(string preTag = "<b>", string postTag = "</b>", IAnalyser? analyser = null)
     {
-        _ = analyser; // retained for binary compatibility, no longer consumed
         _preTag = preTag;
         _postTag = postTag;
         _stopWordFilter = new StopWordFilter(null);
+        _analysis = analyser is null ? null : new HighlightAnalysis(analyser);
     }
 
     /// <summary>
@@ -37,21 +47,40 @@ public sealed class Highlighter : IHighlighter
     /// occurrences of the query terms. Returns the original text (truncated) if no matches.
     /// </summary>
     /// <param name="text">The stored field text to highlight.</param>
-    /// <param name="queryTerms">Terms to highlight. Stop words are ignored.</param>
+    /// <param name="queryTerms">
+    /// Terms to highlight. Stop words are ignored. With an analyser, a word is marked when a term is its analysed
+    /// form or the word itself.
+    /// </param>
     /// <param name="maxSnippetLength">Maximum number of characters taken from the text. Tags and ellipses are added to them.</param>
     /// <returns>A snippet of <paramref name="text"/> with matching terms wrapped in highlight tags, with ellipsis when truncated.</returns>
     public string GetBestFragment(string text, IReadOnlySet<string> queryTerms, int maxSnippetLength = 200)
-        => GetBestFragment(text, queryTerms, [], maxSnippetLength);
+        => GetBestFragment(text, queryTerms, [], maxSnippetLength, alsoAsWritten: true);
 
     /// <summary>Highlights the given terms, and every word that one of the patterns stands for.</summary>
-    internal string GetBestFragment(string text, IReadOnlySet<string> queryTerms, IReadOnlyList<TermPattern> patterns, int maxSnippetLength)
+    internal string GetBestFragment(string text, IReadOnlySet<string> queryTerms, IReadOnlyList<TermPattern> patterns, int maxSnippetLength, bool alsoAsWritten = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxSnippetLength);
         if (string.IsNullOrEmpty(text))
             return string.Empty;
 
-        // Scan for each query term directly in the text at word boundaries.
         var matches = new List<(int Start, int End)>();
+        if (queryTerms.Count == 0 && patterns.Count == 0)
+            return Snippet.Truncate(text, maxSnippetLength);
+        if (_analysis is not null)
+            _analysis.FindMatches(text, queryTerms, patterns, alsoAsWritten, matches);
+        else
+            FindInText(text, queryTerms, patterns, matches);
+        if (matches.Count == 0)
+            return Snippet.Truncate(text, maxSnippetLength);
+
+        // Of two matches at the same place, the longest is marked.
+        matches.Sort(static (a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : b.End.CompareTo(a.End));
+        return Snippet.Build(text, matches, Snippet.FindWindow(text, matches, maxSnippetLength), _preTag, _postTag);
+    }
+
+    /// <summary>Looks for the terms in the text itself, as whole words.</summary>
+    private void FindInText(string text, IReadOnlySet<string> queryTerms, IReadOnlyList<TermPattern> patterns, List<(int Start, int End)> matches)
+    {
         foreach (var term in queryTerms)
         {
             if (!string.IsNullOrEmpty(term) && !_stopWordFilter.IsStopWord(term.AsSpan()))
@@ -60,12 +89,6 @@ public sealed class Highlighter : IHighlighter
 
         if (patterns.Count > 0)
             FindPatternOccurrences(text, patterns, matches);
-        if (matches.Count == 0)
-            return Snippet.Truncate(text, maxSnippetLength);
-
-        // Of two matches at the same place, the longest is marked.
-        matches.Sort(static (a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : b.End.CompareTo(a.End));
-        return Snippet.Build(text, matches, Snippet.FindWindow(text, matches, maxSnippetLength), _preTag, _postTag);
     }
 
     /// <inheritdoc />

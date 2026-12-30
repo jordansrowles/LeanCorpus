@@ -40,7 +40,7 @@ public class SpatialNearestCompatibilityBenchmarks
     private string _indexPath = string.Empty;
     private MMapDirectory? _directory;
     private IndexSearcher? _searcher;
-    private MatchAllDocsQuery _query = new();
+    private readonly MatchAllDocsQuery _query = new();
 
     [GlobalSetup]
     public void Setup()
@@ -52,7 +52,7 @@ public class SpatialNearestCompatibilityBenchmarks
 
         SortField sort = SortField.GeoDistance("location", new GeoPoint(0, 0));
         TopDocs nearest = _searcher.Search(_query, TopN, sort);
-        TopDocs exhaustive = _searcher.Search(_query, TopN, [sort, SortField.DocId]);
+        TopDocs exhaustive = _searcher.Search(_query, TopN, sort, SortField.DocId);
         if (nearest.TotalHits != exhaustive.TotalHits
             || !nearest.ScoreDocs.Select(static hit => hit.DocId)
                 .SequenceEqual(exhaustive.ScoreDocs.Select(static hit => hit.DocId)))
@@ -76,7 +76,7 @@ public class SpatialNearestCompatibilityBenchmarks
     public int LeanCorpus_GeoNearest_Exhaustive()
     {
         SortField sort = SortField.GeoDistance("location", new GeoPoint(0, 0));
-        TopDocs result = _searcher!.Search(_query, TopN, [sort, SortField.DocId]);
+        TopDocs result = _searcher!.Search(_query, TopN, sort, SortField.DocId);
         return result.ScoreDocs.Length == 0 ? -1 : result.ScoreDocs[^1].DocId;
     }
 

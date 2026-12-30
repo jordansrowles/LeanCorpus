@@ -21,10 +21,6 @@ public static class WktReader
         {
             return new Parser(wkt, geo: true).ParseGeo();
         }
-        catch (FormatException)
-        {
-            throw;
-        }
         catch (ArgumentException exception)
         {
             throw new FormatException("The WKT geometry is invalid for the Geo coordinate model.", exception);
@@ -44,10 +40,6 @@ public static class WktReader
         try
         {
             return new Parser(wkt, geo: false).ParseXY();
-        }
-        catch (FormatException)
-        {
-            throw;
         }
         catch (ArgumentException exception)
         {

@@ -19,6 +19,13 @@ public sealed class SegmentInfoTests : IDisposable
         { "negative commit generation", new SegmentInfo { SegmentId = "seg_negative_commit_generation", CommitGeneration = -1 } },
         { "negative deletion generation", new SegmentInfo { SegmentId = "seg_negative_delete_generation", DelGeneration = -1 } },
         { "negative soft-delete timestamp", new SegmentInfo { SegmentId = "seg_negative_soft_delete", EarliestSoftDeleteTimestamp = -1 } },
+        { "invalid position contract", new SegmentInfo { SegmentId = "seg_position", PositionContract = 0 } },
+        { "blank codec extension", new SegmentInfo { SegmentId = "seg_extension", CodecBytes = new() { [" "] = 1 } } },
+        { "null vector field", new SegmentInfo { SegmentId = "seg_vector", VectorFields = [null!] } },
+        { "null spatial field", new SegmentInfo { SegmentId = "seg_spatial", SpatialFields = [null!] } },
+        { "shared vector files", new SegmentInfo { SegmentId = "seg_stem", VectorFields = [
+            new() { FieldName = "title", Dimension = 3, FileStem = "shared" },
+            new() { FieldName = "body", Dimension = 3, FileStem = "shared" }] } },
         { "empty field name", new SegmentInfo { SegmentId = "seg_empty_field_name", FieldNames = [""] } },
         { "duplicate field name", new SegmentInfo { SegmentId = "seg_duplicate_field_name", FieldNames = ["title", "title"] } },
         { "duplicate vector field name", new SegmentInfo { SegmentId = "seg_duplicate_vector", VectorFields = [new() { FieldName = "embedding", Dimension = 3 }, new() { FieldName = "embedding", Dimension = 3 }] } },

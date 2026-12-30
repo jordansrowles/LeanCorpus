@@ -245,7 +245,6 @@ internal sealed partial class StoredFieldsReader : IDisposable
         {
             fdtFrame?.Dispose();
             fdtInput.Dispose();
-            fdxInput.Dispose();
             throw;
         }
     }

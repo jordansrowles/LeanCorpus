@@ -94,7 +94,7 @@ internal static class ConsumerScenarioCatalog
                 ? ResolveInternalPackageClosure(repositoryRoot, byId, packageIds)
                 : [];
             var name = entry.ConsumerScenario == "compression"
-                ? $"compression-{entry.PackageId.Split('.').Last()}"
+                ? $"compression-{entry.PackageId.Split('.')[^1]}"
                 : implementation.Name;
             var kind = entry.ConsumerScenario == "compression" ? name : implementation.Kind;
 

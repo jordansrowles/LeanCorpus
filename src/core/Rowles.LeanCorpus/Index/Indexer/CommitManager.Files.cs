@@ -325,7 +325,10 @@ internal static partial class CommitManager
             if (!SegmentFileSet.MayBeGenerationFile(fileName) || !SegmentFileSet.TryGetOwnerCandidate(fileName, out string? owner))
                 continue;
             if (!deletionFiles.TryGetValue(owner, out var fileNames))
-                deletionFiles.Add(owner, fileNames = []);
+            {
+                fileNames = [];
+                deletionFiles.Add(owner, fileNames);
+            }
             fileNames.Add(fileName);
         }
 
@@ -336,19 +339,7 @@ internal static partial class CommitManager
             return;
 
         List<CommitData> commits = IndexRecovery.ReadRetainedCommits(directoryPath, includePrepared: true);
-        var snapshotsBySegment = new Dictionary<string, HashSet<int?>>(StringComparer.Ordinal);
-        foreach (IndexSnapshot snapshot in writer.HeldSnapshots)
-        {
-            foreach (SegmentDescriptor segment in snapshot.Segments)
-            {
-                if (!snapshotsBySegment.TryGetValue(segment.SegmentId, out var generations))
-                {
-                    generations = [];
-                    snapshotsBySegment.Add(segment.SegmentId, generations);
-                }
-                generations.Add(segment.DelGeneration);
-            }
-        }
+        var snapshotsBySegment = CollectSnapshotGenerations(writer.HeldSnapshots);
 
         foreach (SegmentInfo current in candidates)
         {
@@ -363,5 +354,23 @@ internal static partial class CommitManager
                     protectedGenerations,
                     "obsolete deletion generation cleanup");
         }
+    }
+
+    private static Dictionary<string, HashSet<int?>> CollectSnapshotGenerations(List<IndexSnapshot> snapshots)
+    {
+        var snapshotsBySegment = new Dictionary<string, HashSet<int?>>(StringComparer.Ordinal);
+        foreach (IndexSnapshot snapshot in snapshots)
+        {
+            foreach (SegmentDescriptor segment in snapshot.Segments)
+            {
+                if (!snapshotsBySegment.TryGetValue(segment.SegmentId, out var generations))
+                {
+                    generations = [];
+                    snapshotsBySegment.Add(segment.SegmentId, generations);
+                }
+                generations.Add(segment.DelGeneration);
+            }
+        }
+        return snapshotsBySegment;
     }
 }

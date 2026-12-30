@@ -27,6 +27,8 @@ internal static class FieldValueCodec
         ["lowercase"] = ["lowercase"],
         ["accent_folding"] = ["accent_folding"],
         ["lowercase_accent_folding"] = ["lowercase", "accent_folding"],
+        ["text_folding"] = ["text_folding"],
+        ["lowercase_text_folding"] = ["lowercase", "text_folding"],
     };
 
     private const DateTimeStyles UtcStyles = DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal;

@@ -173,7 +173,11 @@ public sealed class BrowserTestWorkflowContractTests
 
         foreach (string genericJob in new[] { genericLinux, genericWindows })
         {
-            Assert.Contains("test all --ci", genericJob, StringComparison.Ordinal);
+            // Each framework has its own job, so one slow machine does not push both past the time limit.
+            Assert.Equal(["net10.0", "net11.0"], GetFrameworkMatrix(genericJob));
+            Assert.Contains("test all --ci --framework '${{ matrix.framework }}'", genericJob, StringComparison.Ordinal);
+            Assert.Contains("test affected --range $env:CI_RANGE --framework '${{ matrix.framework }}'", genericJob, StringComparison.Ordinal);
+            Assert.Contains("${{ matrix.framework }}-test-results", genericJob, StringComparison.Ordinal);
             Assert.DoesNotContain("server-orchard-functional", genericJob, StringComparison.Ordinal);
             Assert.DoesNotContain("server-studio-functional", genericJob, StringComparison.Ordinal);
             Assert.DoesNotContain("Install Playwright", genericJob, StringComparison.OrdinalIgnoreCase);

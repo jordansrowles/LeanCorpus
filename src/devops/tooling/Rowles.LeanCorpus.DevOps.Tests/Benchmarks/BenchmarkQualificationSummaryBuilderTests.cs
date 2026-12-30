@@ -91,13 +91,14 @@ public sealed class BenchmarkQualificationSummaryBuilderTests
         var exits = new Dictionary<string, string?>
         {
             ["SHARD1_EXIT"] = "0",
-            ["SHARD2_EXIT"] = "0",
+            ["SHARD2_EXIT"] = "invalid",
             ["SHARD4_EXIT"] = "130"
         };
 
         BenchmarkQualificationSummaryDocument summary = BenchmarkQualificationSummaryBuilder.Build(
             reports, SourceCommit, planOnly: false, expectedRunCount: 5, exits);
 
+        Assert.Contains("SHARD2_EXIT (invalid exit code)", summary.FailedShards);
         Assert.Contains(summary.FailedShards, value => value == "SHARD3_EXIT (missing)");
         Assert.Contains(summary.FailedShards, value => value == "SHARD4_EXIT (130)");
         Assert.Contains(summary.FailureReasons, value => value == "Expected 5 run reports but collected 4.");

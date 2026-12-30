@@ -108,8 +108,9 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
                 return -1;
             try
             {
-                return _lazyMode ? _blockEnum.DocId
-                    : (_index >= 0 && _index < _count ? _docIds![_index] : -1);
+                if (_lazyMode)
+                    return _blockEnum.DocId;
+                return _index >= 0 && _index < _count ? _docIds![_index] : -1;
             }
             finally
             {
@@ -126,8 +127,9 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
                 return 1;
             try
             {
-                return _lazyMode ? (_blockEnum.IsExhausted ? 1 : _blockEnum.Freq)
-                    : (_index >= 0 && _index < _count && _freqs is not null ? _freqs[_index] : 1);
+                if (_lazyMode)
+                    return _blockEnum.IsExhausted ? 1 : _blockEnum.Freq;
+                return _index >= 0 && _index < _count && _freqs is not null ? _freqs[_index] : 1;
             }
             finally
             {
@@ -360,7 +362,9 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
             return;
         try
         {
-            if (_lazyMode) _blockEnum.Reset(); _index = -1;
+            if (_lazyMode)
+                _blockEnum.Reset();
+            _index = -1;
         }
         finally
         {

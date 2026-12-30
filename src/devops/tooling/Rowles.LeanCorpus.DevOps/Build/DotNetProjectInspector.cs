@@ -46,7 +46,7 @@ internal interface IDotNetProjectInspector
 
 internal sealed class DotNetProjectInspector(IProcessRunner processRunner, string dotnetExecutable = "dotnet") : IDotNetProjectInspector
 {
-    private static readonly object RegistrationGate = new();
+    private static readonly System.Threading.Lock RegistrationGate = new();
     private static string? _registeredSdkDirectory;
 
     public async Task<SolutionInspectionResult> InspectSolutionAsync(CheckoutIdentity checkout, string runDirectory, CancellationToken cancellationToken)

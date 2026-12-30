@@ -28,6 +28,13 @@ public sealed class BenchmarkCaseWarningTests
             Assert.False(warnings.ContainsKey("A.'two': DefaultJob"));
             // Two rows of the same name keep the warnings of both.
             Assert.Equal(["BimodalDistribution", "NoCanonicalStatistics"], warnings["A.'three': DefaultJob"]);
+
+            File.WriteAllText(path, """{"suites":[{"benchmarks":[{"displayInfo":"A","warnings":[{"code":42}]}]}]}""");
+            Assert.Empty(BenchmarkCaseCoverage.ReadCaseWarnings(path));
+            File.WriteAllText(path, """
+                {"suites":[null,{"benchmarks":[null,{"displayInfo":"A","warnings":[null,{"code":42},{"code":"Valid"}]}]}]}
+                """);
+            Assert.Equal(["Valid"], BenchmarkCaseCoverage.ReadCaseWarnings(path)["A"]);
             Assert.Empty(BenchmarkCaseCoverage.ReadCaseWarnings(path + ".missing"));
         }
         finally

@@ -40,7 +40,7 @@ public sealed class AnalysisChainIndexingTests
         static () => new MetaphoneFilter(), static () => new PhoneticAlternatesFilter(), static () => new WordDelimiterFilter(),
         static () => new PatternReplaceFilter("[aeiou]+", string.Empty), static () => new SynonymGraphFilter(Synonyms()),
         static () => new CachingTokenFilter(), static () => new KeepWordFilter(["the", "wi", "fi", "red"]),
-        static () => new ShingleFilter(2, 3), static () => new KeywordMarkerFilter(["the"]), static () => new AccentFoldingFilter(),
+        static () => new ShingleFilter(2, 3), static () => new KeywordMarkerFilter(["the"]), static () => new TextFoldingFilter(TextFolding.AccentsOnly),
         static () => new ClassicFilter(), static () => new DecimalDigitFilter(), static () => new FlattenGraphFilter(),
         static () => new ReverseStringFilter(), static () => new UniqueTokenFilter(),
     ];

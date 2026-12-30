@@ -105,12 +105,13 @@ internal sealed record BenchmarkComparisonSourceReport(
             int? profileVersion = GetInt32(dataset, "profileVersion");
             if (string.IsNullOrWhiteSpace(profileId))
                 continue;
-            string versionedId = profileVersion is { } version
-                ? profileId.EndsWith($"-v{version.ToString(CultureInfo.InvariantCulture)}", StringComparison.Ordinal)
-                    ? profileId
-                    : $"{profileId}-v{version.ToString(CultureInfo.InvariantCulture)}"
-                : profileId;
-            profiles.Add(versionedId);
+            if (profileVersion is { } version)
+            {
+                string suffix = $"-v{version.ToString(CultureInfo.InvariantCulture)}";
+                if (!profileId.EndsWith(suffix, StringComparison.Ordinal))
+                    profileId += suffix;
+            }
+            profiles.Add(profileId);
         }
 
         return profiles.ToArray();
@@ -386,42 +387,7 @@ internal static class BenchmarkComparisonAssessor
 
             foreach (string variant in variants)
             {
-                var reasons = new SortedSet<string>(StringComparer.Ordinal);
-                if (families.Length != 2 || families.Select(static family => family.EngineId).Distinct(StringComparer.Ordinal).Count() != 2)
-                    reasons.Add("ComparisonGroupMustHaveTwoEngines");
-                ValidateFamilyParity(families, reasons);
-
-                MatchedCase[][] selected = matched
-                    .Select(cases => cases.Where(item => item.ParameterKey == variant).ToArray())
-                    .ToArray();
-                if (selected.Length != 2)
-                {
-                    reasons.Add("ComparisonGroupMustHaveTwoEngines");
-                    comparisons.Add(BuildPair(group.Key, variant, families, null, null, reasons));
-                    continue;
-                }
-
-                foreach (MatchedCase[] familyCases in selected)
-                {
-                    if (familyCases.Length == 0)
-                        reasons.Add("MissingCaseRows");
-                    else if (familyCases.Length > 1)
-                        reasons.Add("DuplicateCaseRows");
-                }
-
-                if (selected.Any(static familyCases => familyCases.Length != 1))
-                {
-                    comparisons.Add(BuildPair(group.Key, variant, families,
-                        selected[0].Length == 1 ? selected[0][0] : null,
-                        selected[1].Length == 1 ? selected[1][0] : null,
-                        reasons));
-                    continue;
-                }
-
-                MatchedCase left = selected[0][0];
-                MatchedCase right = selected[1][0];
-                ValidatePair(evidence, families[0], families[1], left, right, reasons);
-                comparisons.Add(BuildPair(group.Key, variant, families, left, right, reasons));
+                comparisons.Add(AssessVariant(evidence, group.Key, variant, families, matched));
             }
         }
 
@@ -447,6 +413,46 @@ internal static class BenchmarkComparisonAssessor
         };
     }
 
+    private static BenchmarkComparisonPairAssessment AssessVariant(
+        BenchmarkComparisonEvidence evidence, string groupKey, string variant,
+        BenchmarkCaseConfiguration[] families, List<MatchedCase>[] matched)
+    {
+        var reasons = new SortedSet<string>(StringComparer.Ordinal);
+        if (families.Length != 2 || families.Select(static family => family.EngineId).Distinct(StringComparer.Ordinal).Count() != 2)
+            reasons.Add("ComparisonGroupMustHaveTwoEngines");
+        ValidateFamilyParity(families, reasons);
+
+        MatchedCase[][] selected = matched
+            .Select(cases => cases.Where(item => item.ParameterKey == variant).ToArray())
+            .ToArray();
+        if (selected.Length != 2)
+        {
+            reasons.Add("ComparisonGroupMustHaveTwoEngines");
+            return BuildPair(groupKey, variant, families, null, null, reasons);
+        }
+
+        foreach (MatchedCase[] familyCases in selected)
+        {
+            if (familyCases.Length == 0)
+                reasons.Add("MissingCaseRows");
+            else if (familyCases.Length > 1)
+                reasons.Add("DuplicateCaseRows");
+        }
+
+        if (selected.Any(static familyCases => familyCases.Length != 1))
+        {
+            return BuildPair(groupKey, variant, families,
+                selected[0].Length == 1 ? selected[0][0] : null,
+                selected[1].Length == 1 ? selected[1][0] : null,
+                reasons);
+        }
+
+        MatchedCase left = selected[0][0];
+        MatchedCase right = selected[1][0];
+        ValidatePair(evidence, families[0], families[1], left, right, reasons);
+        return BuildPair(groupKey, variant, families, left, right, reasons);
+    }
+
     /// <summary>
     /// Names the candidate families and parameter mismatches of a group whose class and methods ran
     /// but whose reviewed parameter values did not, such as a 20,000-document family in a 100,000 run.
@@ -463,7 +469,7 @@ internal static class BenchmarkComparisonAssessor
         {
             foreach (BenchmarkComparisonCase row in reports.SelectMany(static report => report.Rows))
             {
-                if (!row.TypeName.Split('.').Last().Equals(family.BenchmarkClass, StringComparison.Ordinal) ||
+                if (!row.TypeName.Split('.')[^1].Equals(family.BenchmarkClass, StringComparison.Ordinal) ||
                     !(family.BenchmarkMethods.Contains(row.MethodName, StringComparer.Ordinal) || family.MethodAliases.Contains(row.MethodName, StringComparer.Ordinal)))
                     continue;
                 candidateRan = true;
@@ -506,7 +512,7 @@ internal static class BenchmarkComparisonAssessor
 
     private static bool MatchesFamily(BenchmarkComparisonCase row, BenchmarkCaseConfiguration family)
     {
-        string shortTypeName = row.TypeName.Split('.').Last();
+        string shortTypeName = row.TypeName.Split('.')[^1];
         if (!shortTypeName.Equals(family.BenchmarkClass, StringComparison.Ordinal) ||
             !(family.BenchmarkMethods.Contains(row.MethodName, StringComparer.Ordinal) || family.MethodAliases.Contains(row.MethodName, StringComparer.Ordinal)))
             return false;
@@ -701,7 +707,7 @@ internal static class BenchmarkComparisonAssessor
         if (string.IsNullOrWhiteSpace(proof.ProofId) || string.IsNullOrWhiteSpace(proof.FixtureId) ||
             !BenchmarkRunIdentityValidator.IsSha256(proof.DigestSha256))
             reasons.Add("SemanticProofIncomplete");
-        if (!string.Equals(proof.TypeName, row.TypeName.Split('.').Last(), StringComparison.Ordinal) ||
+        if (!string.Equals(proof.TypeName, row.TypeName.Split('.')[^1], StringComparison.Ordinal) ||
             !proof.Methods.Contains(row.MethodName, StringComparer.Ordinal) ||
             !MapsEqual(proof.Parameters, row.Parameters))
             reasons.Add("SemanticProofCaseMismatch");
@@ -726,11 +732,11 @@ internal static class BenchmarkComparisonAssessor
             leftMean > 0 && rightMean > 0 && double.IsFinite(leftMean) && double.IsFinite(rightMean))
             ratio = leftMean / rightMean;
         bool eligible = ratio is not null;
-        string state = eligible
-            ? "Qualified"
-            : left is not null && right is not null && reasons.Count > 0 && reasons.All(StatisticalReasons.Contains)
-                ? "Directional"
-                : "Unqualified";
+        string state = "Unqualified";
+        if (eligible)
+            state = "Qualified";
+        else if (left is not null && right is not null && reasons.Count > 0 && reasons.All(StatisticalReasons.Contains))
+            state = "Directional";
         var cases = new List<BenchmarkComparisonCaseSummary>();
         foreach ((MatchedCase? matched, BenchmarkCaseConfiguration? family) in new[] { (left, families.ElementAtOrDefault(0)), (right, families.ElementAtOrDefault(1)) })
         {

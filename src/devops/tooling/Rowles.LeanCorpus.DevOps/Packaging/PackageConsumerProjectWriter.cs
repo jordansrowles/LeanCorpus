@@ -143,7 +143,7 @@ internal static class PackageConsumerProjectWriter
             return ReadEmbeddedAsset($"ConsumerSources.{scenario.Kind}.cs.txt");
         }
 
-        var codec = scenario.PackageId.Split('.').Last();
+        var codec = scenario.PackageId.Split('.')[^1];
         if (!packageIndex.Packages.TryGetValue(scenario.CorePackageId, out var core) || !packageIndex.Packages.TryGetValue(scenario.PackageId, out var optional))
         {
             throw new InvalidDataException($"Compression consumer is missing package manifest metadata for Core or {scenario.PackageId}.");

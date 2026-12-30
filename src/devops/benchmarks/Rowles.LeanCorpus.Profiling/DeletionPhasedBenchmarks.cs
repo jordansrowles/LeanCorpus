@@ -30,8 +30,8 @@ public class DeletionPhasedBenchmarks
     private int _deleteCount;
     private ActivityListener? _listener;
     private readonly Lock _phaseLock = new();
-    private Dictionary<string, TimeSpan> _phaseTimings = new(StringComparer.Ordinal);
-    private Dictionary<string, int> _phaseCounts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TimeSpan> _phaseTimings = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _phaseCounts = new(StringComparer.Ordinal);
 
     // These are set in IterationSetup and cleaned up in IterationCleanup.
     private string _indexPath = string.Empty;

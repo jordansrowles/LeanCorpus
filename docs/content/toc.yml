@@ -337,7 +337,7 @@
         - name: Rowles.NativeABI
           href: changelog/native/unreleased.md
         - name: LeanCorpus.OrchardCore.Search
-          href: changelog/orchard/1.0.0-preview.2 - 2026-12-20.md
+          href: changelog/orchard/1.0.0-preview.3 - 2026-12-30.md
         - name: Community Server
           href: changelog/server/unreleased.md
         - name: LeanCorpus DevOps

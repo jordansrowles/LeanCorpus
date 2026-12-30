@@ -76,9 +76,6 @@ public sealed partial class IndexWriter : IDisposable
     // Snapshot state
     private readonly List<IndexSnapshot> _heldSnapshots = [];
 
-    // DWPT state
-    private DocumentsWriterPerThread[]? _dwptPool;
-
     // Detached flush state
     private readonly FlushCoordinator _flushCoordinator;
     private int _activeFlushCount;

@@ -240,6 +240,6 @@ internal sealed class ServerService(
         }
     }
 
-    private ServerStartResult Failure(OutcomeKind outcome, string message, string? details = null)
+    private static ServerStartResult Failure(OutcomeKind outcome, string message, string? details = null)
         => new(new CommandResult(outcome, message, Details: details), null, null, [], null);
 }

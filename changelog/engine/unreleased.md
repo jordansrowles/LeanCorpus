@@ -45,3 +45,4 @@
 
 - **Breaking:** `IndexWriterConfig.PostingsSkipInterval`, `IndexWriterConfig.AnalyserInternCacheSize`, their `IndexWriterDefaultOptions` counterparts, `SegmentMerger.DefaultSkipInterval` and the `skipInterval` constructor parameters of `SegmentMerger`. They had no effect and were deprecated in 4.3.0; delete them from your code.
 - **Breaking:** `StringDocValues`, `StringField.DocValues` and the `docValues` and `storeDocValues` constructor parameters of `StringField`, `Int64Field`, `NumericField` and `TextField`; declare `FieldMapping.Usage` instead. ([23a498971](https://github.com/jordansrowles/LeanCorpus/commit/23a498971cabde85e87eccd55b04cc0a0c475a2f))
+- **Breaking:** `AccentFoldingFilter`, deprecated in 4.5.0. Use `new TextFoldingFilter(TextFolding.AccentsOnly)`, which gives the same terms, so an index stays usable. `TextFolding.General` is better for a new index. (LINK)

@@ -142,7 +142,10 @@ public sealed class MultiReader : IDisposable
             foreach (var facet in searcher.SearchWithFacets(query, searcher.Stats.TotalDocCount, facetFields).Facets)
             {
                 if (!counts.TryGetValue(facet.FieldName, out var fieldCounts))
-                    counts.Add(facet.FieldName, fieldCounts = new Dictionary<string, int>(StringComparer.Ordinal));
+                {
+                    fieldCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+                    counts.Add(facet.FieldName, fieldCounts);
+                }
                 foreach (var bucket in facet.Buckets)
                     fieldCounts[bucket.Value] = fieldCounts.GetValueOrDefault(bucket.Value) + bucket.Count;
             }

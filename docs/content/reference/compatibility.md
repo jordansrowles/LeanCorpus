@@ -36,7 +36,7 @@ Versions marked *unreleased* are in development and can change before release.
 | `LeanCorpus.Chinese`, `.Japanese`, `.Korean`, `.SouthEastAsian` | Not available | Not available | 1.0.0 | 1.0.0 | 1.0.0 | 1.0.0 | 1.0.0 |
 | `LeanCorpus.Options` | Not available | Not available | Not available | 1.0.0-preview.1 | 1.0.0-preview.2 | 1.0.0-preview.2 | Unreleased |
 | `LeanCorpus.DI` | Not available | Not available | Not available | 1.0.0-preview.1 | 1.0.0-preview.1 | 1.0.0-preview.2 | Unreleased |
-| `LeanCorpus.OrchardCore.Search` | Not available | Not available | Not available | 1.0.0-preview.2 | Not available | 1.0.0-preview.3, not released yet | Unreleased |
+| `LeanCorpus.OrchardCore.Search` | Not available | Not available | Not available | 1.0.0-preview.2 | Not available | 1.0.0-preview.3 | Unreleased |
 
 - **Rowles.Text** has no package dependency on LeanCorpus. LeanCorpus builds the
   same analysis source into its own assembly

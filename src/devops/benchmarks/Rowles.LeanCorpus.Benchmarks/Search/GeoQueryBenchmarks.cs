@@ -63,8 +63,6 @@ public class GeoQueryBenchmarks
     private MMapDirectory? _luceneDirectory;
     private DirectoryReader? _luceneReader;
     private LuceneIndexSearcher? _luceneSearcher;
-    private SpatialContext? _spatialContext;
-    private RecursivePrefixTreeStrategy? _spatialStrategy;
     private Lucene.Net.Search.Filter? _luceneDistanceFilter;
     private Lucene.Net.Search.Filter? _luceneBoundingBoxFilter;
 
@@ -138,10 +136,10 @@ public class GeoQueryBenchmarks
         _luceneDirectory = new MMapDirectory(new System.IO.DirectoryInfo(_luceneIndexPath));
         var analyser = new StandardAnalyzer(LuceneVersion.LUCENE_48);
 
-        _spatialContext = SpatialContext.Geo;
-        _spatialStrategy = new RecursivePrefixTreeStrategy(
-            new GeohashPrefixTree(_spatialContext, maxLevels: 11), "location");
-        _spatialStrategy.DistErrPct = 0;
+        var spatialContext = SpatialContext.Geo;
+        var spatialStrategy = new RecursivePrefixTreeStrategy(
+            new GeohashPrefixTree(spatialContext, maxLevels: 11), "location");
+        spatialStrategy.DistErrPct = 0;
 
         using var writer = new Lucene.Net.Index.IndexWriter(
             _luceneDirectory,
@@ -151,10 +149,10 @@ public class GeoQueryBenchmarks
         {
             double lat = records[i].LatitudeE6 / 1_000_000d;
             double lon = records[i].LongitudeE6 / 1_000_000d;
-            var pt = _spatialContext.MakePoint(lon, lat);
+            var pt = spatialContext.MakePoint(lon, lat);
             var doc = new LuceneDocument();
             doc.Add(new LuceneStoredField("id", records[i].Id));
-            foreach (var field in _spatialStrategy.CreateIndexableFields(pt))
+            foreach (var field in spatialStrategy.CreateIndexableFields(pt))
                 doc.Add(field);
             writer.AddDocument(doc);
         }
@@ -162,10 +160,10 @@ public class GeoQueryBenchmarks
         _luceneReader = LuceneDirectoryReader.Open(_luceneDirectory);
         BenchmarkFixtureEvidence.RecordLucene(TopologyFixture, _luceneDirectory!, _luceneReader);
         _luceneSearcher = new LuceneIndexSearcher(_luceneReader);
-        _luceneDistanceFilter = _spatialStrategy.MakeFilter(
-            CreateLuceneDistanceArgs(_spatialContext, LeanDistanceQuery));
-        _luceneBoundingBoxFilter = _spatialStrategy.MakeFilter(
-            CreateLuceneBoundingBoxArgs(_spatialContext, LeanBoundingBoxQuery));
+        _luceneDistanceFilter = spatialStrategy.MakeFilter(
+            CreateLuceneDistanceArgs(spatialContext, LeanDistanceQuery));
+        _luceneBoundingBoxFilter = spatialStrategy.MakeFilter(
+            CreateLuceneBoundingBoxArgs(spatialContext, LeanBoundingBoxQuery));
     }
 
     private void BuildLeanIndex(SearchRecord[] records)

@@ -39,7 +39,7 @@ public static partial class IndexBackup
             FileOpenRetry.CreateDirectory(retired);
             foreach (string path in previous.OrderBy(static path => Path.GetFileName(path) == ManifestFileName ? 0 : 1))
                 MoveEntry(path, retired, moved);
-            foreach (string path in FileOpenRetry.EnumerateFiles(finished).ToList().OrderBy(static path => Path.GetFileName(path) == ManifestFileName ? 1 : 0))
+            foreach (string path in FileOpenRetry.EnumerateFiles(finished).OrderBy(static path => Path.GetFileName(path) == ManifestFileName ? 1 : 0))
                 MoveEntry(path, backupDirectory, moved);
             DirectoryFsync.Sync(backupDirectory, strict: true);
         }

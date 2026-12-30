@@ -27,7 +27,8 @@ internal static class AnalysisComponentRegistry
     private static readonly FrozenDictionary<string, Func<ISpanTokenFilter>> TokenFilters = new Dictionary<string, Func<ISpanTokenFilter>>(StringComparer.Ordinal)
     {
         ["lowercase"] = static () => new LowercaseFilter(),
-        ["accent_folding"] = static () => new AccentFoldingFilter(),
+        ["accent_folding"] = static () => new TextFoldingFilter(TextFolding.AccentsOnly),
+        ["text_folding"] = static () => new TextFoldingFilter(),
         ["stop"] = static () => new StopWordFilter(),
         ["porter_stem"] = static () => new PorterStemmerFilter(),
         ["unique"] = static () => new UniqueTokenFilter(),

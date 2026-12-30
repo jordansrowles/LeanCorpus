@@ -79,7 +79,7 @@ public sealed class SnowballWorkspaceTests
 
         var written = copy.WriteCodeOnly();
 
-        Assert.Equal(9, written.Count);
+        Assert.Equal(18, written.Count);
         Assert.DoesNotContain(SnowballWorkspace.IdentitiesFile, written);
         Assert.All(written, name => Assert.Equal(
             File.ReadAllText(Path.Combine(checkedIn, name)).ReplaceLineEndings("\n"),

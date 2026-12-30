@@ -1,8 +1,10 @@
 using System.Security.Cryptography;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
+using Rowles.LeanCorpus.Index;
 using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Index.Inspection;
+using Rowles.LeanCorpus.Search;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
@@ -68,5 +70,62 @@ public sealed class IndexInspectorTests : IClassFixture<TestDirectoryFixture>
         Assert.Contains(inspected.DocValues, static value => value.FieldName == "price" && value.Kind == "numeric");
         Assert.Equal(2, inspected.Vectors["embedding"].Count);
         Assert.Throws<ArgumentOutOfRangeException>(() => inspector.GetDocument(1));
+    }
+
+    [Fact]
+    public void GetFields_CountsOnlyLiveValuesAndTermFrequencies()
+    {
+        using var inspector = new IndexInspector(CreateIndexWithDeletion("inspector-fields"));
+        var fields = inspector.GetFields();
+        var body = Assert.Single(fields, static field => field.Name == "body");
+        Assert.Equal(1, body.DocumentCount);
+        Assert.Equal(2, body.TotalTermFrequency);
+        Assert.True(body.HasTermVectors);
+        var old = Assert.Single(fields, static field => field.Name == "old");
+        Assert.Equal(0, old.DocumentCount);
+        Assert.Equal(0, old.TotalTermFrequency);
+        Assert.False(old.Stored);
+        Assert.False(old.HasTermVectors);
+    }
+
+    [Fact]
+    public void GetDocument_ReportsCommittedDeletion()
+    {
+        using var inspector = new IndexInspector(CreateIndexWithDeletion("inspector-document"));
+        Assert.False(inspector.GetDocument(0).IsLive);
+        Assert.True(inspector.GetDocument(1).IsLive);
+        Assert.Equal(1, inspector.Overview.LiveDocumentCount);
+    }
+
+    [Fact]
+    public void HandleInspector_OverviewCountsOnlyLiveDocuments()
+    {
+        string path = CreateIndexWithDeletion("inspector-handle");
+        using var handle = LeanCorpusIndexHandle.Open(path, new() { Mode = LeanCorpusIndexOpenMode.ReadOnly });
+        using var inspector = handle.OpenInspector();
+        Assert.False(inspector.GetDocument(0).IsLive);
+        Assert.Equal(1, inspector.Overview.LiveDocumentCount);
+    }
+
+    private string CreateIndexWithDeletion(string name)
+    {
+        string path = Path.Combine(_fixture.Path, name);
+        Directory.CreateDirectory(path);
+        using (var directory = new MMapDirectory(path))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { StoreTermVectors = true }))
+        {
+            var removed = new LeanDocument();
+            removed.Add(new TextField("body", "remove word", stored: true));
+            removed.Add(new TextField("old", "gone", stored: true));
+            writer.AddDocument(removed);
+            var kept = new LeanDocument();
+            kept.Add(new TextField("body", "word word", stored: true));
+            writer.AddDocument(kept);
+            writer.Commit();
+            writer.DeleteDocuments(new TermQuery("body", "remove"));
+            writer.Commit();
+        }
+
+        return path;
     }
 }

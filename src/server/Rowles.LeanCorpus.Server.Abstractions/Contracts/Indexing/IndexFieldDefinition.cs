@@ -19,7 +19,7 @@ namespace Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 /// <param name="DateResolution">The precision a DateTime field keeps.</param>
 /// <param name="Normaliser">
 /// For keyword fields, a normaliser applied to indexed values and query terms: <c>lowercase</c>,
-/// <c>accent_folding</c>, <c>lowercase_accent_folding</c>, or the name of a schema analysis chain that uses the
+/// <c>accent_folding</c>, <c>lowercase_accent_folding</c>, <c>text_folding</c>, <c>lowercase_text_folding</c>, or the name of a schema analysis chain that uses the
 /// <c>keyword</c> tokeniser.
 /// </param>
 /// <param name="DocValues">

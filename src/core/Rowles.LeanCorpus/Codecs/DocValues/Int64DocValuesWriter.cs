@@ -45,16 +45,7 @@ internal static class Int64DocValuesWriter
 
         if (presenceSet is not null && presenceSet.Count < docCount)
         {
-            var bitmap = new RoaringBitmap();
-            foreach (int docId in presenceSet)
-                bitmap.Add(docId);
-            using var ms = new MemoryStream();
-            using var bwt = new BinaryWriter(ms, Encoding.UTF8, leaveOpen: true);
-            bitmap.Serialise(bwt);
-            bwt.Flush();
-            int bitmapLen = (int)ms.Length;
-            bw.WriteInt32(bitmapLen);
-            bw.WriteBytes(ms.GetBuffer(), 0, bitmapLen);
+            WritePresenceBitmap(bw, presenceSet);
         }
         else
         {
@@ -102,5 +93,19 @@ internal static class Int64DocValuesWriter
         }
         if (accBits > 0)
             bw.WriteByte(accum);
+    }
+
+    private static void WritePresenceBitmap(IBufferWriter<byte> bw, IReadOnlyCollection<int> presenceSet)
+    {
+        var bitmap = new RoaringBitmap();
+        foreach (int docId in presenceSet)
+            bitmap.Add(docId);
+        using var ms = new MemoryStream();
+        using var bwt = new BinaryWriter(ms, Encoding.UTF8, leaveOpen: true);
+        bitmap.Serialise(bwt);
+        bwt.Flush();
+        int bitmapLen = (int)ms.Length;
+        bw.WriteInt32(bitmapLen);
+        bw.WriteBytes(ms.GetBuffer(), 0, bitmapLen);
     }
 }

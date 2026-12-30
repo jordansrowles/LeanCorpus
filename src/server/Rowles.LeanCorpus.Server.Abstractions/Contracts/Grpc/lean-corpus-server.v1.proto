@@ -189,7 +189,8 @@ message FieldDefinition {
   // DateTime fields: unset for ISO 8601, "epoch_millis", "epoch_seconds" or a custom .NET exact format.
   optional string date_format = 9;
   DateResolution date_resolution = 10;
-  // Keyword fields: "lowercase", "accent_folding", "lowercase_accent_folding" or a keyword-tokeniser analysis chain.
+  // Keyword fields: "lowercase", "accent_folding", "lowercase_accent_folding", "text_folding",
+  // "lowercase_text_folding" or a keyword-tokeniser analysis chain.
   optional string normaliser = 11;
   // Keyword, Boolean, numeric and date fields: unset keeps doc values on.
   optional bool doc_values = 12;

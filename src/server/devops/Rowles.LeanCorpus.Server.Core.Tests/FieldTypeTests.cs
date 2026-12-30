@@ -136,6 +136,24 @@ public sealed class FieldTypeTests
     }
 
     [Fact]
+    public async Task TextFoldingNormalisersAlsoFoldLettersWithoutAnAccent()
+    {
+        await using IndexScope scope = await IndexScope.OpenAsync(
+        [
+            new IndexFieldDefinition("city", IndexFieldType.Keyword, true, true, Normaliser: "lowercase_text_folding"),
+            new IndexFieldDefinition("exact", IndexFieldType.Keyword, true, true, Normaliser: "text_folding"),
+            new IndexFieldDefinition("accents", IndexFieldType.Keyword, true, true, Normaliser: "lowercase_accent_folding"),
+        ]);
+        await scope.IndexAsync(("a", """{"city":"Łódź","exact":"Łódź","accents":"Łódź"}"""));
+
+        Assert.Equal(["a"], await scope.IdsAsync(new TermQueryDefinition("city", "LODZ")));
+        Assert.Equal(["a"], await scope.IdsAsync(new TermQueryDefinition("exact", "Lodz")));
+        Assert.Empty(await scope.IdsAsync(new TermQueryDefinition("exact", "lodz")));
+        Assert.Empty(await scope.IdsAsync(new TermQueryDefinition("accents", "lodz")));
+        Assert.Equal(["a"], await scope.IdsAsync(new TermQueryDefinition("accents", "łodz")));
+    }
+
+    [Fact]
     public async Task FieldsWithoutDocValuesCannotBeSortedOrFaceted()
     {
         await using IndexScope scope = await IndexScope.OpenAsync(

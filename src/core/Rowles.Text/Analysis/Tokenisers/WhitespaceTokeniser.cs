@@ -30,7 +30,7 @@ public sealed class WhitespaceTokeniser : IShareableSpanTokeniser
     /// </summary>
     /// <param name="input">The text to tokenise.</param>
     /// <param name="offsets">The list to populate. Cleared before use.</param>
-    internal void TokeniseOffsets(ReadOnlySpan<char> input, List<(int Start, int End)> offsets)
+    internal static void TokeniseOffsets(ReadOnlySpan<char> input, List<(int Start, int End)> offsets)
     {
         offsets.Clear();
         int i = 0;

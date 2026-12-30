@@ -22,7 +22,7 @@ internal static class IndexInspectionRenderer
         grid.AddRow("Geo fields", Yes(value.HasGeo));
         grid.AddRow("Compound segments", value.CompoundSegmentCount.ToString("N0"));
         grid.AddRow("Orphan files", value.OrphanFileCount.ToString("N0"));
-        grid.AddRow("Format", value.HasUnsupportedFutureFormat ? "future format" : value.HasUnknownFormat ? "unknown format" : value.HasOutdatedCodec ? "readable, outdated codec" : "current");
+        grid.AddRow("Format", FormatStatus(value));
         console.Write(new Panel(grid).Header("LeanCorpus index overview", Justify.Left).Border(BoxBorder.Rounded));
     }
 
@@ -84,6 +84,21 @@ internal static class IndexInspectionRenderer
         console.Write(tree);
     }
 
+    private static string FormatStatus(IndexInspectionOverview value) => value switch
+    {
+        { HasUnsupportedFutureFormat: true } => "future format",
+        { HasUnknownFormat: true } => "unknown format",
+        { HasOutdatedCodec: true } => "readable, outdated codec",
+        _ => "current"
+    };
+
+    private static string CompoundStatus(bool? compound) => compound switch
+    {
+        true => "compound",
+        false => "loose",
+        null => "compound unknown"
+    };
+
     internal static void WriteOverview(TextWriter writer, IndexInspectionOverview value)
     {
         writer.WriteLine($"Index: {value.DirectoryPath}");
@@ -93,13 +108,13 @@ internal static class IndexInspectionRenderer
         writer.WriteLine($"Files: {value.FileCount}, {FormatBytes(value.TotalSizeBytes)}");
         writer.WriteLine($"Vectors: {Yes(value.HasVectors)}, HNSW: {Yes(value.HasHnsw)}, vector graph: {Yes(value.HasVectorGraph)}, facets: {Yes(value.HasOrdinalDocValues)}, geo: {Yes(value.HasGeo)}");
         writer.WriteLine($"Compound segments: {value.CompoundSegmentCount}; orphan files: {value.OrphanFileCount}");
-        writer.WriteLine($"Format: {(value.HasUnsupportedFutureFormat ? "future format" : value.HasUnknownFormat ? "unknown format" : value.HasOutdatedCodec ? "readable, outdated codec" : "current")}");
+        writer.WriteLine($"Format: {FormatStatus(value)}");
     }
 
     internal static void WriteSegments(TextWriter writer, IReadOnlyList<IndexInspectionSegment> segments)
     {
         foreach (IndexInspectionSegment segment in segments)
-            writer.WriteLine($"{segment.SegmentId}: {Value(segment.LiveDocumentCount)} live / {Value(segment.DocumentCount)} docs; generation {Value(segment.CommitGeneration)}; {FormatBytes(segment.TotalSizeBytes)}; {(segment.IsCompound is null ? "compound unknown" : segment.IsCompound.Value ? "compound" : "loose")}; {segment.Files.Count} files; {segment.MissingFiles.Count + segment.Warnings.Count} warnings");
+            writer.WriteLine($"{segment.SegmentId}: {Value(segment.LiveDocumentCount)} live / {Value(segment.DocumentCount)} docs; generation {Value(segment.CommitGeneration)}; {FormatBytes(segment.TotalSizeBytes)}; {CompoundStatus(segment.IsCompound)}; {segment.Files.Count} files; {segment.MissingFiles.Count + segment.Warnings.Count} warnings");
     }
 
     internal static void WriteFields(TextWriter writer, IReadOnlyList<IndexInspectionField> fields)

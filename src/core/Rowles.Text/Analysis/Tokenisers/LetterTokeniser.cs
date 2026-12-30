@@ -16,7 +16,7 @@ public sealed class LetterTokeniser : IShareableSpanTokeniser
     }
 
     /// <summary>Emits source offsets without materialising token text.</summary>
-    internal void TokeniseOffsets(ReadOnlySpan<char> input, List<(int Start, int End)> offsets)
+    internal static void TokeniseOffsets(ReadOnlySpan<char> input, List<(int Start, int End)> offsets)
     {
         offsets.Clear();
         bool ascii = Ascii.IsValid(input);

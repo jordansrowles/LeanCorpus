@@ -242,7 +242,7 @@ public sealed partial class IndexSearcher
                         CollectDateRange(i, date, _numericAccessors[i], globalDocId, reader, localDocId),
                     DateHistogramFacetRequest histogram =>
                         CollectDateHistogram(i, histogram, _numericAccessors[i], globalDocId, reader, localDocId),
-                    _ => CollectFlat(i, request.Field, globalDocId, reader, localDocId)
+                    _ => CollectFlat(i, request.Field, reader, localDocId)
                 };
 
                 if (!hasValue)
@@ -452,7 +452,6 @@ public sealed partial class IndexSearcher
         private bool CollectFlat(
             int requestIndex,
             string facetField,
-            int globalDocId,
             Index.Segment.SegmentReader reader,
             int localDocId)
         {

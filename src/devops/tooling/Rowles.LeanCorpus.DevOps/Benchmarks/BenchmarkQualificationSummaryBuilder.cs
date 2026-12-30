@@ -94,25 +94,7 @@ internal static class BenchmarkQualificationSummaryBuilder
 
         if (!planOnly)
         {
-            for (var shard = 1; shard < expected; shard++)
-            {
-                var name = $"SHARD{shard}_EXIT";
-                if (!shardExitCodes.TryGetValue(name, out var rawExitCode) || string.IsNullOrWhiteSpace(rawExitCode))
-                {
-                    failedShards.Add($"{name} (missing)");
-                    continue;
-                }
-
-                if (!int.TryParse(rawExitCode, System.Globalization.NumberStyles.Integer,
-                        System.Globalization.CultureInfo.InvariantCulture, out var exitCode))
-                {
-                    failedShards.Add($"{name} (invalid exit code)");
-                }
-                else if (exitCode != 0)
-                {
-                    failedShards.Add($"{name} ({exitCode.ToString(System.Globalization.CultureInfo.InvariantCulture)})");
-                }
-            }
+            CollectFailedShards(expected, shardExitCodes, failedShards);
 
             if (failedShards.Count > 0)
                 Fail("BenchmarkShardFailed", "One or more fixed benchmark shards failed, were cancelled, or did not report an exit code.");
@@ -144,6 +126,30 @@ internal static class BenchmarkQualificationSummaryBuilder
             FailureReasonCodes: failureCodes.ToArray(),
             Runs: runs,
             ComparativeValuesPublished: false);
+    }
+
+    private static void CollectFailedShards(
+        int expected, IReadOnlyDictionary<string, string?> shardExitCodes, List<string> failedShards)
+    {
+        for (var shard = 1; shard < expected; shard++)
+        {
+            var name = $"SHARD{shard}_EXIT";
+            if (!shardExitCodes.TryGetValue(name, out var rawExitCode) || string.IsNullOrWhiteSpace(rawExitCode))
+            {
+                failedShards.Add($"{name} (missing)");
+                continue;
+            }
+
+            if (!int.TryParse(rawExitCode, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var exitCode))
+            {
+                failedShards.Add($"{name} (invalid exit code)");
+            }
+            else if (exitCode != 0)
+            {
+                failedShards.Add($"{name} ({exitCode.ToString(System.Globalization.CultureInfo.InvariantCulture)})");
+            }
+        }
     }
 
     public static string CreateStepSummary(BenchmarkQualificationSummaryDocument summary)

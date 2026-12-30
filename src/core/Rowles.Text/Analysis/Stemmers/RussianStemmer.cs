@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Analysis.Stemmers.Snowball;
 
 namespace Rowles.LeanCorpus.Analysis.Stemmers;
@@ -11,7 +12,7 @@ namespace Rowles.LeanCorpus.Analysis.Stemmers;
 /// analysers lower-case before stemming. Output matches the official Snowball word list exactly.</para>
 /// <para>Holds no mutable state and is safe to share between threads.</para>
 /// </remarks>
-public sealed class RussianStemmer : SnowballStemmer
+public sealed class RussianStemmer : SnowballStemmer, ITermNormaliser
 {
     /// <inheritdoc/>
     /// <remarks>Not used: this stemmer runs the Snowball algorithm rather than suffix tables.</remarks>
@@ -23,4 +24,11 @@ public sealed class RussianStemmer : SnowballStemmer
     /// <inheritdoc/>
     public override int Stem(ReadOnlySpan<char> word, Span<char> output)
         => SnowballPort.Stem(SnowballAlgorithm.Russian, word, output);
+
+    /// <summary>Changes the letters of lower-cased text as <see cref="Stem(ReadOnlySpan{char}, Span{char})"/> does, and keeps its ending.</summary>
+    bool ITermNormaliser.TryNormalise(ReadOnlySpan<char> input, out string normalised)
+    {
+        normalised = StemmerLetters.Russian(input);
+        return normalised.Length > 0;
+    }
 }

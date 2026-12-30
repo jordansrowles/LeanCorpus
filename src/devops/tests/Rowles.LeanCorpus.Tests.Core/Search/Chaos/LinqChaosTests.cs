@@ -3,6 +3,8 @@ using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Linq;
 using Rowles.LeanCorpus.Mapping;
+using Rowles.LeanCorpus.Search;
+using Rowles.LeanCorpus.Search.Queries;
 using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
@@ -234,18 +236,19 @@ public sealed class LinqChaosTests
         var resolver = Resolver;
         var visitor = new LeanExpressionVisitor(resolver);
 
-        // Test a variety of expression shapes.
-        visitor.Translate((System.Linq.Expressions.Expression<Func<Widget, bool>>)(w => w.Colour == "red"));
-        visitor.Translate((System.Linq.Expressions.Expression<Func<Widget, bool>>)(w => w.Quantity > 50));
-        visitor.Translate((System.Linq.Expressions.Expression<Func<Widget, bool>>)(w => w.Quantity >= 1));
-        visitor.Translate((System.Linq.Expressions.Expression<Func<Widget, bool>>)(w => w.Quantity < 100));
-        visitor.Translate((System.Linq.Expressions.Expression<Func<Widget, bool>>)(w => w.Quantity <= 99));
-        visitor.Translate((System.Linq.Expressions.Expression<Func<Widget, bool>>)(w => w.Colour == "red" && w.Quantity > 20));
-        visitor.Translate((System.Linq.Expressions.Expression<Func<Widget, bool>>)(w => w.Colour == "red" || w.Colour == "blue"));
-        visitor.Translate((System.Linq.Expressions.Expression<Func<Widget, bool>>)(w => !(w.Colour == "red")));
-        visitor.Translate((System.Linq.Expressions.Expression<Func<Widget, bool>>)(w => w.Name!.Contains("ph")));
-        visitor.Translate((System.Linq.Expressions.Expression<Func<Widget, bool>>)(w => w.Name!.StartsWith("al")));
-        visitor.Translate((System.Linq.Expressions.Expression<Func<Widget, bool>>)(w => w.Name!.EndsWith("ta")));
+        Query Translate(System.Linq.Expressions.Expression<Func<Widget, bool>> predicate) => visitor.Translate(predicate);
+
+        Assert.IsType<TermQuery>(Translate(w => w.Colour == "red"));
+        Assert.IsType<RangeQuery>(Translate(w => w.Quantity > 50));
+        Assert.IsType<RangeQuery>(Translate(w => w.Quantity >= 1));
+        Assert.IsType<RangeQuery>(Translate(w => w.Quantity < 100));
+        Assert.IsType<RangeQuery>(Translate(w => w.Quantity <= 99));
+        Assert.IsType<BooleanQuery>(Translate(w => w.Colour == "red" && w.Quantity > 20));
+        Assert.IsType<BooleanQuery>(Translate(w => w.Colour == "red" || w.Colour == "blue"));
+        Assert.IsType<BooleanQuery>(Translate(w => !(w.Colour == "red")));
+        Assert.IsType<WildcardQuery>(Translate(w => w.Name!.Contains("ph")));
+        Assert.IsType<PrefixQuery>(Translate(w => w.Name!.StartsWith("al")));
+        Assert.IsType<WildcardQuery>(Translate(w => w.Name!.EndsWith("ta")));
     }
 
     [Fact(DisplayName = "LINQ Chaos: unsupported expressions throw NotSupportedException")]

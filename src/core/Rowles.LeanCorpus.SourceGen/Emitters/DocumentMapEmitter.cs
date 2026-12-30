@@ -125,26 +125,7 @@ internal static class DocumentMapEmitter
         {
             case FieldKind.Text:
             case FieldKind.String:
-                string fieldCtor = f.FieldKind == FieldKind.Text ? "TextField" : "StringField";
-                switch (f.ValueShape)
-                {
-                    case ValueShape.SingleValue:
-                        if (nullable)
-                            sb.Append("        if (").Append(prop).AppendLine(" is not null)");
-                        sb.Append("            doc.Add(new ").Append(fieldCtor).Append("(").Append(name).Append(", ").Append(prop).Append(", ").Append(B(f.IsStored)).AppendLine("));");
-                        break;
-                    case ValueShape.StringArray:
-                    case ValueShape.StringList:
-                        sb.Append("        if (").Append(prop).AppendLine(" is not null)");
-                        sb.AppendLine("        {");
-                        sb.Append("            foreach (var s in ").Append(prop).AppendLine(")");
-                        sb.AppendLine("            {");
-                        sb.AppendLine("                if (s is null) continue;");
-                        sb.Append("                doc.Add(new ").Append(fieldCtor).Append("(").Append(name).Append(", s, ").Append(B(f.IsStored)).AppendLine("));");
-                        sb.AppendLine("            }");
-                        sb.AppendLine("        }");
-                        break;
-                }
+                EmitStringProjection(sb, f, prop, name);
                 break;
             case FieldKind.Numeric:
                 EmitNumericProjection(sb, f, prop, name);
@@ -183,6 +164,30 @@ internal static class DocumentMapEmitter
                     sb.Append("        if (").Append(prop).AppendLine(" is not null)");
                 string geoAccessor = nullable ? prop + ".Value" : prop;
                 sb.Append("            doc.Add(new GeoPointField(").Append(name).Append(", ").Append(geoAccessor).Append(".Latitude, ").Append(geoAccessor).AppendLine(".Longitude));");
+                break;
+        }
+    }
+
+    private static void EmitStringProjection(StringBuilder sb, FieldModel f, string prop, string name)
+    {
+        string fieldCtor = f.FieldKind == FieldKind.Text ? "TextField" : "StringField";
+        switch (f.ValueShape)
+        {
+            case ValueShape.SingleValue:
+                if (f.IsNullable)
+                    sb.Append("        if (").Append(prop).AppendLine(" is not null)");
+                sb.Append("            doc.Add(new ").Append(fieldCtor).Append("(").Append(name).Append(", ").Append(prop).Append(", ").Append(B(f.IsStored)).AppendLine("));");
+                break;
+            case ValueShape.StringArray:
+            case ValueShape.StringList:
+                sb.Append("        if (").Append(prop).AppendLine(" is not null)");
+                sb.AppendLine("        {");
+                sb.Append("            foreach (var s in ").Append(prop).AppendLine(")");
+                sb.AppendLine("            {");
+                sb.AppendLine("                if (s is null) continue;");
+                sb.Append("                doc.Add(new ").Append(fieldCtor).Append("(").Append(name).Append(", s, ").Append(B(f.IsStored)).AppendLine("));");
+                sb.AppendLine("            }");
+                sb.AppendLine("        }");
                 break;
         }
     }
@@ -369,24 +374,7 @@ internal static class DocumentMapEmitter
             case FieldKind.Text:
             case FieldKind.String:
             case FieldKind.StoredString:
-                if (f.NumericKind == NumericKind.Decimal)
-                {
-                    // decimal-as-string: parse
-                    if (f.IsRequired) return $"LeanNumericEncoders.FromDecimalString({local}!)";
-                    return $"({local} is null ? default({f.PropertyTypeFullName}) : LeanNumericEncoders.FromDecimalString({local}))";
-                }
-                if (f.ValueShape == ValueShape.SingleValue)
-                {
-                    return f.IsRequired ? local + "!" : local;
-                }
-                // collection
-                if (f.ValueShape == ValueShape.StringArray)
-                {
-                    if (f.IsRequired || !f.IsNullable) return $"System.Linq.Enumerable.ToArray({local})";
-                    return $"({present} ? System.Linq.Enumerable.ToArray({local}) : default({f.PropertyTypeFullName}))";
-                }
-                if (f.IsRequired || !f.IsNullable) return local;
-                return $"({present} ? {local} : default({f.PropertyTypeFullName}))";
+                return DecodeString(f, local, present);
             case FieldKind.Numeric:
                 return DecodeNumeric(f, local);
             case FieldKind.StoredBinary:
@@ -396,6 +384,23 @@ internal static class DocumentMapEmitter
             default:
                 return "default!";
         }
+    }
+
+    private static string DecodeString(FieldModel f, string local, string present)
+    {
+        if (f.NumericKind == NumericKind.Decimal)
+        {
+            if (f.IsRequired) return $"LeanNumericEncoders.FromDecimalString({local}!)";
+            return $"({local} is null ? default({f.PropertyTypeFullName}) : LeanNumericEncoders.FromDecimalString({local}))";
+        }
+        if (f.ValueShape == ValueShape.SingleValue)
+        {
+            return f.IsRequired ? local + "!" : local;
+        }
+
+        string values = f.ValueShape == ValueShape.StringArray ? $"System.Linq.Enumerable.ToArray({local})" : local;
+        if (f.IsRequired || !f.IsNullable) return values;
+        return $"({present} ? {values} : default({f.PropertyTypeFullName}))";
     }
 
     private static string DecodeNumeric(FieldModel f, string raw)

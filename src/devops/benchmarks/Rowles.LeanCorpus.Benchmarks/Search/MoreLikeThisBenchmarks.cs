@@ -50,7 +50,6 @@ public class MoreLikeThisBenchmarks
 
     // LeanCorpus state
     private string _leanIndexPath = string.Empty;
-    private LeanMMapDirectory? _leanDirectory;
     private LeanIndexSearcher? _leanSearcher;
     private LeanIndexSearcher? _leanWandSearcher;
 
@@ -70,7 +69,6 @@ public class MoreLikeThisBenchmarks
     private Lucene.Net.Search.IndexSearcher? _bval03LuceneSearcher;
     private Rowles.LeanCorpus.Search.Query _bval03LeanPrebuiltQuery = null!;
     private Lucene.Net.Search.Query _bval03LucenePrebuiltQuery = null!;
-    private string[] _bval03DocumentIds = [];
     private int _bval03TopN;
     private int _bval03MinTermFreq;
     private int _bval03MinDocFreq;
@@ -340,7 +338,7 @@ public class MoreLikeThisBenchmarks
         int maxQueryTerms = parameters.GetProperty("maxQueryTerms").GetInt32();
         bool boostByScore = parameters.GetProperty("boostByScore").GetBoolean();
         int topN = input.GetProperty("topN").GetInt32();
-        _bval03DocumentIds = fixtureDocuments.Select(static item => item.Id).ToArray();
+        var bval03DocumentIds = fixtureDocuments.Select(static item => item.Id).ToArray();
         _bval03TopN = topN;
         _bval03MinTermFreq = minTermFreq;
         _bval03MinDocFreq = minDocFreq;
@@ -383,12 +381,12 @@ public class MoreLikeThisBenchmarks
         if (ReadMltCacheEntryCount(_bval03LeanSearcher) != 1)
             throw new InvalidOperationException("BVAL-03 LeanCorpus cold extraction did not produce one cache entry.");
         string[] leanColdIds = ReadLeanLogicalIds(leanColdResults, sourceDocId: 0, fixtureDocuments.Count,
-            _bval03DocumentIds);
+            bval03DocumentIds);
 
         Rowles.LeanCorpus.Search.Scoring.TopDocs leanWarmResults = _bval03LeanSearcher.Search(fixtureLeanQuery, topN);
         string[] leanWarmTerms = ReadMltCacheTerms(_bval03LeanSearcher);
         string[] leanWarmIds = ReadLeanLogicalIds(leanWarmResults, sourceDocId: 0, fixtureDocuments.Count,
-            _bval03DocumentIds);
+            bval03DocumentIds);
         if (ReadMltCacheEntryCount(_bval03LeanSearcher) != 1)
             throw new InvalidOperationException("BVAL-03 LeanCorpus warm lookup changed the MLT cache entry count.");
 
@@ -423,16 +421,16 @@ public class MoreLikeThisBenchmarks
             string[] luceneColdTerms = ReadLuceneMltTerms(luceneColdQuery);
             Lucene.Net.Search.TopDocs luceneColdResults = _bval03LuceneSearcher.Search(luceneColdQuery, topN);
             string[] luceneColdIds = ReadLuceneLogicalIds(luceneColdResults, sourceDocId: 0,
-                fixtureDocuments.Count, _bval03DocumentIds);
+                fixtureDocuments.Count, bval03DocumentIds);
 
             _bval03LucenePrebuiltQuery = BuildLuceneBooleanQuery(expectedTerms);
             _bval03LeanPrebuiltQuery = BuildLeanBooleanQuery(expectedTerms);
             string[] leanPrebuiltIds = ReadLeanLogicalIds(
                 _bval03LeanSearcher.Search(_bval03LeanPrebuiltQuery, topN), sourceDocId: 0,
-                fixtureDocuments.Count, _bval03DocumentIds);
+                fixtureDocuments.Count, bval03DocumentIds);
             string[] lucenePrebuiltIds = ReadLuceneLogicalIds(
                 _bval03LuceneSearcher.Search(_bval03LucenePrebuiltQuery, topN), sourceDocId: 0,
-                fixtureDocuments.Count, _bval03DocumentIds);
+                fixtureDocuments.Count, bval03DocumentIds);
 
             AssertSameTerms(expectedTerms, leanColdTerms, "BVAL-03 LeanCorpus cold extraction");
             AssertSameTerms(expectedWarmTerms, leanWarmTerms, "BVAL-03 LeanCorpus warm extraction");
@@ -599,9 +597,9 @@ public class MoreLikeThisBenchmarks
     {
         _leanIndexPath = Path.Combine(BenchmarkHelpers.TempRoot, $"leancorpus-bench-mlt-{Guid.NewGuid():N}");
         IODirectory.CreateDirectory(_leanIndexPath);
-        _leanDirectory = new LeanMMapDirectory(_leanIndexPath);
+        var leanDirectory = new LeanMMapDirectory(_leanIndexPath);
         using var writer = new IndexWriter(
-            _leanDirectory,
+            leanDirectory,
             new IndexWriterConfig
             {
                 MaxBufferedDocs = 10_000,
@@ -616,10 +614,10 @@ public class MoreLikeThisBenchmarks
             writer.AddDocument(doc);
         }
         writer.Commit();
-        _leanSearcher = new LeanIndexSearcher(_leanDirectory,
+        _leanSearcher = new LeanIndexSearcher(leanDirectory,
             new LeanIndexSearcherConfig { EnableQueryCache = false });
-        BenchmarkFixtureEvidence.RecordLeanCorpus(TopologyFixture, _leanDirectory!, _leanSearcher);
-        _leanWandSearcher = new LeanIndexSearcher(_leanDirectory,
+        BenchmarkFixtureEvidence.RecordLeanCorpus(TopologyFixture, leanDirectory, _leanSearcher);
+        _leanWandSearcher = new LeanIndexSearcher(leanDirectory,
             new LeanIndexSearcherConfig { EnableBlockMaxWand = true, EnableQueryCache = false });
     }
 

@@ -185,50 +185,7 @@ internal sealed class LiveDocs
 
         var deletedDocs = RoaringBitmap.Deserialise(reader);
 
-        Dictionary<int, long>? timestamps = null;
-
-        long remaining = stream.Length - stream.Position;
-        if (remaining < 0)
-            throw new InvalidDataException("Live-doc stream position is past the end of the stream.");
-
-        // Headerless historical bodies may end directly after the bitmap. If a
-        // timestamp trailer is present, however, it must be complete and exact.
-        if (remaining != 0)
-        {
-            if (remaining < sizeof(int))
-                throw new InvalidDataException("Live-doc soft-delete trailer is truncated before its count.");
-
-            int sdCount = reader.ReadInt32();
-            if (sdCount < 0)
-                throw new InvalidDataException($"Invalid soft-delete timestamp count: {sdCount}.");
-            if (sdCount > deletedDocs.Cardinality)
-                throw new InvalidDataException(
-                    $"Soft-delete timestamp count {sdCount} exceeds deleted-document count {deletedDocs.Cardinality}.");
-
-            long expectedLength = sizeof(int) + (long)sdCount * (sizeof(int) + sizeof(long));
-            if (remaining != expectedLength)
-                throw new InvalidDataException(
-                    $"Live-doc soft-delete trailer length is {remaining} bytes; expected {expectedLength} bytes.");
-
-            if (sdCount > 0)
-            {
-                timestamps = new Dictionary<int, long>(sdCount);
-                for (int i = 0; i < sdCount; i++)
-                {
-                    int docId = reader.ReadInt32();
-                    long timestamp = reader.ReadInt64();
-                    if ((uint)docId >= (uint)maxDoc)
-                        throw new InvalidDataException(
-                            $"Soft-delete timestamp document ID {docId} is outside [0, {maxDoc}).");
-                    if (!deletedDocs.Contains(docId))
-                        throw new InvalidDataException(
-                            $"Soft-delete timestamp document ID {docId} is not marked deleted.");
-                    if (!timestamps.TryAdd(docId, timestamp))
-                        throw new InvalidDataException(
-                            $"Live-doc soft-delete trailer contains duplicate document ID {docId}.");
-                }
-            }
-        }
+        var timestamps = ReadSoftDeleteTimestamps(stream, reader, deletedDocs, maxDoc);
 
         foreach (var docId in deletedDocs)
         {
@@ -238,5 +195,53 @@ internal sealed class LiveDocs
         }
 
         return new LiveDocs(deletedDocs, maxDoc, timestamps);
+    }
+
+    private static Dictionary<int, long>? ReadSoftDeleteTimestamps(
+        Stream stream, BinaryReader reader, RoaringBitmap deletedDocs, int maxDoc)
+    {
+        long remaining = stream.Length - stream.Position;
+        if (remaining < 0)
+            throw new InvalidDataException("Live-doc stream position is past the end of the stream.");
+
+        // Headerless historical bodies may end directly after the bitmap. If a
+        // timestamp trailer is present, however, it must be complete and exact.
+        if (remaining == 0)
+            return null;
+        if (remaining < sizeof(int))
+            throw new InvalidDataException("Live-doc soft-delete trailer is truncated before its count.");
+
+        int sdCount = reader.ReadInt32();
+        if (sdCount < 0)
+            throw new InvalidDataException($"Invalid soft-delete timestamp count: {sdCount}.");
+        if (sdCount > deletedDocs.Cardinality)
+            throw new InvalidDataException(
+                $"Soft-delete timestamp count {sdCount} exceeds deleted-document count {deletedDocs.Cardinality}.");
+
+        long expectedLength = sizeof(int) + (long)sdCount * (sizeof(int) + sizeof(long));
+        if (remaining != expectedLength)
+            throw new InvalidDataException(
+                $"Live-doc soft-delete trailer length is {remaining} bytes; expected {expectedLength} bytes.");
+
+        if (sdCount == 0)
+            return null;
+
+        var timestamps = new Dictionary<int, long>(sdCount);
+        for (int i = 0; i < sdCount; i++)
+        {
+            int docId = reader.ReadInt32();
+            long timestamp = reader.ReadInt64();
+            if ((uint)docId >= (uint)maxDoc)
+                throw new InvalidDataException(
+                    $"Soft-delete timestamp document ID {docId} is outside [0, {maxDoc}).");
+            if (!deletedDocs.Contains(docId))
+                throw new InvalidDataException(
+                    $"Soft-delete timestamp document ID {docId} is not marked deleted.");
+            if (!timestamps.TryAdd(docId, timestamp))
+                throw new InvalidDataException(
+                    $"Live-doc soft-delete trailer contains duplicate document ID {docId}.");
+        }
+
+        return timestamps;
     }
 }

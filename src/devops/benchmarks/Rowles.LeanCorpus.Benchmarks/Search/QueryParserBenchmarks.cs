@@ -155,7 +155,7 @@ internal static class QueryParserBoundaryBenchmarkQuality
         Query compatibilityBoundaryAst = compatibilityParser.Parse(inputAtLimit);
         Query boundedBoundaryAst = boundedParser.Parse(inputAtLimit);
         if (largeValidAst is not TermQuery
-            || compatibilityBoundaryAst is not TermQuery compatibilityTerm
+            || compatibilityBoundaryAst is not TermQuery
             || boundedBoundaryAst is not TermQuery boundedTerm
             || !compatibilityBoundaryAst.Equals(boundedBoundaryAst))
         {

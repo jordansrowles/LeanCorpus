@@ -36,6 +36,25 @@ public sealed class InspectionAndAnalysisTests
         Assert.Null(plain.Stages);
     }
 
+    [Theory]
+    [InlineData("el", "ΛΌΓΟΣ", "λογ")]
+    [InlineData("cs", "knihami", "knih")]
+    [InlineData("pl", "domów", "dom")]
+    [InlineData("hu", "könyveket", "konyv")]
+    [InlineData("ro", "oraşului", "oras")]
+    [InlineData("sv", "flickorna", "flick")]
+    [InlineData("da", "drengene", "dreng")]
+    [InlineData("no", "guttene", "gutt")]
+    [InlineData("nb", "guttene", "gutt")]
+    [InlineData("nn", "guttene", "gutt")]
+    [InlineData("fi", "talossa", "talo")]
+    public async Task EuropeanLanguagesCanBeNamedInASchema(string analyser, string text, string expected)
+    {
+        await using IndexScope scope = await IndexScope.OpenAsync([new IndexFieldDefinition("body", IndexFieldType.Text, true, true, Analyser: analyser)]);
+        AnalyseResponse response = (await scope.Server.AnalyseAsync(IndexScope.IndexName, new AnalyseRequest(text, Field: "body"))).Value!;
+        Assert.Equal(expected, Assert.Single(response.Tokens).Term);
+    }
+
     [Fact]
     public async Task NamedInlineAndServerLevelAnalysisFollowTheSameRules()
     {

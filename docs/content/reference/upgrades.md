@@ -70,6 +70,9 @@ Code changes:
   strings are no longer mirrored there.
 - Adding a usage to a populated field applies to new documents. Reindex the
   older documents before sorting or faceting on it.
+- Replace `new AccentFoldingFilter()` with
+  `new TextFoldingFilter(TextFolding.AccentsOnly)`. It gives the same terms, so
+  the index does not have to be rebuilt.
 
 ## Upgrading from 4.3 to 4.4
 

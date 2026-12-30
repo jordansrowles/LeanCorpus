@@ -83,16 +83,16 @@ internal static partial class Program
 
     private static Command BuildBuildCommand(ICommandHandler handler, Option<string?> repository)
     {
-        var configuration = new Option<string>("--configuration", ["-Configuration"])
+        var configuration = new Option<string>("--configuration", "-Configuration")
         {
             Description = "Build configuration (default: Release).",
             DefaultValueFactory = _ => "Release"
         };
-        var project = new Option<string?>("--project", ["-Project"])
+        var project = new Option<string?>("--project", "-Project")
         {
             Description = "Build one project instead of the solution."
         };
-        var framework = new Option<string>("--framework", ["-Framework"])
+        var framework = new Option<string>("--framework", "-Framework")
         {
             Description = "Target framework for a project build (default: net11.0).",
             DefaultValueFactory = _ => "net11.0"
@@ -131,20 +131,20 @@ internal static partial class Program
             Arity = ArgumentArity.ZeroOrOne,
             DefaultValueFactory = _ => "build"
         };
-        var skipBenchmarks = new Option<bool>("--skip-benchmarks", ["-SkipBenchmarks"])
+        var skipBenchmarks = new Option<bool>("--skip-benchmarks", "-SkipBenchmarks")
         {
             Description = "Do not scan retained benchmark runs or publish benchmark report pages."
         };
-        var skipCoverage = new Option<bool>("--skip-coverage", ["-SkipCoverage"])
+        var skipCoverage = new Option<bool>("--skip-coverage", "-SkipCoverage")
         {
             Description = "Do not prepare a current-commit coverage report."
         };
-        var framework = new Option<string>("--framework", ["-Framework"])
+        var framework = new Option<string>("--framework", "-Framework")
         {
             Description = "Target framework for the docs-site test suite (default: net10.0).",
             DefaultValueFactory = _ => "net10.0"
         };
-        var noRestore = new Option<bool>("--no-restore", ["-NoRestore"])
+        var noRestore = new Option<bool>("--no-restore", "-NoRestore")
         {
             Description = "Run docs-site tests without restoring packages."
         };
@@ -178,21 +178,21 @@ internal static partial class Program
 
     private static Command BuildServerCommand(ICommandHandler handler, Option<string?> repository)
     {
-        var framework = new Option<string>("--framework", ["-Framework"])
+        var framework = new Option<string>("--framework", "-Framework")
         {
             Description = "Target framework (default: net11.0).",
             DefaultValueFactory = _ => "net11.0",
             Recursive = true
         };
-        var configuration = new Option<string>("--configuration", ["-Configuration"])
+        var configuration = new Option<string>("--configuration", "-Configuration")
         {
             Description = "Build configuration (default: Debug).",
             DefaultValueFactory = _ => "Debug",
             Recursive = true
         };
-        var noBuild = new Option<bool>("--no-build", ["-NoBuild"]) { Description = "Skip the build performed by dotnet run.", Recursive = true };
-        var noRestore = new Option<bool>("--no-restore", ["-NoRestore"]) { Description = "Skip restore performed by dotnet run.", Recursive = true };
-        var external = new Option<bool>("--external", ["-External"]) { Description = "Listen on all IPv4 interfaces at port 5080 for browsers and REST, and 5081 for gRPC.", Recursive = true };
+        var noBuild = new Option<bool>("--no-build", "-NoBuild") { Description = "Skip the build performed by dotnet run.", Recursive = true };
+        var noRestore = new Option<bool>("--no-restore", "-NoRestore") { Description = "Skip restore performed by dotnet run.", Recursive = true };
+        var external = new Option<bool>("--external", "-External") { Description = "Listen on all IPv4 interfaces at port 5080 for browsers and REST, and 5081 for gRPC.", Recursive = true };
 
         ServerStartCommandOptions CreateOptions(ParseResult result, Argument<string[]>? applicationArguments)
         {
@@ -245,20 +245,20 @@ internal static partial class Program
             Arity = ArgumentArity.ZeroOrOne,
             DefaultValueFactory = _ => "all"
         };
-        var top = new Option<int>("--top", ["-Top"])
+        var top = new Option<int>("--top", "-Top")
         {
             Description = "Maximum rows in ranked report lists (default: 10).",
             DefaultValueFactory = _ => 10
         };
-        var path = new Option<string?>("--path", ["-Path"])
+        var path = new Option<string?>("--path", "-Path")
         {
             Description = "Restrict file and code scans to a glob."
         };
-        var strict = new Option<bool>("--strict", ["-Strict"])
+        var strict = new Option<bool>("--strict", "-Strict")
         {
             Description = "Return failure when strict report checks find violations."
         };
-        var json = new Option<bool>("--json", ["-Json"])
+        var json = new Option<bool>("--json", "-Json")
         {
             Description = "Write one versioned JSON result document to stdout."
         };
@@ -280,28 +280,28 @@ internal static partial class Program
 
     private static Command BuildPackCommand(ICommandHandler handler, Option<string?> repository)
     {
-        var configuration = new Option<string>("--configuration", ["-Configuration"])
+        var configuration = new Option<string>("--configuration", "-Configuration")
         {
             Description = "Package configuration (default: Release).",
             DefaultValueFactory = _ => "Release"
         };
-        var compressionOnly = new Option<bool>("--compression-only", ["-CompressionOnly"])
+        var compressionOnly = new Option<bool>("--compression-only", "-CompressionOnly")
         {
             Description = "Pack the package set defined by the compression contract."
         };
-        var noBuild = new Option<bool>("--no-build", ["-NoBuild"])
+        var noBuild = new Option<bool>("--no-build", "-NoBuild")
         {
             Description = "Pack existing builds without rebuilding projects."
         };
-        var clean = new Option<bool>("--clean", ["-Clean"])
+        var clean = new Option<bool>("--clean", "-Clean")
         {
             Description = "Remove the owned package output directory before packing."
         };
-        var validatePackages = new Option<bool>("--validate-packages", ["-ValidatePackages"])
+        var validatePackages = new Option<bool>("--validate-packages", "-ValidatePackages")
         {
             Description = "Build and run isolated consumers for every shipping package."
         };
-        var validateCompression = new Option<bool>("--validate-compression", ["-ValidateCompression"])
+        var validateCompression = new Option<bool>("--validate-compression", "-ValidateCompression")
         {
             Description = "Build and run the isolated compression consumer matrix."
         };
@@ -330,7 +330,7 @@ internal static partial class Program
             Description = "Qualified release target: win-x64, linux-x64, osx-arm64 or linux-arm64.",
             DefaultValueFactory = _ => string.Empty
         };
-        var configuration = new Option<string>("--configuration", ["-Configuration"])
+        var configuration = new Option<string>("--configuration", "-Configuration")
         {
             Description = "Build configuration (default: Release).",
             DefaultValueFactory = _ => "Release"

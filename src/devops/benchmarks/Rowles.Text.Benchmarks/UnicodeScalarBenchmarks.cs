@@ -20,7 +20,7 @@ public class UnicodeScalarBenchmarks
     private readonly ReverseStringFilter _reverse = new();
     private readonly DecimalDigitFilter _digits = new();
     private readonly WordDelimiterFilter _words = new();
-    private readonly AccentFoldingFilter _accents = new();
+    private readonly TextFoldingFilter _accents = new(TextFolding.AccentsOnly);
     private readonly MeasuringSink _sink = new();
     private readonly string _longAccents = string.Concat(Enumerable.Repeat("café résumé naïve ", 32));
 

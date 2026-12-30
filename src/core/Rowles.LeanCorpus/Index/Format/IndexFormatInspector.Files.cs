@@ -372,11 +372,13 @@ public static partial class IndexFormatInspector
             {
                 foreach (var file in familyFiles)
                 {
-                    if (!bodyInputs.TryAdd(file.FormatId!, OpenCodecBody(source, file.FileName, options.Catalog.GetFile(file.FormatId!))))
-                    {
-                        throw new InvalidDataException(
-                            $"Codec family '{family.FamilyId}' has multiple logical files for format '{file.FormatId}', which cannot be coordinated by format ID.");
-                    }
+                    var body = OpenCodecBody(source, file.FileName, options.Catalog.GetFile(file.FormatId!));
+                    if (bodyInputs.TryAdd(file.FormatId!, body))
+                        continue;
+
+                    body.Dispose();
+                    throw new InvalidDataException(
+                        $"Codec family '{family.FamilyId}' has multiple logical files for format '{file.FormatId}', which cannot be coordinated by format ID.");
                 }
 
                 family.ValidationCoordinator.Validate(bodyInputs);

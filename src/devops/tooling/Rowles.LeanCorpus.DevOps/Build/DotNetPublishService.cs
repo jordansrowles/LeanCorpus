@@ -282,7 +282,7 @@ internal sealed class DotNetPublishService(
         }
     }
 
-    private bool IsWithin(string root, string path)
+    private static bool IsWithin(string root, string path)
     {
         var normalizedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         var normalizedPath = Path.GetFullPath(path);

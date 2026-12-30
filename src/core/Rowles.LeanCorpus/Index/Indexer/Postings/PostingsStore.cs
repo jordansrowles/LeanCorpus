@@ -383,7 +383,7 @@ internal sealed class PostingsStore : IDisposable
 
         long bytes = _termHash.AllocatedBytes;
         bytes = checked(bytes + _arena.AllocatedBytes);
-        bytes = checked(bytes + (long)_states.LongLength * Unsafe.SizeOf<PostingTermState>());
+        bytes = checked(bytes + _states.LongLength * Unsafe.SizeOf<PostingTermState>());
         bytes = checked(bytes + (long)_fieldNames.Capacity * IntPtr.Size);
         bytes = checked(bytes + (long)_fieldPrefixesUtf8.Capacity * IntPtr.Size);
         bytes = checked(bytes + Volatile.Read(ref _fieldPrefixBytes));

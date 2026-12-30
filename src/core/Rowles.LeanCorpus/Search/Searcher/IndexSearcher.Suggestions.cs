@@ -93,7 +93,10 @@ public sealed partial class IndexSearcher
             foreach (var (qualifiedTerm, offset) in GetTermsWithAnyPrefix(reader, field, prefixes))
             {
                 if (!candidates.TryGetValue(qualifiedTerm, out var candidate))
-                    candidates.Add(qualifiedTerm, candidate = new SuggestionCandidate(qualifiedTerm));
+                {
+                    candidate = new SuggestionCandidate(qualifiedTerm);
+                    candidates.Add(qualifiedTerm, candidate);
+                }
                 candidate.Places.Add((contexts.Count, offset));
                 candidate.MostDocuments += Math.Min(reader.ReadDocFreqAtOffset(offset), context.Documents.Count);
             }

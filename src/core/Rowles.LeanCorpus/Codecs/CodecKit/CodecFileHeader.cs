@@ -229,7 +229,7 @@ public static class CodecFileHeader
         Span<byte> encodedLength = stackalloc byte[10];
         ulong encodedValue = 0;
         int encodedLengthBytes = 0;
-        for (; encodedLengthBytes < encodedLength.Length; encodedLengthBytes++)
+        while (encodedLengthBytes < encodedLength.Length)
         {
             byte value;
             try
@@ -243,11 +243,9 @@ public static class CodecFileHeader
 
             encodedLength[encodedLengthBytes] = value;
             encodedValue |= (ulong)(value & 0x7F) << (encodedLengthBytes * 7);
+            encodedLengthBytes++;
             if ((value & 0x80) == 0)
-            {
-                encodedLengthBytes++;
                 break;
-            }
         }
 
         if (encodedLengthBytes == encodedLength.Length &&

@@ -87,7 +87,7 @@ public sealed unsafe partial class IndexInput : IDisposable // NOSONAR: S6640, r
 
         if (_length == 0)
         {
-            // Empty file — no data to map. Reads will throw EndOfStream naturally.
+            // An empty file has no data to map. Reads will throw EndOfStream naturally.
             _mmf = null;
             _accessor = null;
             _ptr = null;
@@ -431,45 +431,7 @@ public sealed unsafe partial class IndexInput : IDisposable // NOSONAR: S6640, r
         memoryMappedFileDisposed = _mmf is null || Volatile.Read(ref _memoryMappedFileDisposed) != 0;
         bool nativeResourcesReleased = pointerReleased && accessorDisposed && memoryMappedFileDisposed;
         if (nativeResourcesReleased)
-        {
-            if (_ownerLease.HasValue && Volatile.Read(ref _ownerLeaseReleased) == 0)
-            {
-                try
-                {
-                    CleanupStageTestHook?.Invoke(IndexInputCleanupStage.ReleaseOwnerLease);
-                    _ownerLease.Value.Dispose();
-                    Volatile.Write(ref _ownerLeaseReleased, 1);
-                }
-                catch (Exception exception)
-                {
-                    (failures ??= []).Add(exception);
-                }
-            }
-
-            if (_browserMapping is { } mapping)
-            {
-                mapping.Release();
-                _browserMapping = null;
-                _ptr = null;
-            }
-
-            if (_fileLease is not null && Volatile.Read(ref _fileLeaseReleased) == 0)
-            {
-                try
-                {
-                    CleanupStageTestHook?.Invoke(IndexInputCleanupStage.ReleaseFileLease);
-                    if (fromFinaliser)
-                        _fileLease.ReleaseFromFinaliser(_measurementContext);
-                    else
-                        _fileLease.Dispose();
-                    Volatile.Write(ref _fileLeaseReleased, 1);
-                }
-                catch (Exception exception)
-                {
-                    (failures ??= []).Add(exception);
-                }
-            }
-        }
+            failures = ReleaseLeases(fromFinaliser, failures);
 
         bool ownerLeaseReleased = !_ownerLease.HasValue || Volatile.Read(ref _ownerLeaseReleased) != 0;
         bool fileLeaseReleased = _fileLease is null || Volatile.Read(ref _fileLeaseReleased) != 0;
@@ -485,6 +447,49 @@ public sealed unsafe partial class IndexInput : IDisposable // NOSONAR: S6640, r
             ExceptionDispatchInfo.Capture(failures[0]).Throw();
         if (failures is { Count: > 1 })
             throw new AggregateException("Mapped input cleanup failed at multiple stages.", failures);
+    }
+
+    private List<Exception>? ReleaseLeases(bool fromFinaliser, List<Exception>? failures)
+    {
+        if (_ownerLease.HasValue && Volatile.Read(ref _ownerLeaseReleased) == 0)
+        {
+            try
+            {
+                CleanupStageTestHook?.Invoke(IndexInputCleanupStage.ReleaseOwnerLease);
+                _ownerLease.Value.Dispose();
+                Volatile.Write(ref _ownerLeaseReleased, 1);
+            }
+            catch (Exception exception)
+            {
+                (failures ??= []).Add(exception);
+            }
+        }
+
+        if (_browserMapping is { } mapping)
+        {
+            mapping.Release();
+            _browserMapping = null;
+            _ptr = null;
+        }
+
+        if (_fileLease is not null && Volatile.Read(ref _fileLeaseReleased) == 0)
+        {
+            try
+            {
+                CleanupStageTestHook?.Invoke(IndexInputCleanupStage.ReleaseFileLease);
+                if (fromFinaliser)
+                    _fileLease.ReleaseFromFinaliser(_measurementContext);
+                else
+                    _fileLease.Dispose();
+                Volatile.Write(ref _fileLeaseReleased, 1);
+            }
+            catch (Exception exception)
+            {
+                (failures ??= []).Add(exception);
+            }
+        }
+
+        return failures;
     }
 
     /// <summary>

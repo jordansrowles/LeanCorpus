@@ -69,46 +69,8 @@ internal sealed class JapaneseLanguageCodec : IDisposable
             if (headerLength > storage.Length)
                 throw new InvalidDataException("Japanese language codec table is truncated.");
 
-            var table = storage.Read(HeaderSize, sectionCount * EntrySize);
-            var sections = new SectionDescriptor[sectionCount];
-            uint seen = 0;
-            for (int i = 0; i < sectionCount; i++)
-            {
-                var entry = table.Slice(i * EntrySize, EntrySize);
-                int rawId = BinaryPrimitives.ReadInt32LittleEndian(entry);
-                long offset = BinaryPrimitives.ReadInt64LittleEndian(entry[8..]);
-                long length = BinaryPrimitives.ReadInt64LittleEndian(entry[16..]);
-                uint checksum = BinaryPrimitives.ReadUInt32LittleEndian(entry[24..]);
-
-                if (rawId < 1 || rawId > 31)
-                    throw new InvalidDataException($"Japanese language codec section id {rawId} is invalid.");
-
-                uint bit = 1u << rawId;
-                if ((seen & bit) != 0)
-                    throw new InvalidDataException($"Japanese language codec section id {rawId} is duplicated.");
-                seen |= bit;
-
-                if (offset < headerLength || length < 0 || offset > storage.Length - length)
-                    throw new InvalidDataException($"Japanese language codec section id {rawId} is outside the file.");
-                if (length > int.MaxValue)
-                    throw new InvalidDataException($"Japanese language codec section {(JapaneseCodecSection)rawId} is too large.");
-
-                sections[i] = new SectionDescriptor((JapaneseCodecSection)rawId, offset, length, checksum);
-            }
-
-            Array.Sort(sections, static (left, right) => left.Offset.CompareTo(right.Offset));
-            long previousEnd = headerLength;
-            foreach (var section in sections)
-            {
-                if (section.Offset < previousEnd)
-                    throw new InvalidDataException("Japanese language codec sections overlap.");
-                previousEnd = section.Offset + section.Length;
-
-                uint actual = JapaneseCrc32.Compute(storage.Read(section.Offset, (int)section.Length));
-                if (actual != section.Checksum)
-                    throw new InvalidDataException($"Japanese language codec section {section.Id} failed its checksum.");
-            }
-
+            var sections = ReadSectionTable(storage, sectionCount, headerLength);
+            ValidateSectionData(storage, sections, headerLength);
             ValidateRequiredSections(sections, version);
             return new JapaneseLanguageCodec(storage, sections, version);
         }
@@ -116,6 +78,54 @@ internal sealed class JapaneseLanguageCodec : IDisposable
         {
             storage.Dispose();
             throw;
+        }
+    }
+
+    private static SectionDescriptor[] ReadSectionTable(LexiconStorage storage, int sectionCount, long headerLength)
+    {
+        var table = storage.Read(HeaderSize, sectionCount * EntrySize);
+        var sections = new SectionDescriptor[sectionCount];
+        uint seen = 0;
+        for (int i = 0; i < sectionCount; i++)
+        {
+            var entry = table.Slice(i * EntrySize, EntrySize);
+            int rawId = BinaryPrimitives.ReadInt32LittleEndian(entry);
+            long offset = BinaryPrimitives.ReadInt64LittleEndian(entry[8..]);
+            long length = BinaryPrimitives.ReadInt64LittleEndian(entry[16..]);
+            uint checksum = BinaryPrimitives.ReadUInt32LittleEndian(entry[24..]);
+
+            if (rawId < 1 || rawId > 31)
+                throw new InvalidDataException($"Japanese language codec section id {rawId} is invalid.");
+
+            uint bit = 1u << rawId;
+            if ((seen & bit) != 0)
+                throw new InvalidDataException($"Japanese language codec section id {rawId} is duplicated.");
+            seen |= bit;
+
+            if (offset < headerLength || length < 0 || offset > storage.Length - length)
+                throw new InvalidDataException($"Japanese language codec section id {rawId} is outside the file.");
+            if (length > int.MaxValue)
+                throw new InvalidDataException($"Japanese language codec section {(JapaneseCodecSection)rawId} is too large.");
+
+            sections[i] = new SectionDescriptor((JapaneseCodecSection)rawId, offset, length, checksum);
+        }
+
+        return sections;
+    }
+
+    private static void ValidateSectionData(LexiconStorage storage, SectionDescriptor[] sections, long headerLength)
+    {
+        Array.Sort(sections, static (left, right) => left.Offset.CompareTo(right.Offset));
+        long previousEnd = headerLength;
+        foreach (var section in sections)
+        {
+            if (section.Offset < previousEnd)
+                throw new InvalidDataException("Japanese language codec sections overlap.");
+            previousEnd = section.Offset + section.Length;
+
+            uint actual = JapaneseCrc32.Compute(storage.Read(section.Offset, (int)section.Length));
+            if (actual != section.Checksum)
+                throw new InvalidDataException($"Japanese language codec section {section.Id} failed its checksum.");
         }
     }
 

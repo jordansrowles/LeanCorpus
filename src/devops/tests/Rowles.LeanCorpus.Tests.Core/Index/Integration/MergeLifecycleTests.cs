@@ -9,6 +9,7 @@ using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Search.Queries;
 using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Tests.Core.Foundation;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index;
@@ -237,10 +238,23 @@ public sealed class MergeLifecycleTests : IClassFixture<TestDirectoryFixture>
         // Nothing runs yet, so there is nothing to wait for.
         writer.WaitForMerges(TestContext.Current.CancellationToken);
         int started = 0;
+        using var merging = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
         using var hooks = new WriterTestHooks(writer);
-        hooks.MergeStarting = () => { Interlocked.Increment(ref started); Thread.Sleep(200); };
+        hooks.MergeStarting = () =>
+        {
+            Interlocked.Increment(ref started);
+            merging.Set();
+            release.Wait(TimeSpan.FromSeconds(30));
+        };
         Seed(writer, batches: 4);
-        writer.WaitForMerges(TestContext.Current.CancellationToken);
+        Assert.True(merging.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        var token = TestContext.Current.CancellationToken;
+        using (var waiter = new DedicatedThreadOperation(() => writer.WaitForMerges(token), "wait-for-merges"))
+        {
+            try { waiter.WaitUntilBlocked(); }
+            finally { release.Set(); }
+        }
 
         Assert.Equal(0, writer.ActiveMergeCount);
         Assert.True(started > 0);

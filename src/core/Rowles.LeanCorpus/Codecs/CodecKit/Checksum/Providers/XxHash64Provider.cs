@@ -38,7 +38,7 @@ internal sealed class XxHash64Provider : IChecksumProvider
         return result;
     }
 
-    private ulong ComputeThenHash(ReadOnlySequence<byte> data)
+    private static ulong ComputeThenHash(ReadOnlySequence<byte> data)
     {
         var len = (int)data.Length;
         if (len <= 4096)

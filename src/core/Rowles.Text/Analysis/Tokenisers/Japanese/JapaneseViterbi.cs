@@ -256,11 +256,7 @@ internal static class JapaneseViterbi
         if (bestPrevious < 0)
             return;
 
-        int boundedCost = bestCost > int.MaxValue
-            ? int.MaxValue
-            : bestCost < int.MinValue
-                ? int.MinValue
-                : (int)bestCost;
+        int boundedCost = (int)Math.Clamp(bestCost, int.MinValue, int.MaxValue);
         int index = scratch.AddNode(new Node(
             boundedCost,
             entry.RightId,

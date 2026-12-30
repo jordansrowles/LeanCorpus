@@ -18,58 +18,58 @@ internal static partial class Program
             Arity = ArgumentArity.ZeroOrOne,
             DefaultValueFactory = _ => "all"
         };
-        var suiteOption = new Option<string?>("--suite", ["-Suite"])
+        var suiteOption = new Option<string?>("--suite", "-Suite")
         {
             Description = "Test suite or comma-separated suite list."
         };
-        var framework = new Option<string?>("--framework", ["-Framework"])
+        var framework = new Option<string?>("--framework", "-Framework")
         {
             Description = "Target framework (default: net10.0)."
         };
-        var configuration = new Option<string>("--configuration", ["-Configuration"])
+        var configuration = new Option<string>("--configuration", "-Configuration")
         {
             Description = "Build configuration (default: Release).",
             DefaultValueFactory = _ => "Release"
         };
-        var runtimeIdentifier = new Option<string>("--rid", ["--runtime-identifier", "-RuntimeIdentifier"])
+        var runtimeIdentifier = new Option<string>("--rid", "--runtime-identifier", "-RuntimeIdentifier")
         {
             Description = "Native AOT target runtime identifier (auto-detected when omitted).",
             DefaultValueFactory = _ => string.Empty
         };
-        var area = new Option<string>("--area", ["-Area"]) { DefaultValueFactory = _ => string.Empty };
-        var category = new Option<string>("--category", ["-Category"]) { DefaultValueFactory = _ => string.Empty };
-        var technique = new Option<string>("--technique", ["-Technique"]) { DefaultValueFactory = _ => string.Empty };
-        var filter = new Option<string>("--filter", ["-Filter"]) { DefaultValueFactory = _ => string.Empty };
+        var area = new Option<string>("--area", "-Area") { DefaultValueFactory = _ => string.Empty };
+        var category = new Option<string>("--category", "-Category") { DefaultValueFactory = _ => string.Empty };
+        var technique = new Option<string>("--technique", "-Technique") { DefaultValueFactory = _ => string.Empty };
+        var filter = new Option<string>("--filter", "-Filter") { DefaultValueFactory = _ => string.Empty };
         var replay = new Option<string>("--replay") { Description = "Execute a saved Core chaos replay JSON file." };
-        var count = new Option<int?>("--count", ["-Count"])
+        var count = new Option<int?>("--count", "-Count")
         {
             Description = "Number of sequential executions; flaky runs default to 30."
         };
-        var flaky = new Option<bool>("--flaky", ["-Flaky"]);
-        var failFast = new Option<bool>("--fail-fast", ["-FailFast"]);
-        var diagnostics = new Option<bool>("--diagnostics", ["-Diagnostics"]);
-        var ci = new Option<bool>("--ci", ["-CI"]);
-        var noRestore = new Option<bool>("--no-restore", ["-NoRestore"]);
-        var collectCoverage = new Option<bool>("--collect-coverage", ["-CollectCoverage"]);
-        var explicitTests = new Option<bool>("--explicit", ["-Explicit"]);
-        var explicitOnly = new Option<bool>("--explicit-only", ["-ExplicitOnly"]);
-        var failWarnings = new Option<bool>("--fail-warnings", ["-FailWarnings"]);
-        var profile = new Option<string>("--profile", ["-Profile"]) { DefaultValueFactory = _ => string.Empty };
-        var verbosity = new Option<string>("--verbosity", ["-Verbosity"]) { DefaultValueFactory = _ => string.Empty };
-        var hangTimeout = new Option<string>("--hang-timeout", ["-HangTimeout"])
+        var flaky = new Option<bool>("--flaky", "-Flaky");
+        var failFast = new Option<bool>("--fail-fast", "-FailFast");
+        var diagnostics = new Option<bool>("--diagnostics", "-Diagnostics");
+        var ci = new Option<bool>("--ci", "-CI");
+        var noRestore = new Option<bool>("--no-restore", "-NoRestore");
+        var collectCoverage = new Option<bool>("--collect-coverage", "-CollectCoverage");
+        var explicitTests = new Option<bool>("--explicit", "-Explicit");
+        var explicitOnly = new Option<bool>("--explicit-only", "-ExplicitOnly");
+        var failWarnings = new Option<bool>("--fail-warnings", "-FailWarnings");
+        var profile = new Option<string>("--profile", "-Profile") { DefaultValueFactory = _ => string.Empty };
+        var verbosity = new Option<string>("--verbosity", "-Verbosity") { DefaultValueFactory = _ => string.Empty };
+        var hangTimeout = new Option<string>("--hang-timeout", "-HangTimeout")
         {
             Description = "Hang-dump threshold (default: 100s; use off to disable).",
             DefaultValueFactory = _ => "100s"
         };
-        var processTimeout = new Option<string>("--timeout", ["--process-timeout", "-Timeout", "-ProcessTimeout"])
+        var processTimeout = new Option<string>("--timeout", "--process-timeout", "-Timeout", "-ProcessTimeout")
         {
             Description = "Outer process timeout (default: off).",
             DefaultValueFactory = _ => "off"
         };
-        var commit = new Option<string>("--commit", ["-Commit"]) { DefaultValueFactory = _ => string.Empty };
-        var range = new Option<string>("--range", ["-Range"]) { DefaultValueFactory = _ => string.Empty };
-        var list = new Option<bool>("--list", ["-List"]);
-        var explainAffected = new Option<bool>("--explain-affected", ["-ExplainAffected"]);
+        var commit = new Option<string>("--commit", "-Commit") { DefaultValueFactory = _ => string.Empty };
+        var range = new Option<string>("--range", "-Range") { DefaultValueFactory = _ => string.Empty };
+        var list = new Option<bool>("--list", "-List");
+        var explainAffected = new Option<bool>("--explain-affected", "-ExplainAffected");
         var testArguments = new Argument<string[]>("test-arguments")
         {
             Description = "Additional test-runner arguments after --.",
@@ -190,34 +190,34 @@ internal static partial class Program
 
     private static Command BuildBackupRestoreMatrixCommand(ICommandHandler handler, Option<string?> repository)
     {
-        var framework = new Option<string>("--framework", ["-Framework"])
+        var framework = new Option<string>("--framework", "-Framework")
         {
             Description = "Test target framework (default: net10.0).",
             DefaultValueFactory = _ => "net10.0"
         };
-        var configuration = new Option<string>("--configuration", ["-Configuration"])
+        var configuration = new Option<string>("--configuration", "-Configuration")
         {
             Description = "Build configuration (default: Release).",
             DefaultValueFactory = _ => "Release"
         };
-        var count = new Option<int>("--count", ["-Count"])
+        var count = new Option<int>("--count", "-Count")
         {
             Description = "Number of launches per matrix cell (default: 3).",
             DefaultValueFactory = _ => 3
         };
-        var alternateTempRoot = new Option<string?>("--temp-root", ["-TempRoot"])
+        var alternateTempRoot = new Option<string?>("--temp-root", "-TempRoot")
         {
             Description = "Alternate root used by the alternate-temp matrix variant."
         };
-        var sourceManifest = new Option<string?>("--source-manifest", ["-SourceManifest"])
+        var sourceManifest = new Option<string?>("--source-manifest", "-SourceManifest")
         {
             Description = "Source inventory manifest for a clean exported checkout."
         };
-        var iterations = new Option<int?>("--iterations", ["-Iterations"])
+        var iterations = new Option<int?>("--iterations", "-Iterations")
         {
             Description = "CHAOS_ITERATIONS value applied to every launch."
         };
-        var noRestore = new Option<bool>("--no-restore", ["-NoRestore"]);
+        var noRestore = new Option<bool>("--no-restore", "-NoRestore");
         var command = new Command("backup-restore-matrix", "Run the fixed-seed five-variant backup/restore matrix.");
         command.Add(framework);
         command.Add(configuration);
@@ -244,32 +244,32 @@ internal static partial class Program
 
     private static Command BuildAotCommand(ICommandHandler handler, Option<string?> repository)
     {
-        var framework = new Option<string?>("--framework", ["-Framework"])
+        var framework = new Option<string?>("--framework", "-Framework")
         {
             Description = "Target framework (default: all supported frameworks)."
         };
-        var configuration = new Option<string>("--configuration", ["-Configuration"])
+        var configuration = new Option<string>("--configuration", "-Configuration")
         {
             Description = "Build configuration (default: Release).",
             DefaultValueFactory = _ => "Release"
         };
-        var runtimeIdentifier = new Option<string>("--rid", ["--runtime-identifier", "-RuntimeIdentifier"])
+        var runtimeIdentifier = new Option<string>("--rid", "--runtime-identifier", "-RuntimeIdentifier")
         {
             Description = "Native target runtime identifier (auto-detected when omitted).",
             DefaultValueFactory = _ => string.Empty
         };
-        var filter = new Option<string>("--filter", ["-Filter"]) { DefaultValueFactory = _ => string.Empty };
-        var count = new Option<int?>("--count", ["-Count"])
+        var filter = new Option<string>("--filter", "-Filter") { DefaultValueFactory = _ => string.Empty };
+        var count = new Option<int?>("--count", "-Count")
         {
             Description = "Number of sequential executions; flaky runs default to 30."
         };
-        var flaky = new Option<bool>("--flaky", ["-Flaky"]);
-        var failFast = new Option<bool>("--fail-fast", ["-FailFast"]);
-        var diagnostics = new Option<bool>("--diagnostics", ["-Diagnostics"]);
-        var ci = new Option<bool>("--ci", ["-CI"]);
-        var noRestore = new Option<bool>("--no-restore", ["-NoRestore"]);
-        var verbosity = new Option<string>("--verbosity", ["-Verbosity"]) { DefaultValueFactory = _ => string.Empty };
-        var processTimeout = new Option<string>("--timeout", ["-Timeout"])
+        var flaky = new Option<bool>("--flaky", "-Flaky");
+        var failFast = new Option<bool>("--fail-fast", "-FailFast");
+        var diagnostics = new Option<bool>("--diagnostics", "-Diagnostics");
+        var ci = new Option<bool>("--ci", "-CI");
+        var noRestore = new Option<bool>("--no-restore", "-NoRestore");
+        var verbosity = new Option<string>("--verbosity", "-Verbosity") { DefaultValueFactory = _ => string.Empty };
+        var processTimeout = new Option<string>("--timeout", "-Timeout")
         {
             Description = "Outer process timeout (default: off).",
             DefaultValueFactory = _ => "off"
@@ -342,35 +342,35 @@ internal static partial class Program
 
     private static Command BuildCoverageCommand(ICommandHandler handler, Option<string?> repository)
     {
-        var framework = new Option<string>("--framework", ["-Framework"])
+        var framework = new Option<string>("--framework", "-Framework")
         {
             Description = "Target framework (default: net10.0).",
             DefaultValueFactory = _ => "net10.0"
         };
-        var configuration = new Option<string>("--configuration", ["-Configuration"])
+        var configuration = new Option<string>("--configuration", "-Configuration")
         {
             Description = "Build configuration (default: Release).",
             DefaultValueFactory = _ => "Release"
         };
-        var suite = new Option<string>("--suite", ["-Suite"])
+        var suite = new Option<string>("--suite", "-Suite")
         {
             Description = "Coverage suite (default: all). Select hosting, server-orchard or server-orchard-functional for package tests.",
             DefaultValueFactory = _ => "all"
         };
-        var clean = new Option<bool>("--clean", ["-Clean"])
+        var clean = new Option<bool>("--clean", "-Clean")
         {
             Description = "Remove previous coverage artefacts before running."
         };
-        var includePerformance = new Option<bool>("--include-performance", ["-IncludePerformance"])
+        var includePerformance = new Option<bool>("--include-performance", "-IncludePerformance")
         {
             Description = "Include tests marked Coverage=Skip."
         };
-        var generateReport = new Option<bool>("--generate-report", ["-GenerateReport"])
+        var generateReport = new Option<bool>("--generate-report", "-GenerateReport")
         {
             Description = "Generate an HTML report with the repository-pinned ReportGenerator."
         };
 
-        var byTechnique = new Option<bool>("--by-technique", ["-ByTechnique"])
+        var byTechnique = new Option<bool>("--by-technique", "-ByTechnique")
         {
             Description = "Retain the complete report and collect separate reports for every registered testing technique."
         };

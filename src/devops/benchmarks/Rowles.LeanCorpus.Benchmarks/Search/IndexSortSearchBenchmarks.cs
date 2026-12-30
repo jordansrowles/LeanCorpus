@@ -49,8 +49,6 @@ public class IndexSortSearchBenchmarks
 
     private string _unsortedPath = string.Empty;
     private string _sortedPath = string.Empty;
-    private LeanMMapDirectory? _unsortedDir;
-    private LeanMMapDirectory? _sortedDir;
     private LeanIndexSearcher? _unsortedSearcher;
     private LeanIndexSearcher? _sortedSearcher;
 
@@ -63,7 +61,6 @@ public class IndexSortSearchBenchmarks
     private int _expectedSortedChecksum;
     private int _expectedUnsortedChecksum;
     private int _expectedLuceneChecksum;
-    private string[] _expectedLogicalOrder = [];
 
     private string TopologyFixture => string.Concat("indexsort-search-", DocumentCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
@@ -93,9 +90,9 @@ public class IndexSortSearchBenchmarks
         _expectedUnsortedChecksum = ResultChecksum(expected.ScoreDocs.Take(TopN).Select(static hit => hit.DocId));
         _expectedLuceneChecksum = ResultChecksum(luceneReference.ScoreDocs.Select(static hit => hit.Doc));
 
-        _expectedLogicalOrder = LeanLogicalIds(_sortedSearcher, sortedReference);
-        if (!LeanLogicalIds(_unsortedSearcher, expected).Take(TopN).SequenceEqual(_expectedLogicalOrder)
-            || !LuceneLogicalIds(luceneReference).SequenceEqual(_expectedLogicalOrder))
+        var expectedLogicalOrder = LeanLogicalIds(_sortedSearcher, sortedReference);
+        if (!LeanLogicalIds(_unsortedSearcher, expected).Take(TopN).SequenceEqual(expectedLogicalOrder)
+            || !LuceneLogicalIds(luceneReference).SequenceEqual(expectedLogicalOrder))
         {
             throw new InvalidOperationException("Sorted search fixtures do not agree on logical document order.");
         }
@@ -234,9 +231,9 @@ public class IndexSortSearchBenchmarks
     {
         _unsortedPath = Path.Combine(BenchmarkHelpers.TempRoot, $"leancorpus-bench-sort-ns-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_unsortedPath);
-        _unsortedDir = new LeanMMapDirectory(_unsortedPath);
+        var unsortedDir = new LeanMMapDirectory(_unsortedPath);
 
-        using (var writer = new LeanIndexWriter(_unsortedDir, new LeanIndexWriterConfig
+        using (var writer = new LeanIndexWriter(unsortedDir, new LeanIndexWriterConfig
         {
             MaxBufferedDocs = 10_000,
             RamBufferSizeMB = 256
@@ -245,14 +242,14 @@ public class IndexSortSearchBenchmarks
             IndexDocuments(writer, documentsWithPrices);
             writer.Commit();
         }
-        _unsortedSearcher = new LeanIndexSearcher(_unsortedDir);
-        BenchmarkFixtureEvidence.RecordLeanCorpus(string.Concat(TopologyFixture, "-unsorted"), _unsortedDir, _unsortedSearcher);
+        _unsortedSearcher = new LeanIndexSearcher(unsortedDir);
+        BenchmarkFixtureEvidence.RecordLeanCorpus(string.Concat(TopologyFixture, "-unsorted"), unsortedDir, _unsortedSearcher);
 
         _sortedPath = Path.Combine(BenchmarkHelpers.TempRoot, $"leancorpus-bench-sort-s-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_sortedPath);
-        _sortedDir = new LeanMMapDirectory(_sortedPath);
+        var sortedDir = new LeanMMapDirectory(_sortedPath);
 
-        using (var writer = new LeanIndexWriter(_sortedDir, new LeanIndexWriterConfig
+        using (var writer = new LeanIndexWriter(sortedDir, new LeanIndexWriterConfig
         {
             MaxBufferedDocs = 10_000,
             RamBufferSizeMB = 256,
@@ -262,8 +259,8 @@ public class IndexSortSearchBenchmarks
             IndexDocuments(writer, documentsWithPrices);
             writer.Commit();
         }
-        _sortedSearcher = new LeanIndexSearcher(_sortedDir);
-        BenchmarkFixtureEvidence.RecordLeanCorpus(string.Concat(TopologyFixture, "-sorted"), _sortedDir, _sortedSearcher);
+        _sortedSearcher = new LeanIndexSearcher(sortedDir);
+        BenchmarkFixtureEvidence.RecordLeanCorpus(string.Concat(TopologyFixture, "-sorted"), sortedDir, _sortedSearcher);
     }
 
     private static void IndexDocuments(LeanIndexWriter writer, (string Body, double Price)[] documentsWithPrices)

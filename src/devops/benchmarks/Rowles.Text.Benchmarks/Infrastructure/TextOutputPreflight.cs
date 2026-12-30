@@ -192,9 +192,11 @@ internal static class TextOutputPreflight
     }
 
     private static string Describe(PreflightAllowList allow)
-        => allow.NamedDifference is { } name
-            ? allow.CjkOnNonAsciiDocuments ? $"named:{name}+cjk-on-non-ascii" : $"named:{name}"
-            : allow.CjkOnNonAsciiDocuments ? "cjk-on-non-ascii" : "none";
+    {
+        if (allow.NamedDifference is { } name)
+            return allow.CjkOnNonAsciiDocuments ? $"named:{name}+cjk-on-non-ascii" : $"named:{name}";
+        return allow.CjkOnNonAsciiDocuments ? "cjk-on-non-ascii" : "none";
+    }
 
     private static string Describe(int index, IReadOnlyList<AnalysedToken> lean, IReadOnlyList<AnalysedToken> lucene)
     {

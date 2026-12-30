@@ -103,6 +103,55 @@ that need analysed wildcard or range queries should implement
 `ITermNormaliser`; full `IAnalyser.Analyse` remains responsible for ordinary
 terms and phrases.
 
+### Wildcards on a field with a stemmer
+
+Use `AnalysingQueryParser` for these fields. It gives the typed text the letters
+of the index, so on a Spanish field `Corazón*` becomes `corazon*`:
+
+```csharp
+var parser = new AnalysingQueryParser("body", AnalyserFactory.Create("es"));
+Query query = parser.Parse("Corazón*");
+```
+
+`QueryParser` uses the text exactly as typed. There, `Corazón*` finds nothing on
+the same field.
+
+The index of such a field holds stems, not whole words. English stores both
+`university` and `universities` as `universiti`:
+
+| Search | Finds them | Why |
+| --- | --- | --- |
+| `Universit*` | Yes | The stem starts with it |
+| `universities*` | No | It is longer than the stem |
+| `*sities` | No | The ending is not in the index |
+
+Stemmers also replace some endings. Spanish stores `conferencia` as `conferent`,
+so `conferenc*` does not find it, and `conferen*` does. Arabic stemming removes
+some beginnings as well.
+
+For wildcards on whole words, index the same text a second time in a field
+without a stemmer, and send wildcard searches there:
+
+```csharp
+var config = new IndexWriterConfig
+{
+    FieldAnalysers =
+    {
+        ["body"] = AnalyserFactory.Create("en"),
+        ["body_words"] = new StandardAnalyser()
+    }
+};
+
+document.Add(new TextField("body", text));
+document.Add(new TextField("body_words", text));
+
+Query query = new AnalysingQueryParser("body_words", new StandardAnalyser()).Parse("Universities*");
+```
+
+Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer have no stemmer, but the
+typed text must be one word for the analyser. A longer text that it splits is
+rejected.
+
 ## Complex phrases
 
 `ComplexPhraseQueryParser` keeps ordinary quoted phrases on the graph-aware

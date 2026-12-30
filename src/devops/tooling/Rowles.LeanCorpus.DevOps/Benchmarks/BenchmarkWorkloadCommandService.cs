@@ -118,7 +118,7 @@ internal sealed class BenchmarkWorkloadCommandService(
                     progress?.Invoke("Building sustained workload worker.");
                     var build = await RunProcessAsync(buildArguments, "build", runDirectory,
                         TimeSpan.FromMinutes(10), cancellationToken).ConfigureAwait(false);
-                    RecordProcess(build, "build", runDirectory, artifacts, exits);
+                    RecordProcess(build, runDirectory, artifacts, exits);
                     if (build.Outcome != OutcomeKind.Success)
                     {
                         outcome = build.Outcome;
@@ -144,7 +144,7 @@ internal sealed class BenchmarkWorkloadCommandService(
                                 "--framework", options.Framework, "--project", project, "--", inputPath, outputPath
                             ], "workload-" + engine, runDirectory,
                                 TimeSpan.FromSeconds(options.DurationSeconds + 60), cancellationToken).ConfigureAwait(false);
-                            RecordProcess(child, "workload-" + engine, runDirectory, artifacts, exits);
+                            RecordProcess(child, runDirectory, artifacts, exits);
                             var partialPath = outputPath + ".partial";
                             var partialHash = File.Exists(partialPath) ? Hash(await File.ReadAllBytesAsync(partialPath, CancellationToken.None).ConfigureAwait(false)) : null;
                             if (partialHash is not null) artifacts.Add(Relative(runDirectory, partialPath));
@@ -197,7 +197,9 @@ internal sealed class BenchmarkWorkloadCommandService(
             outcome = OutcomeKind.ValidationFailure;
             failure = "The two engines did not complete matching logical IDs and search requests.";
         }
-        var semanticClass = children.Count == 2 ? semanticParity ? "MatchedOperations" : "Directional" : "SingleEngine";
+        var semanticClass = "SingleEngine";
+        if (children.Count == 2)
+            semanticClass = semanticParity ? "MatchedOperations" : "Directional";
         var state = outcome switch
         {
             OutcomeKind.Success => RunState.Succeeded,
@@ -234,8 +236,9 @@ internal sealed class BenchmarkWorkloadCommandService(
     private static string? Validate(BenchmarkWorkloadOptions options, out int searchOperations, out string[] engines)
     {
         engines = options.Engine == "both" ? ["leancorpus", "lucenenet"] : [options.Engine];
-        searchOperations = options.SearchOperations == -1 && options.Scenario != "ingest-throughput"
-            ? options.DocumentCount : options.SearchOperations == -1 ? 0 : options.SearchOperations;
+        searchOperations = options.SearchOperations;
+        if (searchOperations == -1)
+            searchOperations = options.Scenario == "ingest-throughput" ? 0 : options.DocumentCount;
         if (options.Scenario is not ("ingest-throughput" or "search-readonly" or "ingest-search-refresh"))
             return "Unknown sustained workload scenario. Use benchmark workload --list.";
         if (engines.Any(static engine => engine is not ("leancorpus" or "lucenenet")))
@@ -272,7 +275,7 @@ internal sealed class BenchmarkWorkloadCommandService(
                 $"{value.StandardOutputLineCount} stdout and {value.StandardErrorLineCount} stderr lines.")
         }, token).ConfigureAwait(false);
 
-    private void RecordProcess(ProcessResult result, string name, string runDirectory,
+    private void RecordProcess(ProcessResult result, string runDirectory,
         List<string> artifacts, List<int> exits)
     {
         artifacts.Add(Relative(runDirectory, result.StandardOutputLogPath));
@@ -318,8 +321,12 @@ internal sealed class BenchmarkWorkloadCommandService(
         var searched = root.GetProperty("completedSearchLogicalIds").EnumerateArray().Select(static value => value.GetString() ?? string.Empty).ToArray();
         if (outcome == "Completed")
         {
-            var expectedPreload = options.Scenario == "search-readonly" ? options.DocumentCount
-                : options.Scenario == "ingest-search-refresh" ? Math.Max(1, Math.Min(16, options.DocumentCount / 4)) : 0;
+            var expectedPreload = options.Scenario switch
+            {
+                "search-readonly" => options.DocumentCount,
+                "ingest-search-refresh" => Math.Max(1, Math.Min(16, options.DocumentCount / 4)),
+                _ => 0
+            };
             if (exitCode != 0 || hash is not { Length: 64 } || !hash.All(Uri.IsHexDigit) ||
                 root.GetProperty("failedOperations").GetInt32() != 0 || root.GetProperty("cancelledOperations").GetInt32() != 0 ||
                 root.GetProperty("preloadedDocuments").GetInt32() != expectedPreload ||

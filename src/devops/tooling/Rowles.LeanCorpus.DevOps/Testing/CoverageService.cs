@@ -100,8 +100,7 @@ internal sealed class CoverageService(
         var rawDirectory = Path.Combine(runDirectory, "raw");
         Directory.CreateDirectory(rawDirectory);
 
-        var commandResult = new CommandResult(OutcomeKind.InfrastructureFailure,
-            "The managed coverage run did not complete.");
+        CommandResult commandResult;
         var coverageFiles = Array.Empty<string>();
         var childExitCodes = new List<int>();
         var artifacts = new List<string> { "raw" };

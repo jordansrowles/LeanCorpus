@@ -56,12 +56,6 @@ internal static class NormsReader
                 break;
             case 0:
             case 2:
-                fieldCount = input.ReadVarInt();
-                readLen = static i => i.ReadVarInt();
-                readCount = static i => i.ReadVarInt();
-                readBoostCount = static i => i.ReadVarInt();
-                readDocId = static i => i.ReadVarInt();
-                break;
             case 3:
                 fieldCount = input.ReadVarInt();
                 readLen = static i => i.ReadVarInt();

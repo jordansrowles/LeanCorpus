@@ -44,7 +44,7 @@ internal static class PackedBkdDocumentCounter
                 try
                 {
                     bits = ArrayPool<ulong>.Shared.Rent(requestedWords);
-                    long bytes = checked((long)bits.LongLength * sizeof(ulong));
+                    long bytes = checked(bits.LongLength * sizeof(ulong));
                     if (bytes > reservedBytes && !tracker.TryReserve(bytes - reservedBytes))
                     {
                         ArrayPool<ulong>.Shared.Return(bits, clearArray: false);

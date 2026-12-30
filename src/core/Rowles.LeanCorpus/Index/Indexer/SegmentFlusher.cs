@@ -237,15 +237,7 @@ internal static partial class SegmentFlusher
             }
         }
 
-        // DocValues
-        if (source.SortedDocValues.Count > 0)
-            SortedDocValuesWriter.Write(basePath + ".dvs", DenseColumns(source.SortedDocValues, docCount), docCount);
-
-        if (source.SortedSetDocValues.Count > 0)
-            SortedSetDocValuesWriter.Write(basePath + ".dss", DenseMultiValueColumns(source.SortedSetDocValues, docCount), docCount);
-
-        if (source.BinaryDocValues.Count > 0)
-            BinaryDocValuesWriter.Write(basePath + ".dvb", DenseMultiValueColumns(source.BinaryDocValues, docCount), docCount);
+        WriteDocValues(source, basePath, docCount);
 
         if (source.PackedBkdFields.Count > 0)
         {
@@ -262,6 +254,18 @@ internal static partial class SegmentFlusher
         config.Metrics.RecordFlush(flushSw.Elapsed);
         elapsed = flushSw.Elapsed;
         return segInfo;
+    }
+
+    private static void WriteDocValues(DwptFlushSnapshot source, string basePath, int docCount)
+    {
+        if (source.SortedDocValues.Count > 0)
+            SortedDocValuesWriter.Write(basePath + ".dvs", DenseColumns(source.SortedDocValues, docCount), docCount);
+
+        if (source.SortedSetDocValues.Count > 0)
+            SortedSetDocValuesWriter.Write(basePath + ".dss", DenseMultiValueColumns(source.SortedSetDocValues, docCount), docCount);
+
+        if (source.BinaryDocValues.Count > 0)
+            BinaryDocValuesWriter.Write(basePath + ".dvb", DenseMultiValueColumns(source.BinaryDocValues, docCount), docCount);
     }
 
     private sealed class TermVectorCollector

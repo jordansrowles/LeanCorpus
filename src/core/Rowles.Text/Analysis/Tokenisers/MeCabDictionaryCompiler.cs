@@ -110,22 +110,7 @@ public static class MeCabDictionaryCompiler
         if (known.Count == 0)
             throw new InvalidDataException("The MeCab dictionary contains no non-empty surfaces.");
 
-        var unknownByClass = new List<SourceEntry>[characters.Names.Count];
-        for (int i = 0; i < unknownByClass.Length; i++)
-            unknownByClass[i] = [];
-        var unknown = new List<SourceEntry>();
-        ReadEntries(unknownPath, options.Encoding, decompose: false, unknown, decompositions, matrix, characters.Names);
-        foreach (var entry in unknown)
-            unknownByClass[entry.ClassIndex].Add(entry);
-
-        // MeCab needs an unknown-word entry for every class; a class without one uses DEFAULT's.
-        if (unknownByClass[characters.DefaultClass].Count == 0)
-            throw new InvalidDataException("unk.def has no DEFAULT entry.");
-        for (int i = 0; i < unknownByClass.Length; i++)
-        {
-            if (unknownByClass[i].Count == 0)
-                unknownByClass[i] = unknownByClass[characters.DefaultClass];
-        }
+        var unknownByClass = ReadUnknownEntriesByClass(unknownPath, options, decompositions, matrix, characters);
 
         // Group entries by surface in ordinal order, keeping source order within a surface.
         var order = new int[known.Count];
@@ -194,6 +179,33 @@ public static class MeCabDictionaryCompiler
         writer.Write(JapaneseCodecSection.Metadata, Encoding.UTF8.GetBytes(metadata));
         writer.Finish();
         return identity;
+    }
+
+    private static List<SourceEntry>[] ReadUnknownEntriesByClass(
+        string unknownPath,
+        MeCabCompilerOptions options,
+        List<char> decompositions,
+        Matrix matrix,
+        CharacterClasses characters)
+    {
+        var unknownByClass = new List<SourceEntry>[characters.Names.Count];
+        for (int i = 0; i < unknownByClass.Length; i++)
+            unknownByClass[i] = [];
+        var unknown = new List<SourceEntry>();
+        ReadEntries(unknownPath, options.Encoding, decompose: false, unknown, decompositions, matrix, characters.Names);
+        foreach (var entry in unknown)
+            unknownByClass[entry.ClassIndex].Add(entry);
+
+        // MeCab needs an unknown-word entry for every class; a class without one uses DEFAULT's.
+        if (unknownByClass[characters.DefaultClass].Count == 0)
+            throw new InvalidDataException("unk.def has no DEFAULT entry.");
+        for (int i = 0; i < unknownByClass.Length; i++)
+        {
+            if (unknownByClass[i].Count == 0)
+                unknownByClass[i] = unknownByClass[characters.DefaultClass];
+        }
+
+        return unknownByClass;
     }
 
     private static void ValidateLabel(string? value, string parameterName)
@@ -311,6 +323,14 @@ public static class MeCabDictionaryCompiler
                 (byte)Math.Clamp(length, 0, byte.MaxValue)));
         }
 
+        return BuildCharacterClasses(names, attributes, mappings);
+    }
+
+    private static CharacterClasses BuildCharacterClasses(
+        List<string> names,
+        List<(byte Flags, byte Length)> attributes,
+        List<(int First, int Last, string Name)> mappings)
+    {
         int defaultClass = names.IndexOf("DEFAULT");
         if (defaultClass < 0)
             throw new InvalidDataException("char.def has no DEFAULT class.");

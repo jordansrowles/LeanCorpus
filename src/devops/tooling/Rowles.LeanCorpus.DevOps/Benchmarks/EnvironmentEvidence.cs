@@ -67,7 +67,7 @@ internal sealed record EnvironmentEvidence
             Source = new EnvironmentSource(
                 OrUnknown(sourceCommit),
                 OrUnknown(sourceBranch),
-                sourceDirty is { } dirty ? (dirty ? "dirty" : "clean") : Unknown),
+                sourceDirty switch { true => "dirty", false => "clean", null => Unknown }),
             Runtime = new EnvironmentRuntime(
                 OrUnknown(targetFramework),
                 OrUnknown(sdkVersion),

@@ -24,7 +24,6 @@ public class MultiReaderBenchmarks
     private string[] _paths = [];
     private MMapDirectory[] _directories = [];
     private string _singlePath = string.Empty;
-    private MMapDirectory? _singleDirectory;
     private MultiReader? _multiReader;
     private IndexSearcher? _singleSearcher;
     private readonly MatchAllDocsQuery _query = new();
@@ -51,9 +50,9 @@ public class MultiReaderBenchmarks
 
         _singlePath = Path.Combine(BenchmarkHelpers.TempRoot, $"multi-single-{Guid.NewGuid():N}");
         RecentFeatureBenchmarkIndex.Build(_singlePath, documents);
-        _singleDirectory = new MMapDirectory(_singlePath);
+        var singleDirectory = new MMapDirectory(_singlePath);
         _multiReader = new MultiReader(_directories);
-        _singleSearcher = new IndexSearcher(_singleDirectory);
+        _singleSearcher = new IndexSearcher(singleDirectory);
         _multiAfter = _multiReader.Search(_query, TopN).ScoreDocs[^1];
         _singleAfter = _singleSearcher.Search(_query, TopN).ScoreDocs[^1];
     }

@@ -11,8 +11,28 @@ internal static class TermVectorValues
     /// </summary>
     internal static (int First, int Last)? Find(string text, IReadOnlyList<TermVectorEntry> termVectors)
     {
-        // Positions left free between two values, and more than the characters between two words can account for.
-        const int Gap = 16;
+        var words = CollectWordsByPosition(termVectors);
+        var parts = SplitValues(text, words);
+
+        // With one value there is nothing to choose between.
+        if (parts.Count <= 1)
+            return (0, int.MaxValue);
+
+        ValuePart best = parts.MaxBy(static part => part.Likeness);
+        if (!best.Found)
+            return null;
+
+        // An analyser can leave a gap inside a value, for example between sentences.
+        int from = parts.IndexOf(best), to = from;
+        while (from > 0 && parts[from - 1].Found && parts[from - 1].End <= parts[from].Start)
+            from--;
+        while (to + 1 < parts.Count && parts[to + 1].Found && parts[to + 1].Start >= parts[to].End)
+            to++;
+        return (parts[from].First, parts[to].Last);
+    }
+
+    private static List<(int Position, int Start, int End, string Term)> CollectWordsByPosition(IReadOnlyList<TermVectorEntry> termVectors)
+    {
         var words = new List<(int Position, int Start, int End, string Term)>();
         foreach (var entry in termVectors)
         {
@@ -24,6 +44,13 @@ internal static class TermVectorValues
         }
 
         words.Sort(static (a, b) => a.Position != b.Position ? a.Position.CompareTo(b.Position) : a.Start.CompareTo(b.Start));
+        return words;
+    }
+
+    private static List<ValuePart> SplitValues(string text, List<(int Position, int Start, int End, string Term)> words)
+    {
+        // Positions left free between two values, and more than the characters between two words can account for.
+        const int Gap = 16;
         var parts = new List<ValuePart>();
         for (int first = 0, last; first < words.Count; first = last)
         {
@@ -42,22 +69,7 @@ internal static class TermVectorValues
 
             parts.Add(new ValuePart(words[first].Position, words[last - 1].Position, words[first].Start, end, likeness, found));
         }
-
-        // With one value there is nothing to choose between.
-        if (parts.Count <= 1)
-            return (0, int.MaxValue);
-
-        ValuePart best = parts.MaxBy(static part => part.Likeness);
-        if (!best.Found)
-            return null;
-
-        // An analyser can leave a gap inside a value, for example between sentences.
-        int from = parts.IndexOf(best), to = from;
-        while (from > 0 && parts[from - 1].Found && parts[from - 1].End <= parts[from].Start)
-            from--;
-        while (to + 1 < parts.Count && parts[to + 1].Found && parts[to + 1].Start >= parts[to].End)
-            to++;
-        return (parts[from].First, parts[to].Last);
+        return parts;
     }
 
     /// <summary>How much a piece of the text looks like a term: most when it is the term, less for a word with that stem.</summary>

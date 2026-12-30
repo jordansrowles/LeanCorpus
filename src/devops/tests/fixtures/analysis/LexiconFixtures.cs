@@ -74,6 +74,10 @@ internal static class LexiconFixtures
         _ => LanguageLexicon.FromStream(code, () => SouthEastAsianLexiconPack.Open(code), SouthEastAsianLexiconPack.GetIdentity(code)),
     });
 
+    /// <summary>The built-in analyser of a language. Chinese has none without a lexicon, so it gets its language pack.</summary>
+    public static IAnalyser CreateAnalyser(string code) =>
+        code == "zh" ? AnalyserFactory.CreateWithLexicon(code, Pack(code)) : AnalyserFactory.Create(code);
+
     /// <summary>Opens a pack's raw data.</summary>
     public static Stream OpenPack(string code) => code switch
     {

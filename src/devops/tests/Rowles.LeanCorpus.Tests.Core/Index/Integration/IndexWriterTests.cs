@@ -258,15 +258,29 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
             MergePolicy = new TieredMergePolicy(2),
         });
 
-        for (int i = 0; i < 40; i++)
+        // Without a limit no merge may finish, so indexing gets to the end only if it does not wait for one.
+        using var mergesMayRun = new ManualResetEventSlim(limit > 0);
+        using var registration = writer.RegisterSyncSink((in WriterSyncContext context) =>
         {
-            var doc = new LeanDocument();
-            doc.Add(new StringField("id", $"{i:D2}"));
-            writer.AddDocument(doc);
+            if (context.Point == WriterSyncPoint.MergeStarting)
+                Assert.True(mergesMayRun.Wait(TimeSpan.FromSeconds(60)), "Indexing waited for a merge.");
+        });
+        try
+        {
+            for (int i = 0; i < 40; i++)
+            {
+                var doc = new LeanDocument();
+                doc.Add(new StringField("id", $"{i:D2}"));
+                writer.AddDocument(doc);
+            }
+
+            Assert.InRange(writer.GetNrtSegments().Count, limit == 0 ? 20 : 1, limit == 0 ? 20 : limit + 1);
+        }
+        finally
+        {
+            mergesMayRun.Set();
         }
 
-        // Nothing was committed yet, so only the limit can have started a merge.
-        Assert.InRange(writer.GetNrtSegments().Count, limit == 0 ? 20 : 1, limit == 0 ? 20 : limit + 1);
         writer.Commit();
         using var searcher = new IndexSearcher(dir);
         Assert.Equal(Enumerable.Range(0, 40).Select(static i => $"{i:D2}"), searcher.Stored(new MatchAllDocsQuery(), "id"));
@@ -309,10 +323,9 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
             writer.SoftDeleteDocuments(new Rowles.LeanCorpus.Search.Queries.TermQuery("id", $"doc-{i}"));
         writer.Commit();
 
-        // Give the soft-delete retention window time to expire
-        System.Threading.Thread.Sleep(100);
+        SoftDeleteTiming.WaitForMillisecondRetention();
 
-        // Compact — should merge all segments into one, dropping expired soft-deletes
+        // Compaction should merge all segments into one and drop expired soft deletes.
         int merged = writer.Compact();
         Assert.True(merged > 1, $"Expected multiple segments merged, got {merged}");
 
@@ -340,7 +353,7 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
         {
             MaxBufferedDocs = 3,               // flush every 3 docs
             SoftDeletesEnabled = true,
-            SoftDeleteRetentionSeconds = 3600, // 1 hour — well beyond test duration
+            SoftDeleteRetentionSeconds = 3600, // One hour, well beyond the test duration.
             MergePolicy = NoMergePolicy.Instance
         };
 
@@ -365,7 +378,7 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(6, retainedSourceSegments.Sum(static segment => segment.LiveDocCount));
         Assert.Equal(1, retainedSourceSegments.Count(static segment => segment.EarliestSoftDeleteTimestamp.HasValue));
 
-        // Compact immediately — retention window has not elapsed
+        // Compact before the retention window expires.
         int merged = writer.Compact();
         Assert.True(merged > 1, $"Expected multiple segments merged, got {merged}");
 
@@ -537,14 +550,14 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
         var initialSegs = System.IO.Directory.GetFiles(SubDir("compact_snapshot"), "*.seg");
         Assert.True(initialSegs.Length >= 2, $"Expected at least 2 segments, got {initialSegs.Length}");
 
-        // Hold a snapshot — both segments are now protected
+        // Hold a snapshot to protect both segments.
         var snapshot = writer.CreateSnapshot();
 
         // Compact should be a no-op because all segments are protected
         int merged = writer.Compact();
         Assert.Equal(0, merged);
 
-        // Release the snapshot — segments are no longer protected
+        // Release the snapshot to remove protection from both segments.
         writer.ReleaseSnapshot(snapshot);
 
         // Now Compact should merge everything into one segment
@@ -679,7 +692,7 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
         }
         writer.Commit();
 
-        // Verify segment count — should have multiple segments from threshold flushes
+        // Threshold flushes should produce multiple segments.
         var segFiles = System.IO.Directory.GetFiles(SubDir("detached_flush_many"), "*.seg");
         Assert.True(segFiles.Length > 1,
             $"Expected multiple segments from threshold flushes, got {segFiles.Length}");
