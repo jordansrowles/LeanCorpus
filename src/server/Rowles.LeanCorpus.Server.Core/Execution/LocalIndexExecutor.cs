@@ -498,9 +498,7 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
     {
         cancellationToken.ThrowIfCancellationRequested();
         var query = new TermQuery(ServerDocumentMapper.DocumentIdField, documentId);
-        TopDocs match = cancellationToken.CanBeCanceled
-            ? lease.Searcher.Search(query, 1, cancellationToken)
-            : lease.Searcher.Search(query, 1);
+        TopDocs match = lease.Searcher.Search(query, 1, cancellationToken);
         return match.ScoreDocs.Length == 0 ? null : match.ScoreDocs[0].DocId;
     };
 
