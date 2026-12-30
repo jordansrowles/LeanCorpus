@@ -31,29 +31,6 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
 
     #region Historical Int8 scalar quantisation
 
-    [Theory(DisplayName = "Int8: New writes are rejected before output creation")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Int8_WritersRejectRetiredWritesBeforeOutputCreation(bool streaming)
-    {
-        // The directory does not exist, so creating the file first would throw something else.
-        string path = Path.Combine(TempFile("no-such-directory"), $"int8_retired_{streaming}.vq");
-        var vectors = new Dictionary<int, ReadOnlyMemory<float>> { [0] = new float[] { 1f, 0f } };
-
-        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
-        {
-            if (streaming)
-            {
-                var source = new InMemoryVectorSource(vectors, dimension: 2);
-                QuantisedVectorWriter.WriteInt8(path, 1, 2, source, [0]);
-            }
-            else
-                QuantisedVectorWriter.WriteInt8(path, 1, 2, vectors);
-        });
-
-        Assert.Contains("Int8WriteRetired", exception.Message, StringComparison.Ordinal);
-    }
-
     [Fact(DisplayName = "Int8: Historical v3 tag 1 remains readable")]
     public void Int8_HistoricalV3Tag1_DecodesStoredValuesAndScale()
     {
@@ -238,11 +215,6 @@ public sealed class QuantisationRoundTripTests : IClassFixture<TestDirectoryFixt
         VectorWriter.WriteField(vecPath, 1, 3, original);
         using (var reader = VectorReader.Open(vecPath))
             Assert.Equal([1f, 2f, 3f], reader.ReadVector(0).ToArray());
-
-        // New Int8 output is retired before creating a .vq file.
-        var int8Path = TempFile("int8_test.vq");
-        Assert.Throws<InvalidOperationException>(() => QuantisedVectorWriter.WriteInt8(int8Path, 1, 3, original));
-        Assert.False(File.Exists(int8Path));
 
         // BBQ path: .vq file with quantisation=2
         var bbqPath = TempFile("bbq_test.vq");

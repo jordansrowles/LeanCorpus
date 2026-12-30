@@ -139,20 +139,6 @@ public sealed class BbqOsqCodecTests : IClassFixture<TestDirectoryFixture>
         }
     }
 
-    [Theory]
-    [InlineData(127)]
-    [InlineData(128)]
-    public void Writer_IsRetiredAndCreatesNoFile(int dimension)
-    {
-        var vectors = new Dictionary<int, ReadOnlyMemory<float>> { [0] = NormalisedVector(dimension, 53) };
-        string path = TempFile($"bbq_osq_retired_{dimension}.vq");
-
-        Assert.Throws<InvalidOperationException>(() => QuantisedVectorWriter.WriteBBQOsqCanonical(
-            path, 1, dimension, new InMemoryVectorSource(vectors, dimension), [0]));
-
-        Assert.Empty(Directory.EnumerateFiles(_fixture.Path, Path.GetFileName(path) + "*"));
-    }
-
     private string TempFile(string name) => Path.Combine(_fixture.Path, $"{Guid.NewGuid():N}_{name}");
 
     private static float[] NormalisedVector(int dimension, int seed)

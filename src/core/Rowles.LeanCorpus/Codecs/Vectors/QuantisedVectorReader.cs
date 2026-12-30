@@ -7,11 +7,26 @@ using Rowles.LeanCorpus.Util;
 namespace Rowles.LeanCorpus.Codecs.Vectors;
 
 /// <summary>
-/// Reads quantised vectors from a <c>.vq</c> file written by <see cref="QuantisedVectorWriter"/>.
+/// Reads quantised vectors from a <c>.vq</c> file of an older index. New ones are no longer written.
 /// Uses memory-mapped I/O for zero-copy access. Supports both int8 scalar quantisation
 /// and BBQ binary quantisation. Dequantisation produces normalised float arrays suitable
 /// for HNSW distance computation.
 /// </summary>
+/// <remarks>
+/// Body of version 3. Version 2 has no storage kind, and version 1 has no presence bitmap either:
+/// <code>
+/// [docCount:int32][dimension:int32]
+/// [quantisation:byte][presenceBitmap:ceil(docCount/8) bytes][storageKind:byte]
+/// -- int8 (quantisation=1) --
+/// [min:float32][alpha:float32]
+/// per doc: [correction:float32]
+/// packed: [docCount * dimension:byte]
+/// -- BBQ (quantisation=2, storageKind=LegacyBbqSign) --
+/// [centroid:float32[dimension]]
+/// per doc: [correction:float32 * 3]
+/// packed: [docCount * ceil(dimension/8):byte]
+/// </code>
+/// </remarks>
 internal sealed class QuantisedVectorReader : IDisposable
 {
     private readonly IndexInput _input;

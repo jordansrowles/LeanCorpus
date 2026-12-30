@@ -128,9 +128,6 @@ public sealed class VectorPresenceTests
             new Dictionary<int, ReadOnlyMemory<float>> { [0] = new float[3] } })
         {
             Assert.Throws<InvalidDataException>(() => VectorWriter.WriteField(path, 3, 2, vectors));
-            InvalidOperationException retired = Assert.Throws<InvalidOperationException>(() => QuantisedVectorWriter.WriteInt8(path, 3, 2, vectors));
-            Assert.Contains("Int8WriteRetired", retired.Message, StringComparison.Ordinal);
-            Assert.Throws<InvalidOperationException>(() => QuantisedVectorWriter.WriteBBQ(path, 3, 2, vectors, new float[2]));
         }
         Assert.Throws<InvalidDataException>(() => VectorPresence.Create(3, new[] { 0, 0 }));
         var source = new InMemoryVectorSource(new() { [0] = new float[2], [2] = new float[2] }, 2);
@@ -154,10 +151,6 @@ public sealed class VectorPresenceTests
         string path = RepositoryTemporaryStorage.NewPath("tests", "vector-source-validation-");
         var source = new InMemoryVectorSource(new Dictionary<int, ReadOnlyMemory<float>> { [0] = new float[2] }, 2);
         Assert.Throws<InvalidDataException>(() => VectorWriter.WriteField(path, 1, 2, source, new[] { 0, 0 }));
-        InvalidOperationException retired = Assert.Throws<InvalidOperationException>(
-            () => QuantisedVectorWriter.WriteInt8(path, 1, 2, source, new[] { 0, 0 }));
-        Assert.Contains("Int8WriteRetired", retired.Message, StringComparison.Ordinal);
-        Assert.Throws<InvalidOperationException>(() => QuantisedVectorWriter.WriteBBQ(path, 1, 2, source, new[] { 0, 0 }));
         Assert.False(File.Exists(path));
     }
 
