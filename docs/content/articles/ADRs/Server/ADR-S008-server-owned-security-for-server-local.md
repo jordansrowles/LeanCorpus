@@ -67,4 +67,4 @@ A default `Server.Local` start is safe to leave running and fails closed when ex
 | 2026-12-06 | Amended | Added interactive circuit revalidation, the caller scope and the Studio Content-Security-Policy, including the inline style exception that Fluent UI Blazor needs; still Proposed. | `c1dfad54e` |
 | 2026-12-10 | Amended | Studio loads scripts only from the host, with no nonce, and sends the cache headers antiforgery expects. | `5608ad5a9`, `6b0b0eb34` |
 | 2026-12-27 | Amended | Sessions refuse REST changes that come from another origin, and state files are flushed with their directory. | `29f1c09c2`, `c3926a3c5` |
-| 2026-12-30 | Amended | The audit log keeps unknown user names out, separates callers who are not signed in and has an age limit; Windows directories are private to the server. | `(LINK)` |
+| 2026-12-30 | Amended | The audit log keeps unknown user names out, separates callers who are not signed in and has an age limit; Windows directories are private to the server. | `a00ed43ee` |

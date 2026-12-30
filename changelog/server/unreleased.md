@@ -86,7 +86,7 @@ The Community Server and Studio packages remain unreleased. The Orchard search p
 
 ## Changed
 
-- Studio's audit page reads the log from its end in small pieces, so a long log no longer has to fit in memory. (LINK)
+- Studio's audit page reads the log from its end in small pieces, so a long log no longer has to fit in memory. ([a00ed43ee](https://github.com/jordansrowles/LeanCorpus/commit/a00ed43ee55ca3b108f5d68d12549be1ea860516))
 - Pin the Orchard provider package's `LeanCorpus` dependency to the exact Core version and give the package its own README, because the provider uses Core runtime internals. ([904af4c4d](https://github.com/jordansrowles/LeanCorpus/commit/904af4c4d84a5c1900bf3e9c73eb01eb40783044))
 - Index definitions with doc values declare their fields sortable and facetable in the engine schema, and the Orchard Core provider declares every field sortable and facetable, so both keep the structures they search on after the engine's field-usage change. ([23a498971](https://github.com/jordansrowles/LeanCorpus/commit/23a498971cabde85e87eccd55b04cc0a0c475a2f))
 - `IndexRuntime` no longer sets `TrackSequenceNumbers`, which LeanCorpus 5.0 removes; write tokens keep their own sequence. Updates through the engine no longer flush a segment per call (#166). ([dffef1190](https://github.com/jordansrowles/LeanCorpus/commit/dffef1190ddf390d9ad607488d05fd2095816c9f))
@@ -168,10 +168,10 @@ The Community Server and Studio packages remain unreleased. The Orchard search p
 
 ## Security
 
-- The audit log keeps a typed user name only when that user exists, also for rate-limited sign-ins and a refused first setup. Anything else typed there, such as a password, stays out. (LINK)
-- Failed calls of callers who are not signed in go to audit files of their own (`MaximumUnauthenticatedAuditFiles`), so they cannot push the records of signed-in users out of the log. When records cannot be written, theirs are dropped first. (LINK)
-- Audit records are removed after 90 days. Set `AuditRetention` to change that, or to zero to keep them until their file rotates out. (LINK)
-- On Windows, the `system` directories no longer inherit permissions from the data root: only the server's account, the system account and administrators have access. (LINK)
+- The audit log keeps a typed user name only when that user exists, also for rate-limited sign-ins and a refused first setup. Anything else typed there, such as a password, stays out. ([a00ed43ee](https://github.com/jordansrowles/LeanCorpus/commit/a00ed43ee55ca3b108f5d68d12549be1ea860516))
+- Failed calls of callers who are not signed in go to audit files of their own (`MaximumUnauthenticatedAuditFiles`), so they cannot push the records of signed-in users out of the log. When records cannot be written, theirs are dropped first. ([a00ed43ee](https://github.com/jordansrowles/LeanCorpus/commit/a00ed43ee55ca3b108f5d68d12549be1ea860516))
+- Audit records are removed after 90 days. Set `AuditRetention` to change that, or to zero to keep them until their file rotates out. ([a00ed43ee](https://github.com/jordansrowles/LeanCorpus/commit/a00ed43ee55ca3b108f5d68d12549be1ea860516))
+- On Windows, the `system` directories no longer inherit permissions from the data root: only the server's account, the system account and administrators have access. ([a00ed43ee](https://github.com/jordansrowles/LeanCorpus/commit/a00ed43ee55ca3b108f5d68d12549be1ea860516))
 - Apply schema and query complexity limits to query-string requests before executable query construction. ([f03538876](https://github.com/jordansrowles/LeanCorpus/commit/f035388760fa914e334139962cc288debbf72f76))
 - Destructive index deletion requires a server-side confirmation token. ([1e8e4646b](https://github.com/jordansrowles/LeanCorpus/commit/1e8e4646bf4e00f6cfdb969b0704578c46c5ad73))
 - The reference host binds to loopback by default; `-External` is an explicit listener that still requires authentication and acknowledges plain HTTP for a trusted network or TLS-terminating proxy. ([75c5f7c5b](https://github.com/jordansrowles/LeanCorpus/commit/75c5f7c5bc37e7bc0b465da9159b5134d3062acf), [5cf080e11](https://github.com/jordansrowles/LeanCorpus/commit/5cf080e113150057b253654c65c8bce3ad5ac883), [8400f3cb0](https://github.com/jordansrowles/LeanCorpus/commit/8400f3cb0d37d5fc188b330ba83f3aaabb798b1a))
