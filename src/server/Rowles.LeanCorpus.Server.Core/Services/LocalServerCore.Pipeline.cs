@@ -140,7 +140,7 @@ public sealed partial class LocalServerCore
         return decision.IsAllowed;
     }
 
-    private async ValueTask<ApiFailure?> RequireLocalFeatureAsync(OperationContext context, CancellationToken cancellationToken)
+    private async ValueTask<ApiFailure?> RequireLocalFeatureAsync(CancellationToken cancellationToken)
     {
         EntitlementDecision entitlement = await _ports.Entitlements.EvaluateAsync(ServerFeature.LocalServer, cancellationToken).ConfigureAwait(false);
         return entitlement.IsAllowed ? null : new ApiFailure("feature_unavailable", entitlement.Reason ?? "The local server feature is unavailable.");
@@ -153,7 +153,7 @@ public sealed partial class LocalServerCore
 
     internal LocalIndexRegistry RegistryForTesting => _registry;
 
-    private ResponseMetadata Metadata(OperationContext context) => new(context.RequestId, ServerApiVersions.V1, DateTimeOffset.UtcNow);
+    private static ResponseMetadata Metadata(OperationContext context) => new(context.RequestId, ServerApiVersions.V1, DateTimeOffset.UtcNow);
 
     private ServiceResult<T> Success<T>(OperationContext context, T value) => ServiceResult<T>.Success(Metadata(context), value);
 

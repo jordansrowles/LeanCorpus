@@ -87,23 +87,8 @@ public sealed partial class LocalIndexHandle
         try
         {
             ThrowIfClosing();
-            if (!IsUsable)
-                return new CommitRejected("The local index is unusable after a previous installation failure.");
-            if (Mode != LocalIndexOpenMode.ReadOnly)
-                return new CommitRejected("A commit cannot be installed into an active writable local copy.");
-            if (lease is not RuntimeCommitSnapshotLease source)
-                return new CommitRejected("The snapshot lease was not created by this Community local store.");
-            if (!string.Equals(source.SchemaHash, Descriptor.SchemaHash, StringComparison.Ordinal))
-                return new CommitRejected("The commit snapshot schema does not match this local physical index.");
-            using (var current = _runtime.Searchers.AcquireLease())
-            {
-                if (lease.CommitGeneration < current.CommitGeneration)
-                    return new CommitRejected($"The commit generation {lease.CommitGeneration} is older than the visible target generation {current.CommitGeneration}.");
-                if (current.CommitGeneration == lease.CommitGeneration)
-                    return current.ContentToken == lease.ContentToken
-                        ? new CommitAlreadyPresent(lease.CommitGeneration)
-                        : new CommitRejected("The target already contains a different commit with the same generation.");
-            }
+            if (CheckInstall(lease) is { } result)
+                return result;
 
             string installRoot = Path.GetDirectoryName(_path)!;
             string staging = Path.Combine(installRoot, $".install-{Descriptor.Id.Value}-{Guid.NewGuid():N}-backup");
@@ -178,6 +163,28 @@ public sealed partial class LocalIndexHandle
         }
     }
 
+    private CommitInstallResult? CheckInstall(CommitSnapshotLease lease)
+    {
+        if (!IsUsable)
+            return new CommitRejected("The local index is unusable after a previous installation failure.");
+        if (Mode != LocalIndexOpenMode.ReadOnly)
+            return new CommitRejected("A commit cannot be installed into an active writable local copy.");
+        if (lease is not RuntimeCommitSnapshotLease source)
+            return new CommitRejected("The snapshot lease was not created by this Community local store.");
+        if (!string.Equals(source.SchemaHash, Descriptor.SchemaHash, StringComparison.Ordinal))
+            return new CommitRejected("The commit snapshot schema does not match this local physical index.");
+        using (var current = _runtime.Searchers.AcquireLease())
+        {
+            if (lease.CommitGeneration < current.CommitGeneration)
+                return new CommitRejected($"The commit generation {lease.CommitGeneration} is older than the visible target generation {current.CommitGeneration}.");
+            if (current.CommitGeneration == lease.CommitGeneration)
+                return current.ContentToken == lease.ContentToken
+                    ? new CommitAlreadyPresent(lease.CommitGeneration)
+                    : new CommitRejected("The target already contains a different commit with the same generation.");
+        }
+        return null;
+    }
+
     /// <summary>Restores the previous root and reopens it; returns the failure, or <see langword="null"/> when rollback succeeded.</summary>
     private async ValueTask<Exception?> TryRollbackInstallAsync(
         IndexRuntime oldRuntime,
@@ -230,7 +237,7 @@ public sealed partial class LocalIndexHandle
 
     private sealed class RuntimeCommitSnapshotLease(IndexRuntime runtime, IndexSnapshot snapshot, IndexBackupManifest manifest, string schemaHash, IDisposable physicalPin, LocalIndexHandle owner) : CommitSnapshotLease, ICommitSnapshotSource
     {
-        private readonly object _lifetimeGate = new();
+        private readonly Lock _lifetimeGate = new();
         private bool _disposeRequested;
         private int _activeUses;
         private int _released;

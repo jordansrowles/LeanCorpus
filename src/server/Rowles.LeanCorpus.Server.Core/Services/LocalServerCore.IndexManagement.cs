@@ -35,7 +35,7 @@ public sealed partial class LocalServerCore
             return Failure<IndexSummary>(start.Context, authenticationFailure);
         if (await AuthoriseAsync(start.Context, EndpointAccess.Administrative, cancellationToken).ConfigureAwait(false) is { } failure)
             return Failure<IndexSummary>(start.Context, failure);
-        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+        if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<IndexSummary>(start.Context, featureFailure);
         if (!IndexName.IsValid(request.IndexName))
             return Failure<IndexSummary>(start.Context, new ApiFailure("invalid_index_name", "Index names may contain only ASCII letters, digits, underscores, and hyphens."));
@@ -81,8 +81,8 @@ public sealed partial class LocalServerCore
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            await PublishAuditAsync(start.Context, false, "storage_error", cancellationToken).ConfigureAwait(false);
-            return Failure<IndexSummary>(start.Context, new ApiFailure("storage_error", "The local index storage operation failed."));
+            await PublishAuditAsync(start.Context, false, StorageError, cancellationToken).ConfigureAwait(false);
+            return Failure<IndexSummary>(start.Context, new ApiFailure(StorageError, "The local index storage operation failed."));
         }
     }
 
@@ -95,7 +95,7 @@ public sealed partial class LocalServerCore
             return Failure<bool>(start.Context, authenticationFailure);
         if (await AuthoriseAsync(start.Context, EndpointAccess.Administrative, cancellationToken).ConfigureAwait(false) is { } failure)
             return Failure<bool>(start.Context, failure);
-        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+        if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<bool>(start.Context, featureFailure);
         if (!IndexName.IsValid(request.IndexName))
             return Failure<bool>(start.Context, new ApiFailure("invalid_index_name", "The index name is invalid."));
@@ -111,8 +111,8 @@ public sealed partial class LocalServerCore
             bool deleted = await _registry.DeleteAsync(request.IndexName, cancellationToken).ConfigureAwait(false);
             if (!deleted)
             {
-                await PublishAuditAsync(start.Context, false, "index_not_found", cancellationToken).ConfigureAwait(false);
-                return Failure<bool>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+                await PublishAuditAsync(start.Context, false, IndexNotFound, cancellationToken).ConfigureAwait(false);
+                return Failure<bool>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
             }
 
             _diagnostics.Forget(request.IndexName);
@@ -123,8 +123,8 @@ public sealed partial class LocalServerCore
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            await PublishAuditAsync(start.Context, false, "storage_error", cancellationToken).ConfigureAwait(false);
-            return Failure<bool>(start.Context, new ApiFailure("storage_error", "The local index storage operation failed."));
+            await PublishAuditAsync(start.Context, false, StorageError, cancellationToken).ConfigureAwait(false);
+            return Failure<bool>(start.Context, new ApiFailure(StorageError, "The local index storage operation failed."));
         }
     }
 
@@ -137,7 +137,7 @@ public sealed partial class LocalServerCore
         if (await AuthoriseAsync(start.Context, EndpointAccess.Public, cancellationToken).ConfigureAwait(false) is { } failure)
             return Failure<IndexSchemaResponse>(start.Context, failure);
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
-            return Failure<IndexSchemaResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<IndexSchemaResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         return Success(start.Context, new IndexSchemaResponse(
             entry!.Registration.Name,
             entry.Registration.Schema,
@@ -165,7 +165,7 @@ public sealed partial class LocalServerCore
         if (await AuthoriseAsync(start.Context, EndpointAccess.Public, cancellationToken).ConfigureAwait(false) is { } failure)
             return Failure<SchemaCompatibilityResponse>(start.Context, failure);
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
-            return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         if (CompareSchema(entry!.Registration, request.Schema, out SchemaCompatibilityResponse? comparison) is { } invalid)
             return Failure<SchemaCompatibilityResponse>(start.Context, invalid);
         return Success(start.Context, comparison!);
@@ -180,7 +180,7 @@ public sealed partial class LocalServerCore
             return Failure<SchemaCompatibilityResponse>(start.Context, authenticationFailure);
         if (await AuthoriseAsync(start.Context, EndpointAccess.Administrative, cancellationToken).ConfigureAwait(false) is { } failure)
             return Failure<SchemaCompatibilityResponse>(start.Context, failure);
-        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+        if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<SchemaCompatibilityResponse>(start.Context, featureFailure);
         if (!IndexName.IsValid(request.IndexName))
             return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("invalid_index_name", "The index name is invalid."));
@@ -189,7 +189,7 @@ public sealed partial class LocalServerCore
         if (!ConfirmationTokens.IsValid(request.ConfirmationToken ?? string.Empty, "update-schema", request.IndexName))
             return Failure<SchemaCompatibilityResponse>(start.Context, ConfirmationRequired("update-schema", request.IndexName, "Changing an index schema requires a valid confirmation token."));
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
-            return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         IndexRegistration current = entry!.Registration;
         if (CompareSchema(current, request.Schema, out SchemaCompatibilityResponse? comparison) is { } invalid)
             return Failure<SchemaCompatibilityResponse>(start.Context, invalid);
@@ -205,7 +205,7 @@ public sealed partial class LocalServerCore
         try
         {
             if (await _registry.UpdateSchemaAsync(request.IndexName, current.SchemaHash, request.Schema, comparison.ProposedSchemaHash, cancellationToken).ConfigureAwait(false) is null)
-                return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+                return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
             await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
             return Success(start.Context, comparison with { Applied = true });
         }
@@ -216,8 +216,8 @@ public sealed partial class LocalServerCore
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            await PublishAuditAsync(start.Context, false, "storage_error", cancellationToken).ConfigureAwait(false);
-            return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure("storage_error", "The local index storage operation failed."));
+            await PublishAuditAsync(start.Context, false, StorageError, cancellationToken).ConfigureAwait(false);
+            return Failure<SchemaCompatibilityResponse>(start.Context, new ApiFailure(StorageError, "The local index storage operation failed."));
         }
     }
 
@@ -262,7 +262,7 @@ public sealed partial class LocalServerCore
         if (await AuthoriseAsync(start.Context, EndpointAccess.Public, cancellationToken).ConfigureAwait(false) is { } failure)
             return Failure<IndexStatisticsResponse>(start.Context, failure);
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
-            return Failure<IndexStatisticsResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<IndexStatisticsResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
 
         using SearcherLease lease = entry!.Runtime.Searchers.AcquireLease();
         var stats = lease.Searcher.Stats;
@@ -287,7 +287,7 @@ public sealed partial class LocalServerCore
             return Failure<IndexSummary>(start.Context, authenticationFailure);
         if (await AuthoriseAsync(start.Context, EndpointAccess.Administrative, cancellationToken).ConfigureAwait(false) is { } failure)
             return Failure<IndexSummary>(start.Context, failure);
-        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+        if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<IndexSummary>(start.Context, featureFailure);
         if (!IndexName.IsValid(request.IndexName))
             return Failure<IndexSummary>(start.Context, new ApiFailure("invalid_index_name", "The index name is invalid."));
@@ -296,14 +296,14 @@ public sealed partial class LocalServerCore
         if (!ConfirmationTokens.IsValid(request.ConfirmationToken ?? string.Empty, "update-settings", request.IndexName))
             return Failure<IndexSummary>(start.Context, ConfirmationRequired("update-settings", request.IndexName, "Changing index settings requires a valid confirmation token."));
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? existing))
-            return Failure<IndexSummary>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<IndexSummary>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
 
         try
         {
             IndexSchemaValidator.Validate(existing!.Registration.Schema, existing.Registration.Topology, request.Settings);
             IndexRuntimeEntry? entry = await _registry.UpdateSettingsAsync(request.IndexName, request.Settings, cancellationToken).ConfigureAwait(false);
             if (entry is null)
-                return Failure<IndexSummary>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+                return Failure<IndexSummary>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
             await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
             return Success(start.Context, ToSummary(entry));
         }
@@ -313,8 +313,8 @@ public sealed partial class LocalServerCore
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            await PublishAuditAsync(start.Context, false, "storage_error", cancellationToken).ConfigureAwait(false);
-            return Failure<IndexSummary>(start.Context, new ApiFailure("storage_error", "The local index storage operation failed."));
+            await PublishAuditAsync(start.Context, false, StorageError, cancellationToken).ConfigureAwait(false);
+            return Failure<IndexSummary>(start.Context, new ApiFailure(StorageError, "The local index storage operation failed."));
         }
     }
 
@@ -327,10 +327,10 @@ public sealed partial class LocalServerCore
             return Failure<RefreshIndexResponse>(start.Context, authenticationFailure);
         if (await AuthoriseAsync(start.Context, EndpointAccess.Public, cancellationToken).ConfigureAwait(false) is { } failure)
             return Failure<RefreshIndexResponse>(start.Context, failure);
-        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+        if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<RefreshIndexResponse>(start.Context, featureFailure);
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
-            return Failure<RefreshIndexResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<RefreshIndexResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
 
         try
         {
@@ -338,8 +338,8 @@ public sealed partial class LocalServerCore
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            await PublishAuditAsync(start.Context, false, "storage_error", cancellationToken).ConfigureAwait(false);
-            return Failure<RefreshIndexResponse>(start.Context, new ApiFailure("storage_error", "The local index storage operation failed."));
+            await PublishAuditAsync(start.Context, false, StorageError, cancellationToken).ConfigureAwait(false);
+            return Failure<RefreshIndexResponse>(start.Context, new ApiFailure(StorageError, "The local index storage operation failed."));
         }
         using SearcherLease lease = entry.Runtime.Searchers.AcquireLease();
         await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
@@ -374,10 +374,10 @@ public sealed partial class LocalServerCore
             return Failure<IndexMaintenanceResponse>(start.Context, authenticationFailure);
         if (await AuthoriseAsync(start.Context, EndpointAccess.Administrative, cancellationToken).ConfigureAwait(false) is { } failure)
             return Failure<IndexMaintenanceResponse>(start.Context, failure);
-        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+        if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<IndexMaintenanceResponse>(start.Context, featureFailure);
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
-            return Failure<IndexMaintenanceResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<IndexMaintenanceResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
 
         Stopwatch stopwatch = Stopwatch.StartNew();
         int before;
@@ -395,8 +395,8 @@ public sealed partial class LocalServerCore
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            await PublishAuditAsync(start.Context, false, "storage_error", cancellationToken).ConfigureAwait(false);
-            return Failure<IndexMaintenanceResponse>(start.Context, new ApiFailure("storage_error", "The local index storage operation failed."));
+            await PublishAuditAsync(start.Context, false, StorageError, cancellationToken).ConfigureAwait(false);
+            return Failure<IndexMaintenanceResponse>(start.Context, new ApiFailure(StorageError, "The local index storage operation failed."));
         }
         using SearcherLease afterLease = entry.Runtime.Searchers.AcquireLease();
         // Count the segments the published reader serves. The on-disk size report also counts superseded

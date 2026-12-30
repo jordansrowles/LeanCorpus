@@ -33,13 +33,13 @@ public sealed partial class LocalServerCore
         OperationRoute route = await _ports.Router.RouteAsync(new OperationRouteRequest(start.Context, false), cancellationToken).ConfigureAwait(false);
         if (route is RejectedRoute or RemoteRoute)
             return Failure<SearchResponse>(start.Context, new ApiFailure("route_unavailable", "The search cannot execute on this server."));
-        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+        if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<SearchResponse>(start.Context, featureFailure);
         ConsistencyDecision consistency = await _ports.Consistency.ResolveAsync(start.Context, request.Consistency, cancellationToken).ConfigureAwait(false);
         if (!consistency.IsAllowed)
             return Failure<SearchResponse>(start.Context, new ApiFailure("consistency_unavailable", consistency.Reason ?? "The requested consistency is unavailable."));
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
-            return Failure<SearchResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<SearchResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         LocalSearchSession? session = null;
         if (request.SessionId is not null)
         {
@@ -116,12 +116,12 @@ public sealed partial class LocalServerCore
             return Failure<IScanCursor>(start.Context, authenticationFailure);
         if (await AuthoriseAsync(start.Context, EndpointAccess.Public, cancellationToken).ConfigureAwait(false) is { } failure)
             return Failure<IScanCursor>(start.Context, failure);
-        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+        if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<IScanCursor>(start.Context, featureFailure);
         if (_executor is not LocalIndexExecutor local)
             return Failure<IScanCursor>(start.Context, new ApiFailure("scan_not_supported", "Scans need the local index executor."));
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
-            return Failure<IScanCursor>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<IScanCursor>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         if (Interlocked.Increment(ref _openScans) > _options.MaximumConcurrentScans)
         {
             Interlocked.Decrement(ref _openScans);
@@ -167,10 +167,10 @@ public sealed partial class LocalServerCore
         OperationRoute route = await _ports.Router.RouteAsync(new OperationRouteRequest(start.Context, false), cancellationToken).ConfigureAwait(false);
         if (route is RejectedRoute or RemoteRoute)
             return Failure<ExplainResponse>(start.Context, new ApiFailure("route_unavailable", "The explanation cannot execute on this server."));
-        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+        if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<ExplainResponse>(start.Context, featureFailure);
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
-            return Failure<ExplainResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<ExplainResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         try
         {
             ExplainResponse response = await _executor.ExplainAsync(start.Context, entry!.Handle, request, cancellationToken).ConfigureAwait(false);
@@ -199,7 +199,7 @@ public sealed partial class LocalServerCore
         if (await AdmitLocalSearchAsync(start, cancellationToken).ConfigureAwait(false) is { } refused)
             return Failure<CountResponse>(start.Context, refused);
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
-            return Failure<CountResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<CountResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         LocalSearchSession? session = null;
         if (request.SessionId is not null && (session = _sessions.Find(indexName, request.SessionId)) is null)
             return Failure<CountResponse>(start.Context, LocalIndexExecutor.SessionNotFound());
@@ -227,7 +227,7 @@ public sealed partial class LocalServerCore
         if (await AdmitLocalSearchAsync(start, cancellationToken).ConfigureAwait(false) is { } refused)
             return Failure<ValidateQueryResponse>(start.Context, refused);
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
-            return Failure<ValidateQueryResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<ValidateQueryResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         ValidateQueryResponse response = await ((LocalIndexExecutor)_executor).ValidateQueryAsync(entry!.Handle, request, cancellationToken).ConfigureAwait(false);
         return Success(start.Context, response);
     }
@@ -243,7 +243,7 @@ public sealed partial class LocalServerCore
         if (keepAlive <= TimeSpan.Zero || keepAlive > _options.MaximumSearchSessionKeepAlive)
             return Failure<SearchSessionResponse>(start.Context, new ApiFailure("invalid_search_request", $"The session keep-alive must be positive and at most {_options.MaximumSearchSessionKeepAlive}."));
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
-            return Failure<SearchSessionResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<SearchSessionResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         if (!_sessions.TryReserve())
             return Failure<SearchSessionResponse>(start.Context, new ApiFailure("search_session_limit_reached", "Too many search sessions are open. Close one or retry after one expires.", true));
         LocalSearchSession session;
@@ -284,7 +284,7 @@ public sealed partial class LocalServerCore
         OperationRoute route = await _ports.Router.RouteAsync(new OperationRouteRequest(start.Context, false), cancellationToken).ConfigureAwait(false);
         if (route is RejectedRoute or RemoteRoute)
             return new ApiFailure("route_unavailable", "The operation cannot execute on this server.");
-        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+        if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return featureFailure;
         return _executor is LocalIndexExecutor ? null : new ApiFailure("unsupported_search", "This operation needs the local index executor.");
     }
@@ -305,11 +305,8 @@ public sealed partial class LocalServerCore
             return Failure<InspectionResponse>(start.Context, new ApiFailure("invalid_inspection_limit", "The inspection limit is outside the configured bounds."));
 
         IndexRuntimeEntry? entry = null;
-        if (request.Resource is not InspectionResource.IndexInventory)
-        {
-            if (!TryGetEntry(indexName, out entry))
-                return Failure<InspectionResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
-        }
+        if (request.Resource is not InspectionResource.IndexInventory && !TryGetEntry(indexName, out entry))
+            return Failure<InspectionResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
 
         object payload;
         bool truncated = false;

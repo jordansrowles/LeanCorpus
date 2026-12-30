@@ -15,8 +15,6 @@ internal sealed class LocalIndexRegistry : IDisposable
     private readonly string _indicesPath;
     private readonly RegistryStore _store;
     private readonly LocalIndexStore _physicalStore;
-    private readonly TimeSpan _commitInterval;
-    private readonly TimeSpan _refreshInterval;
     private readonly Dictionary<string, IndexRuntimeEntry> _entries = new(StringComparer.Ordinal);
     private Dictionary<string, string> _aliases = new(StringComparer.Ordinal);
     private readonly HashSet<string> _reserved = new(StringComparer.Ordinal);
@@ -36,8 +34,6 @@ internal sealed class LocalIndexRegistry : IDisposable
         _store = new RegistryStore(dataRoot);
         _physicalStore = physicalStoreFactory?.Invoke(_indicesPath)
             ?? new LocalIndexStore(_indicesPath, commitInterval, refreshInterval, observer, installOperations: null, indexes: indexes, engineProfile: engineProfile, metrics: metrics);
-        _commitInterval = commitInterval;
-        _refreshInterval = refreshInterval;
     }
 
     internal static async ValueTask<LocalIndexRegistry> OpenAsync(

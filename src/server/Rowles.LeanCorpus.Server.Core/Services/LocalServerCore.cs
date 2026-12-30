@@ -15,6 +15,10 @@ namespace Rowles.LeanCorpus.Server.Core.Services;
 /// <summary>Implements the transport-neutral Community Server operations.</summary>
 public sealed partial class LocalServerCore : IIndexService, IHealthService, IDocumentService, ISearchService, IScanService, IInspectionService, IIndexMaintenanceService, IOperationService, IDiagnosticsService, IDisposable
 {
+    private const string StorageError = "storage_error";
+    private const string IndexNotFound = "index_not_found";
+    private const string IndexNotFoundMessage = "The index does not exist.";
+
     private static readonly ActivitySource ActivitySource = new(ServerTelemetryIdentity.ActivitySourceName, ServerTelemetryIdentity.Version);
     private static readonly Meter ServerMeter = ServerMetrics.Meter;
     private static readonly Counter<long> RequestCounter = ServerMeter.CreateCounter<long>("leancorpus.server.requests", "{request}", "Requests admitted by operation.");
@@ -26,10 +30,9 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
     private readonly ServerCoreOptions _options;
     private readonly ServerPortSet _ports;
     private readonly ILocalIndexExecutor _executor;
-    private readonly DateTimeOffset _startedUtc;
     private readonly ConcurrentDictionary<string, IdempotencyStore> _idempotency = new(StringComparer.Ordinal);
-    private readonly object _operationLock = new();
-    private readonly object _shutdownLock = new();
+    private readonly Lock _operationLock = new();
+    private readonly Lock _shutdownLock = new();
     private readonly ManualResetEventSlim _operationsDrained = new(initialState: true);
     private readonly LocalSearchSessionRegistry _sessions;
     private readonly OperationRegistry _operations;
@@ -49,7 +52,6 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
         _options = options;
         _ports = ports;
         _executor = executor;
-        _startedUtc = DateTimeOffset.UtcNow;
         _sessions = new LocalSearchSessionRegistry(options.MaximumSearchSessions, TimeProvider.System);
         _diagnostics = new SearchDiagnostics(options.SlowQueryThreshold, options.MaximumSlowQueries, TimeProvider.System);
     }

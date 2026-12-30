@@ -7,6 +7,10 @@ namespace Rowles.LeanCorpus.Server.Core.Services;
 
 public sealed partial class LocalServerCore
 {
+    private const string Unhealthy = "unhealthy";
+    private const string Draining = "draining";
+    private const string DrainingMessage = "server is draining.";
+
     #region Health
 
     /// <inheritdoc />
@@ -17,28 +21,26 @@ public sealed partial class LocalServerCore
             return Failure<HealthResponse>(start.Context, authenticationFailure);
         DateTimeOffset observedUtc = DateTimeOffset.UtcNow;
         if (Volatile.Read(ref _disposed) != 0)
-            return Success(start.Context, new HealthResponse(false, "unhealthy", observedUtc, [], "server stopped."));
+            return Success(start.Context, new HealthResponse(false, Unhealthy, observedUtc, [], "server stopped."));
         if (Volatile.Read(ref _draining) != 0)
-            return Success(start.Context, new HealthResponse(false, "draining", observedUtc, [], "server is draining."));
+            return Success(start.Context, new HealthResponse(false, Draining, observedUtc, [], DrainingMessage));
 
         // Callers that cannot read index metadata (for example anonymous probes under Server-owned security) get the
         // overall status only, without index names or per-index state.
         bool includeIndices = await CanReadIndexMetadataAsync(start.Context, cancellationToken).ConfigureAwait(false);
         if (!TryEnterOperation())
-            return Success(start.Context, new HealthResponse(false, "draining", observedUtc, [], "server is draining."));
+            return Success(start.Context, new HealthResponse(false, Draining, observedUtc, [], DrainingMessage));
 
         try
         {
             (IReadOnlyList<IndexHealthSummary> indices, bool hasUnusable, bool hasDegraded) = ReadIndexHealth();
             if (!includeIndices)
                 indices = [];
-            string status = hasUnusable ? "unhealthy" : hasDegraded ? "degraded" : "healthy";
-            string? reason = hasUnusable
-                ? "One or more indexes are unusable."
-                : hasDegraded
-                    ? "One or more indexes are degraded; previously committed reads remain available."
-                    : null;
-            return Success(start.Context, new HealthResponse(status == "healthy", status, observedUtc, indices, reason));
+            if (hasUnusable)
+                return Success(start.Context, new HealthResponse(false, Unhealthy, observedUtc, indices, "One or more indexes are unusable."));
+            if (hasDegraded)
+                return Success(start.Context, new HealthResponse(false, "degraded", observedUtc, indices, "One or more indexes are degraded; previously committed reads remain available."));
+            return Success(start.Context, new HealthResponse(true, "healthy", observedUtc, indices, null));
         }
         finally
         {
@@ -53,18 +55,18 @@ public sealed partial class LocalServerCore
         if (start.Failure is { } authenticationFailure)
             return Failure<ReadinessResponse>(start.Context, authenticationFailure);
         if (Volatile.Read(ref _disposed) != 0)
-            return Success(start.Context, new ReadinessResponse(false, "unhealthy", DateTimeOffset.UtcNow, "server stopped."));
+            return Success(start.Context, new ReadinessResponse(false, Unhealthy, DateTimeOffset.UtcNow, "server stopped."));
         if (Volatile.Read(ref _draining) != 0)
-            return Success(start.Context, new ReadinessResponse(false, "draining", DateTimeOffset.UtcNow, "server is draining."));
+            return Success(start.Context, new ReadinessResponse(false, Draining, DateTimeOffset.UtcNow, DrainingMessage));
 
         if (!TryEnterOperation())
-            return Success(start.Context, new ReadinessResponse(false, "draining", DateTimeOffset.UtcNow, "server is draining."));
+            return Success(start.Context, new ReadinessResponse(false, Draining, DateTimeOffset.UtcNow, DrainingMessage));
 
         try
         {
             (IReadOnlyList<IndexHealthSummary> _, bool hasUnusable, bool hasDegraded) = ReadIndexHealth();
             if (hasUnusable)
-                return Success(start.Context, new ReadinessResponse(false, "unhealthy", DateTimeOffset.UtcNow, "One or more indexes are unusable."));
+                return Success(start.Context, new ReadinessResponse(false, Unhealthy, DateTimeOffset.UtcNow, "One or more indexes are unusable."));
 
             // Degraded indexes remain ready because previously committed reads are
             // still available. An unusable index is the readiness boundary.

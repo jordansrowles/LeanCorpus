@@ -31,7 +31,7 @@ public sealed partial class LocalServerCore
         if (indexName is not null)
         {
             if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
-                return Failure<AnalyseResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+                return Failure<AnalyseResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
             schema = entry!.Runtime.Schema;
         }
         try
@@ -227,7 +227,7 @@ public sealed partial class LocalServerCore
             return (new ApiFailure("invalid_inspection_limit", "The inspection limit is above what the inspection policy allows."), null);
         return TryGetEntry(indexName, out IndexRuntimeEntry? entry)
             ? (null, entry)
-            : (new ApiFailure("index_not_found", "The index does not exist."), null);
+            : (new ApiFailure(IndexNotFound, IndexNotFoundMessage), null);
     }
 
     /// <summary>Opens an inspector over the latest commit, runs <paramref name="read"/> and audits the read.</summary>

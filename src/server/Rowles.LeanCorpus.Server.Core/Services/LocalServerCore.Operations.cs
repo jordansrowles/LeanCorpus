@@ -35,7 +35,7 @@ public sealed partial class LocalServerCore
         if (await AdmitManagementAsync(start, cancellationToken).ConfigureAwait(false) is { } refused)
             return Failure<OperationStatus>(start.Context, refused);
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
-            return Failure<OperationStatus>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<OperationStatus>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         if (request.MaxSegments < 1)
             return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_operation", "maxSegments must be at least 1."));
         return await StartOperationAsync(start, OperationType.ForceMerge, request.IndexName, [TargetKey(entry!)],
@@ -50,7 +50,7 @@ public sealed partial class LocalServerCore
         if (await AdmitManagementAsync(start, cancellationToken).ConfigureAwait(false) is { } refused)
             return Failure<OperationStatus>(start.Context, refused);
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
-            return Failure<OperationStatus>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<OperationStatus>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         if (!IndexName.IsValid(request.BackupName))
             return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_backup_name", "Backup names may contain only ASCII letters, digits, underscores, and hyphens."));
         if (Directory.Exists(BackupPath(request.BackupName)))
@@ -101,7 +101,7 @@ public sealed partial class LocalServerCore
         if (await AdmitManagementAsync(start, cancellationToken).ConfigureAwait(false) is { } refused)
             return Failure<OperationStatus>(start.Context, refused);
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
-            return Failure<OperationStatus>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<OperationStatus>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         return await StartOperationAsync(start, OperationType.CodecMigration, request.IndexName, [TargetKey(entry!)],
             (run, token) => RunCodecMigrationAsync(run, entry!, request, token)).ConfigureAwait(false);
     }
@@ -114,7 +114,7 @@ public sealed partial class LocalServerCore
         if (await AdmitManagementAsync(start, cancellationToken).ConfigureAwait(false) is { } refused)
             return Failure<OperationStatus>(start.Context, refused);
         if (!TryGetEntry(request.SourceIndex, out IndexRuntimeEntry? source) || !TryGetEntry(request.DestinationIndex, out IndexRuntimeEntry? destination))
-            return Failure<OperationStatus>(start.Context, new ApiFailure("index_not_found", "The source and destination indexes must both exist."));
+            return Failure<OperationStatus>(start.Context, new ApiFailure(IndexNotFound, "The source and destination indexes must both exist."));
         if (ReferenceEquals(source, destination))
             return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_reindex_request", "The source and destination must be different indexes."));
         int maximumBatch = Math.Min(_options.MaximumScanBatchSize, _options.MaximumBulkOperations);
@@ -135,7 +135,7 @@ public sealed partial class LocalServerCore
             return authenticationFailure;
         if (await AuthoriseAsync(start.Context, EndpointAccess.Administrative, cancellationToken).ConfigureAwait(false) is { } failure)
             return failure;
-        return await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false);
+        return await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async ValueTask<ServiceResult<OperationStatus>> StartOperationAsync(

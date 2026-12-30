@@ -240,21 +240,7 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
         // Entered after the gate: a runtime transition releases sessions while it holds the gate.
         using SessionUse use = SessionUse.Enter(session, clock);
         IndexRuntime runtime = session?.Runtime ?? index.Runtime;
-        if (request.Size < 1 || request.Size > _options.MaximumSearchResults)
-            throw new LocalExecutionException(new ApiFailure("invalid_search_request", "The requested result size is outside the configured limit."));
-        if (IsRankOnly(request.Query) && (request.Sort is { Count: > 0 } || request.SearchAfter is { Count: > 0 } || request.Facets is { Count: > 0 } || request.Aggregations is { Count: > 0 } || request.Collapse is not null))
-            throw new LocalExecutionException(new ApiFailure("unsupported_search", "Hybrid and more-like-this queries return a ranked list; they cannot be sorted, paged with search-after, faceted, aggregated or collapsed."));
-        if (request.Rescore is { } rescore)
-        {
-            if (request.Sort is { Count: > 0 } || request.SearchAfter is not null || request.Collapse is not null || IsRankOnly(request.Query) || IsRankOnly(rescore.Query))
-                throw new LocalExecutionException(new ApiFailure("unsupported_search", "Rescoring re-ranks a relevance-ordered window; it cannot be combined with sort, search-after, collapse, hybrid or more-like-this queries."));
-            if (rescore.WindowSize < request.Size || rescore.WindowSize > _options.MaximumRescoreWindow)
-                throw new LocalExecutionException(new ApiFailure("invalid_search_request", $"The rescore window must be at least the result size and at most {_options.MaximumRescoreWindow}."));
-            if (!float.IsFinite(rescore.QueryWeight) || !float.IsFinite(rescore.RescoreQueryWeight))
-                throw new LocalExecutionException(new ApiFailure("invalid_search_request", "Rescore weights must be finite numbers."));
-        }
-        if ((request.Facets?.Count ?? 0) + (request.Aggregations?.Count ?? 0) > _options.MaximumAggregations)
-            throw new LocalExecutionException(new ApiFailure("invalid_search_request", $"A search may request at most {_options.MaximumAggregations} facets and aggregations together."));
+        ValidateSearchRequest(request);
 
         // The lease is taken before translation so that a more-like-this source document resolves on the searched snapshot.
         SearcherLease? owned = session is null ? runtime.Searchers.AcquireLease() : null;
@@ -312,6 +298,25 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
         {
             owned?.Dispose();
         }
+    }
+
+    private void ValidateSearchRequest(SearchRequest request)
+    {
+        if (request.Size < 1 || request.Size > _options.MaximumSearchResults)
+            throw new LocalExecutionException(new ApiFailure("invalid_search_request", "The requested result size is outside the configured limit."));
+        if (IsRankOnly(request.Query) && (request.Sort is { Count: > 0 } || request.SearchAfter is { Count: > 0 } || request.Facets is { Count: > 0 } || request.Aggregations is { Count: > 0 } || request.Collapse is not null))
+            throw new LocalExecutionException(new ApiFailure("unsupported_search", "Hybrid and more-like-this queries return a ranked list; they cannot be sorted, paged with search-after, faceted, aggregated or collapsed."));
+        if (request.Rescore is { } rescore)
+        {
+            if (request.Sort is { Count: > 0 } || request.SearchAfter is not null || request.Collapse is not null || IsRankOnly(request.Query) || IsRankOnly(rescore.Query))
+                throw new LocalExecutionException(new ApiFailure("unsupported_search", "Rescoring re-ranks a relevance-ordered window; it cannot be combined with sort, search-after, collapse, hybrid or more-like-this queries."));
+            if (rescore.WindowSize < request.Size || rescore.WindowSize > _options.MaximumRescoreWindow)
+                throw new LocalExecutionException(new ApiFailure("invalid_search_request", $"The rescore window must be at least the result size and at most {_options.MaximumRescoreWindow}."));
+            if (!float.IsFinite(rescore.QueryWeight) || !float.IsFinite(rescore.RescoreQueryWeight))
+                throw new LocalExecutionException(new ApiFailure("invalid_search_request", "Rescore weights must be finite numbers."));
+        }
+        if ((request.Facets?.Count ?? 0) + (request.Aggregations?.Count ?? 0) > _options.MaximumAggregations)
+            throw new LocalExecutionException(new ApiFailure("invalid_search_request", $"A search may request at most {_options.MaximumAggregations} facets and aggregations together."));
     }
 
     /// <summary>
@@ -573,9 +578,7 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
         out SearchAfterValue[] afterValues)
     {
         afterValues = [];
-        if (values.Count != sorts.Count + 2 || !TryConvertInt(values[0], out int version) || version != 1)
-            return false;
-        if (!TryConvertString(values[1], out string? shape) || !string.Equals(shape, SortIdentity(sorts), StringComparison.Ordinal))
+        if (!HasValidSearchAfterHeader(values, sorts))
             return false;
 
         var decoded = new SearchAfterValue[sorts.Count];
@@ -606,6 +609,13 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
 
         afterValues = decoded;
         return true;
+    }
+
+    private static bool HasValidSearchAfterHeader(IReadOnlyList<object?> values, IReadOnlyList<SortField> sorts)
+    {
+        if (values.Count != sorts.Count + 2 || !TryConvertInt(values[0], out int version) || version != 1)
+            return false;
+        return TryConvertString(values[1], out string? shape) && string.Equals(shape, SortIdentity(sorts), StringComparison.Ordinal);
     }
 
     private static string SortIdentity(IReadOnlyList<SortField> sorts)

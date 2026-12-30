@@ -116,7 +116,7 @@ public sealed class LocalIndexStore : ILocalIndexStore
                 else _failedCreateCleanupIds.Add(descriptor.Id);
                 if (cleanupFailures.Count > 0)
                 {
-                    var cleanupFailure = new AggregateException("Local index creation and rollback failed; the path was retained for recovery.", [createFailure, .. cleanupFailures]);
+                    var cleanupFailure = new AggregateException("Local index creation and rollback failed; the path was retained for recovery.", innerExceptions: [createFailure, .. cleanupFailures]);
                     _lastCreateRollbackFailure = cleanupFailure;
                     throw cleanupFailure;
                 }
@@ -211,7 +211,7 @@ public sealed class LocalIndexStore : ILocalIndexStore
     public IReadOnlyList<PhysicalIndexId> List() => Directory.EnumerateDirectories(_root)
         .Select(path => Path.GetFileName(path))
         .Where(static name => name is not null && Guid.TryParseExact(name, "N", out _))
-        .Select(static name => new PhysicalIndexId(name!))
+        .Select(static name => new PhysicalIndexId(name))
         .ToArray();
 
     internal async ValueTask<LocalIndexStoreDiagnostics> GetLifecycleDiagnosticsAsync(CancellationToken cancellationToken = default)
@@ -265,18 +265,7 @@ public sealed class LocalIndexStore : ILocalIndexStore
             string name = Path.GetFileName(directory);
             if (TryGetTemporaryIndexId(name, ".previous-", out PhysicalIndexId id))
             {
-                string target = PathFor(id);
-                try
-                {
-                    if (Directory.Exists(target))
-                        Directory.Delete(directory, recursive: true);
-                    else
-                        Directory.Move(directory, target);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    // Leave an unrecoverable temporary directory for an operator to inspect.
-                }
+                RecoverPreviousDirectory(directory, id);
                 continue;
             }
 
@@ -285,6 +274,22 @@ public sealed class LocalIndexStore : ILocalIndexStore
                 try { Directory.Delete(directory, recursive: true); }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { /* leave an active or locked staging directory for inspection */ }
             }
+        }
+    }
+
+    private void RecoverPreviousDirectory(string directory, PhysicalIndexId id)
+    {
+        string target = PathFor(id);
+        try
+        {
+            if (Directory.Exists(target))
+                Directory.Delete(directory, recursive: true);
+            else
+                Directory.Move(directory, target);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Leave an unrecoverable temporary directory for an operator to inspect.
         }
     }
 

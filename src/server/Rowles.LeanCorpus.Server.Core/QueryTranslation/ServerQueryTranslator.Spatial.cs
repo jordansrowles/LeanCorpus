@@ -24,7 +24,7 @@ internal static partial class ServerQueryTranslator
                     RequireSpatialField(distance.Field, IndexFieldType.GeoPoint);
                     RequirePoint(distance.Latitude, distance.Longitude);
                     if (!double.IsFinite(distance.DistanceMetres) || distance.DistanceMetres <= 0)
-                        throw new QueryTranslationException("invalid_query", "Geo distance queries require a positive distance in metres.");
+                        throw new QueryTranslationException(InvalidQuery, "Geo distance queries require a positive distance in metres.");
                     return true;
 
                 case GeoBoundingBoxQueryDefinition box:
@@ -32,15 +32,15 @@ internal static partial class ServerQueryTranslator
                     RequirePoint(box.Top, box.Left);
                     RequirePoint(box.Bottom, box.Right);
                     if (box.Bottom > box.Top)
-                        throw new QueryTranslationException("invalid_query", "The bounding box bottom latitude is greater than its top latitude.");
+                        throw new QueryTranslationException(InvalidQuery, "The bounding box bottom latitude is greater than its top latitude.");
                     return true;
 
                 case GeoShapeQueryDefinition shape:
                     RequireSpatialField(shape.Field, IndexFieldType.GeoShape);
                     if (!Enum.IsDefined(shape.Relation))
-                        throw new QueryTranslationException("invalid_query", $"'{shape.Relation}' is not a shape relation.");
+                        throw new QueryTranslationException(InvalidQuery, $"'{shape.Relation}' is not a shape relation.");
                     if (!GeoJsonReader.TryRead(shape.Shape, options.MaximumGeoShapePoints, out IGeoGeometry? geometry, out string error))
-                        throw new QueryTranslationException(error.Contains("configured limit", StringComparison.Ordinal) ? "query_too_complex" : "invalid_query", error);
+                        throw new QueryTranslationException(error.Contains("configured limit", StringComparison.Ordinal) ? QueryTooComplex : InvalidQuery, error);
                     _shapes[shape] = geometry!;
                     return true;
 
@@ -53,13 +53,13 @@ internal static partial class ServerQueryTranslator
         {
             IndexFieldType actual = ResolveIndexedType(field);
             if (actual != type)
-                throw new QueryTranslationException("invalid_query_field", $"Field '{field}' is {actual}; this query requires a {type} field.");
+                throw new QueryTranslationException(InvalidQueryField, $"Field '{field}' is {actual}; this query requires a {type} field.");
         }
 
         private static void RequirePoint(double latitude, double longitude)
         {
             if (!FieldValueCodec.TryCreatePoint(latitude, longitude, out _, out string error))
-                throw new QueryTranslationException("invalid_query", error);
+                throw new QueryTranslationException(InvalidQuery, error);
         }
 
         #endregion

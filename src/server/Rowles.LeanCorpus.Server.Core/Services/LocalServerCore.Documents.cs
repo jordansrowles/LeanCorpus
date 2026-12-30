@@ -50,7 +50,7 @@ public sealed partial class LocalServerCore
             return new Refusal(failure);
         if (await AdmitLocalSearchAsync(start, cancellationToken).ConfigureAwait(false) is { } searchFailure)
             return new Refusal(searchFailure);
-        return TryGetEntry(indexName, out _) ? null : new Refusal(new ApiFailure("index_not_found", "The index does not exist."));
+        return TryGetEntry(indexName, out _) ? null : new Refusal(new ApiFailure(IndexNotFound, IndexNotFoundMessage));
     }
 
     #endregion
@@ -69,10 +69,10 @@ public sealed partial class LocalServerCore
         OperationRoute route = await _ports.Router.RouteAsync(new OperationRouteRequest(start.Context, true), cancellationToken).ConfigureAwait(false);
         if (route is RejectedRoute or RemoteRoute)
             return Failure<DeleteByQueryResponse>(start.Context, new ApiFailure("route_unavailable", "The write cannot execute on this server."));
-        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+        if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<DeleteByQueryResponse>(start.Context, featureFailure);
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
-            return Failure<DeleteByQueryResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<DeleteByQueryResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         if (!Enum.IsDefined(request.Durability))
             return Failure<DeleteByQueryResponse>(start.Context, new ApiFailure("invalid_durability", "The requested write durability is not recognised."));
         if (request.Durability is RequestedWriteDurability.Quorum or RequestedWriteDurability.Replicated)
@@ -106,7 +106,7 @@ public sealed partial class LocalServerCore
         ?? throw new LocalExecutionException(new ApiFailure("feature_unavailable", "This operation needs the built-in local executor."));
 
     private IndexRuntimeEntry Entry(string indexName) =>
-        TryGetEntry(indexName, out IndexRuntimeEntry? entry) ? entry! : throw new LocalExecutionException(new ApiFailure("index_not_found", "The index does not exist."));
+        TryGetEntry(indexName, out IndexRuntimeEntry? entry) ? entry! : throw new LocalExecutionException(new ApiFailure(IndexNotFound, IndexNotFoundMessage));
 
     private sealed record Refusal(ApiFailure Failure);
 
@@ -125,10 +125,10 @@ public sealed partial class LocalServerCore
         OperationRoute route = await _ports.Router.RouteAsync(new OperationRouteRequest(start.Context, true), cancellationToken).ConfigureAwait(false);
         if (route is RejectedRoute or RemoteRoute)
             return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure("route_unavailable", "The write cannot execute on this server."));
-        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+        if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<BulkDocumentsResponse>(start.Context, featureFailure);
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
-            return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         if (request.Operations is null || request.Operations.Count < 1 || request.Operations.Count > _options.MaximumBulkOperations)
             return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure("invalid_bulk_request", "The request contains an invalid number of document operations."));
         if (!Enum.IsDefined(request.Durability))

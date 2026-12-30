@@ -32,7 +32,7 @@ internal static partial class ServerQueryTranslator
                     ValidateMatchField(match.Field);
                     ValidateFuzziness(match.Fuzziness);
                     if (match.MinimumShouldMatch is int minimum && (minimum < 0 || match.Operator != MatchOperator.Or))
-                        throw new QueryTranslationException("invalid_query", "MinimumShouldMatch must be non-negative and applies to the Or operator only.");
+                        throw new QueryTranslationException(InvalidQuery, "MinimumShouldMatch must be non-negative and applies to the Or operator only.");
                     _budget.CountGeneratedClauses(AnalyseFor(match, match.Field, match.Text).Length);
                     return true;
 
@@ -49,28 +49,28 @@ internal static partial class ServerQueryTranslator
                     return true;
 
                 case ExistsQueryDefinition exists:
-                    ValidateExistsField(exists.Field, schema);
+                    ValidateExistsField(exists.Field);
                     return true;
 
                 case FuzzyQueryDefinition fuzzy:
-                    ValidateField(fuzzy.Field, schema, allowText: true);
+                    ValidateField(fuzzy.Field);
                     ValidateFuzziness(fuzzy.MaxEdits);
                     if (string.IsNullOrEmpty(fuzzy.Value))
-                        throw new QueryTranslationException("invalid_query", "Fuzzy queries require a non-empty value.");
+                        throw new QueryTranslationException(InvalidQuery, "Fuzzy queries require a non-empty value.");
                     return true;
 
                 case DisMaxQueryDefinition disMax:
                     if (disMax.Queries is null || disMax.Queries.Count == 0)
-                        throw new QueryTranslationException("invalid_query", "DisMax queries require at least one query.");
+                        throw new QueryTranslationException(InvalidQuery, "DisMax queries require at least one query.");
                     if (disMax.Queries.Count > clauseLimit)
-                        throw new QueryTranslationException("query_too_complex", "The query exceeds the configured Boolean clause limit.");
+                        throw new QueryTranslationException(QueryTooComplex, "The query exceeds the configured Boolean clause limit.");
                     ValidateTieBreaker(disMax.TieBreaker);
                     ValidateChildren(disMax.Queries, depth);
                     return true;
 
                 case ConstantScoreQueryDefinition constant:
                     if (!float.IsFinite(constant.Score) || constant.Score < 0f)
-                        throw new QueryTranslationException("invalid_query", "Constant scores must be finite and non-negative.");
+                        throw new QueryTranslationException(InvalidQuery, "Constant scores must be finite and non-negative.");
                     Validate(constant.Filter, depth + 1);
                     return true;
 
@@ -87,14 +87,14 @@ internal static partial class ServerQueryTranslator
                 case HybridQueryDefinition hybrid:
                     RequireTopLevel("Hybrid", depth);
                     if (hybrid.Queries is null || hybrid.Queries.Count < 2 || hybrid.Queries.Count > options.MaximumHybridQueries)
-                        throw new QueryTranslationException("invalid_query", $"Hybrid queries fuse between 2 and {options.MaximumHybridQueries} queries.");
+                        throw new QueryTranslationException(InvalidQuery, $"Hybrid queries fuse between 2 and {options.MaximumHybridQueries} queries.");
                     if (hybrid.RankConstant < 1)
-                        throw new QueryTranslationException("invalid_query", "The hybrid rank constant must be at least 1.");
+                        throw new QueryTranslationException(InvalidQuery, "The hybrid rank constant must be at least 1.");
                     ValidateChildren(hybrid.Queries, depth);
                     return true;
 
                 case IntervalsQueryDefinition intervals:
-                    ValidateTextField(intervals.Field, schema);
+                    ValidateTextField(intervals.Field);
                     ValidateRule(intervals.Field, intervals.Rule, depth + 1);
                     return true;
 
@@ -129,26 +129,26 @@ internal static partial class ServerQueryTranslator
         {
             IndexFieldType type = ResolveIndexedType(field);
             if (type is not (IndexFieldType.Text or IndexFieldType.Keyword or IndexFieldType.Boolean))
-                throw new QueryTranslationException("invalid_query_field", $"Field '{field}' cannot be matched; use a range or terms query for {type} fields.");
+                throw new QueryTranslationException(InvalidQueryField, $"Field '{field}' cannot be matched; use a range or terms query for {type} fields.");
         }
 
         private void ValidateMultiMatch(MultiMatchQueryDefinition definition)
         {
             if (definition.Fields is null || definition.Fields.Count == 0)
-                throw new QueryTranslationException("invalid_query", "Multi-field match queries require at least one field.");
+                throw new QueryTranslationException(InvalidQuery, "Multi-field match queries require at least one field.");
             if (definition.Fields.Count > options.MaximumMultiMatchFields)
-                throw new QueryTranslationException("query_too_complex", $"Multi-field match queries accept at most {options.MaximumMultiMatchFields} fields.");
+                throw new QueryTranslationException(QueryTooComplex, $"Multi-field match queries accept at most {options.MaximumMultiMatchFields} fields.");
             if (definition.Fields.Distinct(StringComparer.Ordinal).Count() != definition.Fields.Count)
-                throw new QueryTranslationException("invalid_query", "Multi-field match fields must be distinct.");
+                throw new QueryTranslationException(InvalidQuery, "Multi-field match fields must be distinct.");
             ValidateTieBreaker(definition.TieBreaker);
             foreach (string field in definition.Fields)
-                ValidateTextField(field, schema);
+                ValidateTextField(field);
 
             if (definition.Type == MultiMatchType.CombinedFields)
             {
                 string? analyser = GetField(definition.Fields[0], schema).Source.Analyser;
                 if (definition.Fields.Any(field => !string.Equals(GetField(field, schema).Source.Analyser, analyser, StringComparison.Ordinal)))
-                    throw new QueryTranslationException("invalid_query", "Combined-field matching requires fields that share one analyser.");
+                    throw new QueryTranslationException(InvalidQuery, "Combined-field matching requires fields that share one analyser.");
                 _budget.CountGeneratedClauses(AnalyseFor(definition, definition.Fields[0], definition.Text).Length * definition.Fields.Count);
                 return;
             }
@@ -223,9 +223,9 @@ internal static partial class ServerQueryTranslator
         private TokenCollector AnalyseTokens(string field, string text)
         {
             if (text is null)
-                throw new QueryTranslationException("invalid_query", "Match text is required.");
+                throw new QueryTranslationException(InvalidQuery, "Match text is required.");
             if (text.Length > options.MaximumQueryInputChars)
-                throw new QueryTranslationException("query_too_complex", "The match text exceeds the configured input limit.");
+                throw new QueryTranslationException(QueryTooComplex, "The match text exceeds the configured input limit.");
 
             IAnalyser analyser;
             if (string.Equals(field, ServerDocumentMapper.DocumentIdField, StringComparison.Ordinal))
@@ -240,7 +240,7 @@ internal static partial class ServerQueryTranslator
 
             TokenCollector tokens = TokenCollector.Analyse(analyser, text, options.MaximumQueryTokens);
             if (tokens.LimitExceeded)
-                throw new QueryTranslationException("query_too_complex", "The match text produced more tokens than the configured limit.");
+                throw new QueryTranslationException(QueryTooComplex, "The match text produced more tokens than the configured limit.");
             return tokens;
         }
 
@@ -251,7 +251,7 @@ internal static partial class ServerQueryTranslator
         private void ValidateRange(RangeQueryDefinition definition)
         {
             if (definition.From is null && definition.To is null)
-                throw new QueryTranslationException("invalid_query", "Range queries require at least one bound.");
+                throw new QueryTranslationException(InvalidQuery, "Range queries require at least one bound.");
             // Compiling parses and orders the bounds; it builds no index structure.
             _ = CompileRange(definition);
         }
@@ -303,18 +303,18 @@ internal static partial class ServerQueryTranslator
                 }
 
                 default:
-                    throw new QueryTranslationException("invalid_query_field", $"Field '{definition.Field}' of type {type} does not support range queries.");
+                    throw new QueryTranslationException(InvalidQueryField, $"Field '{definition.Field}' of type {type} does not support range queries.");
             }
         }
 
         private void ValidateTerms(TermsQueryDefinition definition)
         {
             if (definition.Values is null || definition.Values.Count == 0)
-                throw new QueryTranslationException("invalid_query", "Terms queries require at least one value.");
+                throw new QueryTranslationException(InvalidQuery, "Terms queries require at least one value.");
             if (definition.Values.Count > options.MaximumTermsQueryValues)
-                throw new QueryTranslationException("query_too_complex", $"Terms queries accept at most {options.MaximumTermsQueryValues} values.");
+                throw new QueryTranslationException(QueryTooComplex, $"Terms queries accept at most {options.MaximumTermsQueryValues} values.");
             if (definition.Values.Any(static value => value is null))
-                throw new QueryTranslationException("invalid_query", "Terms query values cannot be null.");
+                throw new QueryTranslationException(InvalidQuery, "Terms query values cannot be null.");
             _ = CompileTerms(definition);
         }
 
@@ -329,7 +329,7 @@ internal static partial class ServerQueryTranslator
                     new Int64PointInSetQuery(definition.Field, definition.Values.Select(value => ParseInt64Bound(definition.Field, value)).Distinct()),
                 IndexFieldType.Ip =>
                     new InetAddressPointInSetQuery(definition.Field, definition.Values.Select(value => ParseIp(definition.Field, value)).Distinct().ToArray()),
-                _ => throw new QueryTranslationException("invalid_query_field", $"Field '{definition.Field}' of type {type} does not support terms queries.")
+                _ => throw new QueryTranslationException(InvalidQueryField, $"Field '{definition.Field}' of type {type} does not support terms queries.")
             };
         }
 
@@ -378,7 +378,7 @@ internal static partial class ServerQueryTranslator
         {
             IndexFieldType.Int64 or IndexFieldType.DateTime => DoubleValuesSource.FromInt64Field(field),
             IndexFieldType.Double => DoubleValuesSource.FromDoubleField(field),
-            IndexFieldType type => throw new QueryTranslationException("invalid_query_field", $"Function scores need a numeric field; '{field}' is {type}.")
+            IndexFieldType type => throw new QueryTranslationException(InvalidQueryField, $"Function scores need a numeric field; '{field}' is {type}.")
         };
 
         private static ScoreMode ToScoreMode(FunctionScoreMode mode) => mode switch
@@ -387,19 +387,19 @@ internal static partial class ServerQueryTranslator
             FunctionScoreMode.Replace => ScoreMode.Replace,
             FunctionScoreMode.Sum => ScoreMode.Sum,
             FunctionScoreMode.Max => ScoreMode.Max,
-            _ => throw new QueryTranslationException("invalid_query", $"'{mode}' is not a function score mode.")
+            _ => throw new QueryTranslationException(InvalidQuery, $"'{mode}' is not a function score mode.")
         };
 
         private static void ValidateTieBreaker(float tieBreaker)
         {
             if (!float.IsFinite(tieBreaker) || tieBreaker is < 0f or > 1f)
-                throw new QueryTranslationException("invalid_query", "Tie-breakers must be between 0 and 1.");
+                throw new QueryTranslationException(InvalidQuery, "Tie-breakers must be between 0 and 1.");
         }
 
         private void ValidateFuzziness(int edits)
         {
             if (edits < 0 || edits > options.MaximumFuzzyEdits)
-                throw new QueryTranslationException("query_too_complex", $"Fuzzy edit distance must be between 0 and the configured maximum of {options.MaximumFuzzyEdits}.");
+                throw new QueryTranslationException(QueryTooComplex, $"Fuzzy edit distance must be between 0 and the configured maximum of {options.MaximumFuzzyEdits}.");
         }
 
         #endregion
@@ -415,19 +415,19 @@ internal static partial class ServerQueryTranslator
         private void ValidateMoreLikeThis(MoreLikeThisQueryDefinition definition)
         {
             if (string.IsNullOrWhiteSpace(definition.DocumentId))
-                throw new QueryTranslationException("invalid_query", "More-like-this queries require a source document ID.");
+                throw new QueryTranslationException(InvalidQuery, "More-like-this queries require a source document ID.");
             if (definition.Fields is null || definition.Fields.Count == 0 || definition.Fields.Count > options.MaximumMultiMatchFields)
-                throw new QueryTranslationException("invalid_query", $"More-like-this queries require between 1 and {options.MaximumMultiMatchFields} fields.");
+                throw new QueryTranslationException(InvalidQuery, $"More-like-this queries require between 1 and {options.MaximumMultiMatchFields} fields.");
             foreach (string field in definition.Fields)
             {
-                ValidateTextField(field, schema);
+                ValidateTextField(field);
                 if (!schema.Fields[field].Source.TermVectors)
-                    throw new QueryTranslationException("invalid_query_field", $"More-like-this queries read term vectors; field '{field}' does not keep them.");
+                    throw new QueryTranslationException(InvalidQueryField, $"More-like-this queries read term vectors; field '{field}' does not keep them.");
             }
             if (definition.MaxQueryTerms < 1 || definition.MaxQueryTerms > options.MaximumMoreLikeThisTerms)
-                throw new QueryTranslationException("query_too_complex", $"More-like-this queries select between 1 and {options.MaximumMoreLikeThisTerms} terms.");
+                throw new QueryTranslationException(QueryTooComplex, $"More-like-this queries select between 1 and {options.MaximumMoreLikeThisTerms} terms.");
             if (definition.MinTermFrequency < 1 || definition.MinDocumentFrequency < 1 || definition.MinWordLength < 0)
-                throw new QueryTranslationException("invalid_query", "More-like-this frequencies must be at least 1 and the word length non-negative.");
+                throw new QueryTranslationException(InvalidQuery, "More-like-this frequencies must be at least 1 and the word length non-negative.");
             if (resolveDocument is null)
                 throw new QueryTranslationException("unsupported_query", "More-like-this queries are not available for this operation.");
             _budget.CountGeneratedClauses(definition.MaxQueryTerms);
@@ -461,7 +461,7 @@ internal static partial class ServerQueryTranslator
         private void ValidateRule(string field, IntervalsRule? rule, int depth)
         {
             if (rule is null)
-                throw new QueryTranslationException("invalid_query", "An intervals rule is required.");
+                throw new QueryTranslationException(InvalidQuery, "An intervals rule is required.");
             _budget.CountClause(depth);
             switch (rule)
             {
@@ -469,7 +469,7 @@ internal static partial class ServerQueryTranslator
                     ValidateGaps(match.MaxGaps);
                     string[] terms = IntervalTerms(match, field);
                     if (terms.Length == 0)
-                        throw new QueryTranslationException("invalid_query", "An intervals match rule produced no terms.");
+                        throw new QueryTranslationException(InvalidQuery, "An intervals match rule produced no terms.");
                     _budget.CountGeneratedClauses(terms.Length);
                     break;
                 case IntervalsAnyOfRule anyOf:
@@ -487,7 +487,7 @@ internal static partial class ServerQueryTranslator
         private void ValidateRules(string field, IReadOnlyList<IntervalsRule>? rules, int depth)
         {
             if (rules is null || rules.Count == 0)
-                throw new QueryTranslationException("invalid_query", "Intervals rule groups require at least one rule.");
+                throw new QueryTranslationException(InvalidQuery, "Intervals rule groups require at least one rule.");
             foreach (IntervalsRule rule in rules)
                 ValidateRule(field, rule, depth + 1);
         }
@@ -495,7 +495,7 @@ internal static partial class ServerQueryTranslator
         private static void ValidateGaps(int maxGaps)
         {
             if (maxGaps < -1)
-                throw new QueryTranslationException("invalid_query", "MaxGaps must be -1 (no limit) or non-negative.");
+                throw new QueryTranslationException(InvalidQuery, "MaxGaps must be -1 (no limit) or non-negative.");
         }
 
         private IntervalsSource CompileRule(string field, IntervalsRule rule)
@@ -553,7 +553,7 @@ internal static partial class ServerQueryTranslator
                 return IndexFieldType.Keyword;
             CompiledFieldDefinition definition = GetField(field, schema);
             if (!definition.Source.Indexed)
-                throw new QueryTranslationException("invalid_query_field", $"Field '{field}' is not indexed and cannot be queried.");
+                throw new QueryTranslationException(InvalidQueryField, $"Field '{field}' is not indexed and cannot be queried.");
             return definition.Source.Type;
         }
 

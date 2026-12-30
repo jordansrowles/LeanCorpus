@@ -29,7 +29,7 @@ public sealed partial class LocalServerCore
         if (await AuthoriseAsync(start.Context, EndpointAccess.Administrative, cancellationToken).ConfigureAwait(false) is { } failure)
             return Failure<SearchAnalyticsResponse>(start.Context, failure);
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
-            return Failure<SearchAnalyticsResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<SearchAnalyticsResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
         return Success(start.Context, _diagnostics.Analytics(entry!.Registration.Name));
     }

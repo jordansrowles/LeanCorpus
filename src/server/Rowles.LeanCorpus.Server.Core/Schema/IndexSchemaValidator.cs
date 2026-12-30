@@ -31,44 +31,60 @@ internal static class IndexSchemaValidator
                 throw new ArgumentException($"Field name '{field.Name}' is reserved by the server.", nameof(schema));
             if (!names.Add(field.Name))
                 throw new ArgumentException($"Field '{field.Name}' is defined more than once.", nameof(schema));
-            if (!Enum.IsDefined(field.Type))
-                throw new ArgumentException($"Field '{field.Name}' has an unknown type.", nameof(schema));
-            if (field.Type == IndexFieldType.Binary && field.Indexed)
-                throw new ArgumentException($"Binary field '{field.Name}' cannot be indexed.", nameof(schema));
-            if (field.Type == IndexFieldType.Vector && (field.VectorDimensions is not > 0))
-                throw new ArgumentException($"Vector field '{field.Name}' must define positive dimensions.", nameof(schema));
-            if (field.Type == IndexFieldType.Vector && field.MultiValued)
-                throw new ArgumentException($"Vector field '{field.Name}' cannot be multi-valued.", nameof(schema));
-            if (field.Type == IndexFieldType.Vector && !field.Indexed)
-                throw new ArgumentException($"Vector field '{field.Name}' must be indexed.", nameof(schema));
-            if (field.Type != IndexFieldType.Vector && field.VectorDimensions is not null)
-                throw new ArgumentException($"Only vector field '{field.Name}' may define dimensions.", nameof(schema));
-            if (field.Type is IndexFieldType.GeoPoint or IndexFieldType.GeoShape or IndexFieldType.Ip && field.MultiValued)
-                throw new ArgumentException($"{field.Type} field '{field.Name}' cannot be multi-valued.", nameof(schema));
-            if (field.Type != IndexFieldType.DateTime && (field.DateFormat is not null || field.DateResolution != DateResolution.Milliseconds))
-                throw new ArgumentException($"Only DateTime field '{field.Name}' may define a date format or resolution.", nameof(schema));
-            if (!Enum.IsDefined(field.DateResolution))
-                throw new ArgumentException($"Field '{field.Name}' has an unknown date resolution.", nameof(schema));
-            if (FieldValueCodec.ValidateDateFormat(field.DateFormat) is { } dateError)
-                throw new ArgumentException($"Field '{field.Name}': {dateError}", nameof(schema));
-            if (field.Normaliser is not null)
-                ValidateNormaliser(field, schema);
-            if (field.DocValues is not null && !FieldCapabilityRules.SupportsDocValuesSetting(field.Type))
-                throw new ArgumentException($"{field.Type} field '{field.Name}' does not accept a doc values setting.", nameof(schema));
-            if (field.DocValues == true && !field.Indexed)
-                throw new ArgumentException($"Field '{field.Name}' must be indexed to keep doc values.", nameof(schema));
-            if (field.Similarity is not null && (field.Type != IndexFieldType.Text || !field.Indexed))
-                throw new ArgumentException($"Only indexed text field '{field.Name}' may select a similarity.", nameof(schema));
-            if (field.Similarity is not null && !SimilarityCatalogue.Contains(field.Similarity))
-                throw new ArgumentException($"Similarity '{field.Similarity}' for field '{field.Name}' is not known.", nameof(schema));
-            if (field.TermVectors && (field.Type != IndexFieldType.Text || !field.Indexed))
-                throw new ArgumentException($"Only indexed text field '{field.Name}' may keep term vectors.", nameof(schema));
-            if (field.Type != IndexFieldType.Text && field.Analyser is not null)
-                throw new ArgumentException($"Only text field '{field.Name}' may define an analyser.", nameof(schema));
-            if (field.Analyser is not null && !BuiltInAnalysers.Contains(field.Analyser) && !schema.Analysis.ContainsKey(field.Analyser))
-                throw new ArgumentException($"Analyser '{field.Analyser}' for field '{field.Name}' is not defined.", nameof(schema));
+            ValidateFieldType(field, schema);
+            ValidateFieldCapabilities(field, schema);
         }
 
+        ValidateAnalysis(schema);
+        ValidateSettings(schema, names, settings);
+    }
+
+    private static void ValidateFieldType(IndexFieldDefinition field, IndexSchema schema)
+    {
+        if (!Enum.IsDefined(field.Type))
+            throw new ArgumentException($"Field '{field.Name}' has an unknown type.", nameof(schema));
+        if (field.Type == IndexFieldType.Binary && field.Indexed)
+            throw new ArgumentException($"Binary field '{field.Name}' cannot be indexed.", nameof(schema));
+        if (field.Type == IndexFieldType.Vector && (field.VectorDimensions is not > 0))
+            throw new ArgumentException($"Vector field '{field.Name}' must define positive dimensions.", nameof(schema));
+        if (field.Type == IndexFieldType.Vector && field.MultiValued)
+            throw new ArgumentException($"Vector field '{field.Name}' cannot be multi-valued.", nameof(schema));
+        if (field.Type == IndexFieldType.Vector && !field.Indexed)
+            throw new ArgumentException($"Vector field '{field.Name}' must be indexed.", nameof(schema));
+        if (field.Type != IndexFieldType.Vector && field.VectorDimensions is not null)
+            throw new ArgumentException($"Only vector field '{field.Name}' may define dimensions.", nameof(schema));
+        if (field.Type is IndexFieldType.GeoPoint or IndexFieldType.GeoShape or IndexFieldType.Ip && field.MultiValued)
+            throw new ArgumentException($"{field.Type} field '{field.Name}' cannot be multi-valued.", nameof(schema));
+        if (field.Type != IndexFieldType.DateTime && (field.DateFormat is not null || field.DateResolution != DateResolution.Milliseconds))
+            throw new ArgumentException($"Only DateTime field '{field.Name}' may define a date format or resolution.", nameof(schema));
+        if (!Enum.IsDefined(field.DateResolution))
+            throw new ArgumentException($"Field '{field.Name}' has an unknown date resolution.", nameof(schema));
+        if (FieldValueCodec.ValidateDateFormat(field.DateFormat) is { } dateError)
+            throw new ArgumentException($"Field '{field.Name}': {dateError}", nameof(schema));
+        if (field.Normaliser is not null)
+            ValidateNormaliser(field, schema);
+    }
+
+    private static void ValidateFieldCapabilities(IndexFieldDefinition field, IndexSchema schema)
+    {
+        if (field.DocValues is not null && !FieldCapabilityRules.SupportsDocValuesSetting(field.Type))
+            throw new ArgumentException($"{field.Type} field '{field.Name}' does not accept a doc values setting.", nameof(schema));
+        if (field.DocValues == true && !field.Indexed)
+            throw new ArgumentException($"Field '{field.Name}' must be indexed to keep doc values.", nameof(schema));
+        if (field.Similarity is not null && (field.Type != IndexFieldType.Text || !field.Indexed))
+            throw new ArgumentException($"Only indexed text field '{field.Name}' may select a similarity.", nameof(schema));
+        if (field.Similarity is not null && !SimilarityCatalogue.Contains(field.Similarity))
+            throw new ArgumentException($"Similarity '{field.Similarity}' for field '{field.Name}' is not known.", nameof(schema));
+        if (field.TermVectors && (field.Type != IndexFieldType.Text || !field.Indexed))
+            throw new ArgumentException($"Only indexed text field '{field.Name}' may keep term vectors.", nameof(schema));
+        if (field.Type != IndexFieldType.Text && field.Analyser is not null)
+            throw new ArgumentException($"Only text field '{field.Name}' may define an analyser.", nameof(schema));
+        if (field.Analyser is not null && !BuiltInAnalysers.Contains(field.Analyser) && !schema.Analysis.ContainsKey(field.Analyser))
+            throw new ArgumentException($"Analyser '{field.Analyser}' for field '{field.Name}' is not defined.", nameof(schema));
+    }
+
+    private static void ValidateAnalysis(IndexSchema schema)
+    {
         foreach ((string name, AnalysisDefinition definition) in schema.Analysis)
         {
             if (string.IsNullOrWhiteSpace(name) || definition is null || string.IsNullOrWhiteSpace(definition.Tokeniser))
@@ -78,7 +94,10 @@ internal static class IndexSchemaValidator
             if (AnalysisComponentRegistry.Validate(name, definition) is { } problem)
                 throw new ArgumentException(problem, nameof(schema));
         }
+    }
 
+    private static void ValidateSettings(IndexSchema schema, HashSet<string> names, MutableIndexSettings? settings)
+    {
         if (settings?.DefaultField is { } defaultField)
         {
             if (!names.Contains(defaultField))

@@ -27,7 +27,7 @@ public sealed partial class LocalServerCore
             return Failure<AliasesResponse>(start.Context, authenticationFailure);
         if (await AuthoriseAsync(start.Context, EndpointAccess.Administrative, cancellationToken).ConfigureAwait(false) is { } failure)
             return Failure<AliasesResponse>(start.Context, failure);
-        if (await RequireLocalFeatureAsync(start.Context, cancellationToken).ConfigureAwait(false) is { } featureFailure)
+        if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<AliasesResponse>(start.Context, featureFailure);
         if (request.Actions is null || request.Actions.Count == 0 || request.Actions.Any(action => action is null || !Enum.IsDefined(action.Kind)))
             return Failure<AliasesResponse>(start.Context, new ApiFailure("invalid_alias_request", "Send at least one add or remove action."));

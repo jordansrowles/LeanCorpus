@@ -18,7 +18,7 @@ public sealed partial class LocalServerCore
         if (await AdmitLocalSearchAsync(start, cancellationToken).ConfigureAwait(false) is { } refused)
             return Failure<SuggestResponse>(start.Context, refused);
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
-            return Failure<SuggestResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<SuggestResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         try
         {
             SuggestResponse response = await LocalExecutor.SuggestAsync(entry!.Handle, request, cancellationToken).ConfigureAwait(false);
@@ -39,7 +39,7 @@ public sealed partial class LocalServerCore
         if (await AdmitLocalSearchAsync(start, cancellationToken).ConfigureAwait(false) is { } refused)
             return Failure<RankEvaluationResponse>(start.Context, refused);
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
-            return Failure<RankEvaluationResponse>(start.Context, new ApiFailure("index_not_found", "The index does not exist."));
+            return Failure<RankEvaluationResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         if (ValidateRankEvaluation(request) is { } invalid)
             return Failure<RankEvaluationResponse>(start.Context, new ApiFailure("invalid_rank_evaluation_request", invalid));
 
