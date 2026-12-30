@@ -363,6 +363,60 @@ public sealed class SettingEffectTests
         release.SetResult();
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task MaximumConcurrentOperations_LimitsWhatRunsAtOnce(int maximum)
+    {
+        await using IndexScope scope = await OpenAsync(options => options.MaximumConcurrentOperations = maximum);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        for (int i = 0; i < maximum + 2; i++)
+            await HoldAsync(scope, "target-" + i, release.Task);
+
+        IReadOnlyList<OperationStatus> operations = (await scope.Server.ListOperationsAsync(Ct)).Value!;
+        Assert.Equal((maximum, 2), (operations.Count(static status => status.State == OperationState.Running), operations.Count(static status => status.State == OperationState.Queued)));
+        release.SetResult();
+        await WaitUntilAsync(async () => (await scope.Server.ListOperationsAsync(Ct)).Value!.All(static status => status.State == OperationState.Succeeded));
+    }
+
+    [Fact]
+    public async Task ShutdownTimeout_SetsHowLongClosingWaitsForWorkThatDoesNotStop()
+    {
+        await using IndexScope hasty = await OpenAsync(static options => options.ShutdownTimeout = TimeSpan.FromMilliseconds(20));
+        await using IndexScope patient = await OpenAsync(static options => options.ShutdownTimeout = TimeSpan.FromHours(1));
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        foreach (IndexScope each in new[] { hasty, patient })
+        {
+            string started = (await HoldAsync(each, "target", release.Task)).OperationId;
+            await WaitUntilAsync(async () => (await each.Server.GetOperationAsync(started, Ct)).Value!.State == OperationState.Running);
+        }
+
+        Task waiting = Task.Run(patient.Server.Dispose, Ct);
+        // By default it would still be waiting.
+        TimeoutException refused = await Assert.ThrowsAsync<TimeoutException>(() => Task.Run(hasty.Server.Dispose, Ct).WaitAsync(TimeSpan.FromSeconds(20), Ct));
+        Assert.Contains("still stopping", refused.Message, StringComparison.Ordinal);
+        Assert.False(waiting.IsCompleted);
+
+        release.SetResult();
+        await waiting.WaitAsync(s_deadline, Ct);
+        hasty.Server.Dispose();
+    }
+
+    [Fact]
+    public async Task MaximumConsistencyWait_SetsHowLongASearchWaitsForItsWrite()
+    {
+        await using IndexScope hasty = await OpenAsync(static options => options.MaximumConsistencyWait = TimeSpan.FromMilliseconds(20));
+        await using IndexScope patient = await OpenAsync(static options => options.MaximumConsistencyWait = TimeSpan.FromHours(1));
+        foreach ((IndexScope each, string expected) in new[] { (hasty, "consistency_wait_timeout"), (patient, "consistency_wait_cancelled") })
+        {
+            WriteToken written = (await WriteAsync(each, "one")).WriteToken!;
+            SearchRequest request = new(new MatchAllQueryDefinition(), Consistency: RequestedConsistency.ReadYourWrites, ReadToken: written with { SequenceNumber = written.SequenceNumber + 100 });
+            // By default it would wait for five seconds.
+            using CancellationTokenSource impatient = new(TimeSpan.FromSeconds(4));
+            Assert.Equal(expected, (await each.Server.SearchAsync(IndexScope.IndexName, request, impatient.Token)).Failure?.Code);
+        }
+    }
+
     [Fact]
     public async Task MaximumRetainedOperations_DropsTheOldestFinishedOnes()
     {
@@ -442,6 +496,17 @@ public sealed class SettingEffectTests
         string id = started.Value!.OperationId;
         await WaitUntilAsync(async () => (await scope.Server.GetOperationAsync(id, Ct)).Value!.State == OperationState.Succeeded);
         return id;
+    }
+
+    /// <summary>Starts work that ignores being cancelled, and lasts until it is released.</summary>
+    private static async Task<OperationStatus> HoldAsync(IndexScope scope, string target, Task release)
+    {
+        var tester = new OperationContext("test", OperationKind.ManageOperations, CallerIdentity.Anonymous, DateTimeOffset.UtcNow);
+        return await scope.Server.OperationsForTesting.StartAsync(OperationType.ForceMerge, target, ["index:" + target], tester, async (_, _) =>
+        {
+            await release;
+            return null;
+        });
     }
 
     private static async Task WaitUntilAsync(Func<Task<bool>> condition)
