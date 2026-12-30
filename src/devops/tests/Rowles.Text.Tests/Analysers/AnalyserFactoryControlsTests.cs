@@ -25,7 +25,7 @@ public sealed class AnalyserFactoryControlsTests
 {
     private const string FingerprintUpdateVariable = "LEANCORPUS_UPDATE_ANALYSIS_FINGERPRINTS";
 
-    private static readonly string[] SnowballLanguages = ["en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar"];
+    private static readonly string[] SnowballLanguages = ["en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar", "el"];
 
     public static TheoryData<string> Languages() => new(AnalyserFactory.SupportedLanguages);
 
@@ -66,7 +66,11 @@ public sealed class AnalyserFactoryControlsTests
         foreach (var (code, sentence) in Samples(language))
         {
             var unstemmed = Analyse(AnalyserFactory.Create(code, stemmer: null), sentence);
-            var expected = Analyse(new LanguageAnalyser(Tokeniser(code), StopWords.ForLanguage(code), stemmer: null), sentence);
+            // Greek is folded too, and this sentence has its stop words in normal spelling.
+            IAnalyser pipeline = code == "el"
+                ? new Analyser(Tokeniser(code), new LowercaseFilter(), new StopWordFilter(StopWords.Greek), new TextFoldingFilter())
+                : new LanguageAnalyser(Tokeniser(code), StopWords.ForLanguage(code), stemmer: null);
+            var expected = Analyse(pipeline, sentence);
             Assert.Equal(expected.Select(Describe), unstemmed.Select(Describe));
 
             if (DefaultStemmer(code) is null)
@@ -380,7 +384,7 @@ public sealed class AnalyserFactoryControlsTests
     private static string? SnowballAlgorithm(string code) => code switch
     {
         "en" => "english", "fr" => "french", "de" => "german", "es" => "spanish", "it" => "italian",
-        "pt" => "portuguese", "nl" => "dutch", "ru" => "russian", "ar" => "arabic",
+        "pt" => "portuguese", "nl" => "dutch", "ru" => "russian", "ar" => "arabic", "el" => "greek",
         _ => null,
     };
 
@@ -460,6 +464,7 @@ public sealed class AnalyserFactoryControlsTests
         "nl" => new DutchStemmer(),
         "ru" => new RussianStemmer(),
         "ar" => new ArabicStemmer(),
+        "el" => new GreekStemmer(),
         "sk" => new SlovakStemmer(),
         _ => null,
     };

@@ -68,6 +68,7 @@ public sealed class SnowballAnalysisIntegrationTests : IClassFixture<TestDirecto
             "dutch" => new DutchStemmer(),
             "russian" => new RussianStemmer(),
             "arabic" => new ArabicStemmer(),
+            "greek" => new GreekStemmer(),
             _ => throw new ArgumentException(algorithm, nameof(algorithm)),
         };
         Assert.Equal(typeof(IndexWriter).Assembly, stemmer.GetType().Assembly);

@@ -69,6 +69,7 @@ Every pipeline tokenises, lowercases and removes the language's stop words, then
 | `nl` | `Tokeniser` | `DutchStemmer` (Snowball 3.2.0) | `rowles-analysis/nl/3.2.0` |
 | `ru` | `Tokeniser` | `RussianStemmer` (Snowball 3.2.0) | `rowles-analysis/ru/3.2.0` |
 | `ar` | `Tokeniser` | `ArabicStemmer` (Snowball 3.2.0) | `rowles-analysis/ar/3.2.0` |
+| `el` | `Tokeniser` | `GreekStemmer` (Snowball 3.2.0) | `rowles-analysis/el/3.2.0` |
 | `sk` | `Tokeniser` | `SlovakStemmer` | `rowles-analysis/sk/0.2.0` |
 | `zh` | `ChineseLexiconTokeniser` | None | `rowles-analysis/zh/0.3.0` |
 | `ja` | `JapaneseTokeniser` | None | `rowles-analysis/ja/0.3.0` |
@@ -83,6 +84,26 @@ Chinese uses lexicon-based longest-match segmentation, Japanese uses
 dictionary-backed Viterbi segmentation, and Korean keeps Hangul word runs
 intact. Thai, Lao, Burmese and Khmer keep each run of their script as one token
 and remove no stop words. For Arabic, upstream hamza normalisation is recommended.
+
+### Greek
+
+The `el` analyser also [folds the text](03-token-filters.md#text-folding) before it removes stop words and stems, so
+accents, capitals, the final `ς` and older spelling do not matter: `λόγος`, `λογος`, `ΛΟΓΟΣ` and `λόγου` all find each
+other, and so do `ἄνθρωπος` and `άνθρωποι`.
+
+```csharp
+var config = new IndexWriterConfig { DefaultAnalyser = AnalyserFactory.Create("el") };
+```
+
+The stems are those of Snowball 3.2.0, which has gaps:
+
+- Some forms of a word get different stems and do not find each other, such as `βιβλίο` and `βιβλία`
+  (snowballstem/snowball#344).
+- Snowball leaves nothing of a few short words, such as `ίδιο` and `ιστός`. The analyser keeps those as they are, so each
+  one finds only itself.
+
+`el` is new in 4.5. An index that used another analyser for Greek refuses it until you index the text again, or set
+`AcceptAnalysisIdentityChanges` to keep the old terms.
 
 ### Language packs
 
@@ -108,6 +129,9 @@ From then on `Create(code)` builds the language's lexicon pipeline: the lexicon'
 lower-casing and the language's stop words, without stemming. The registration lasts for the
 process and can be made once per language; registering the same identity again does nothing.
 Without a registration nothing changes: every existing pipeline keeps its tokens and identity.
+
+Japanese needs a pack or a dictionary of your own. The engine package has no Japanese dictionary, so without one
+`Create("ja")` throws `FileNotFoundException`, unless `lexicons/japanese.jlc` is next to your application.
 
 Use `LanguageLexicon` for your own data, or to build an analyser without registering:
 
@@ -209,7 +233,7 @@ text has Chinese characters directly after letters, kana or digits.
 ### Identities before 4.0
 
 Releases before 4.0 reported no identities, and no 4.0 identity describes their output. The
-nine Snowball languages had no identity before 4.0. The LeanCorpus-versioned languages number
+nine Snowball languages of 4.0 had no identity before it. The LeanCorpus-versioned languages number
 their earlier output eras, so the 4.0 versions are not `0.1.0`:
 
 | Language | Identity | Engine releases | Rowles.Text | What defines it |

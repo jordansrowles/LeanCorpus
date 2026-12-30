@@ -41,6 +41,8 @@ public sealed class LanguageHighlightTests : IDisposable
         { "nl", "boek", "Twee [boeken] in York" },
         { "ru", "книга", "Мои [книги] здесь" },
         { "ar", "الكتاب", "هذا [كتاب] جديد" },
+        { "el", "λογοι", "Ο [λόγος] του Γιώργου" },
+        { "el", "ΛΌΓ*", "Ο [λόγος] του Γιώργου" },
         { "sk", "mačka", "Dve [mačky] v Yorku" },
         { "zh", "中国", "我爱[中国]" },
         { "ja", "東京", "[東京]に行く" },

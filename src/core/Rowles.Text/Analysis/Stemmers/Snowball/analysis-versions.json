@@ -8,10 +8,10 @@
       "stemmer": "Snowball english (Porter2)",
       "algorithm": "english",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "ca0c544ceb891e26f01fdee62e0cc6206d079e2573bf721fad6e38c29a337efa",
+      "codeSha256": "f70e0da0090a8c54d16beb97ca89c624f478a7c4755868b55caeeed3fe6bbeef",
       "fingerprint": "d375109ed10eb029534f694fdaf8e01fa5297443c47af48887bc1fcd4ee0cee1",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Greek joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "fr",
@@ -20,10 +20,10 @@
       "stemmer": "Snowball french",
       "algorithm": "french",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "8b489d946c1eb417fed2e445d82392ed7212e50c027ee5d498783bf9ee4e0e55",
+      "codeSha256": "88f1ee54488f4564dc2389341b5a15f2527525a60218cd3077ccaf88d2a45787",
       "fingerprint": "f39ab85e7bfeae71de9ef0be5da6c0aad468a8d64280a749b79325b625a5a835",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Greek joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "de",
@@ -32,10 +32,10 @@
       "stemmer": "Snowball german",
       "algorithm": "german",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "599a251224f25e5641b3eab0f746887e882257a861039ad967a1d767f08481a5",
+      "codeSha256": "c0d5e3472cf5310ed49a6296846fe09b1d9d3e9043ad2b38941a677788685e53",
       "fingerprint": "ea231b8c5c89744cc50a73473718bab4e8f1d317064087ba177248762a51035c",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Greek joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "es",
@@ -44,10 +44,10 @@
       "stemmer": "Snowball spanish",
       "algorithm": "spanish",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "5a799bee0c156381b4dd413edc1c1a2848c49ed434226e00482910388606c3a9",
+      "codeSha256": "1bd109fb60e731d30cb769405381a8346cdbe635a78d0a5a496d939d9d4b6fa2",
       "fingerprint": "46d48bf53bf8a9097694d8d6b2b328d7e1dc11a2b6da404efb7f159d026bd7f9",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Greek joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "it",
@@ -56,10 +56,10 @@
       "stemmer": "Snowball italian",
       "algorithm": "italian",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "ef32048a081a6762fac0005d8ab14f08230fd310ea7e22b7389c9d9941a4d4ce",
+      "codeSha256": "236b5d99ebecb49745e66e78c8993a857342d6aa63bc5b8547a14fe0e4b6dc69",
       "fingerprint": "4abd8bca5c8c4dc355e276275196da522a63c96aff1788ee416bba266c62db9d",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Greek joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "pt",
@@ -68,10 +68,10 @@
       "stemmer": "Snowball portuguese",
       "algorithm": "portuguese",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "2144f5a1156e79f373f0c649470b90e44942239c29b9f14f7b8942604afbb03c",
+      "codeSha256": "cc87556bfdaa6a16f6b99d686d55687da593583e388d031b4a3c67a608b92861",
       "fingerprint": "76f31ad42c62e98ceb71071cb2f3ab803a20559a2a2c2eabb2a9e79f4aa62bd8",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Greek joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "nl",
@@ -80,10 +80,10 @@
       "stemmer": "Snowball dutch (Kraaij-Pohlmann)",
       "algorithm": "dutch",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "ad2b8164c62f327ffa1410c10f74b09198a5d0c6fb031f876a21e331546da9d7",
+      "codeSha256": "50edd257615bb4ae77f95159aa904da77b1d65b8fe6efddc9836ea74b21d0d13",
       "fingerprint": "ac7e6efa42fac87402409e1481efab41043d549d3a044241213712e4444786db",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Greek joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "ru",
@@ -92,10 +92,10 @@
       "stemmer": "Snowball russian",
       "algorithm": "russian",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "bb51149330b0edbbe5575a7c73c5600652b2a9400c3cb92b6f10c1b6ce3ceace",
+      "codeSha256": "5e10731684fd0810dc70635187d3723314302c6ae0d941f74605029ae374c02c",
       "fingerprint": "505f6d848c3d056ad316699ccbbc2c34a22f53e0df68d112453b4bdbc36677e9",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Greek joined the shared entry point; the generated code and the output are unchanged"
     },
     {
       "code": "ar",
@@ -104,10 +104,21 @@
       "stemmer": "Snowball arabic",
       "algorithm": "arabic",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "825e2e049208d7f521161b10919c75218ed79f9b4098675297c6a1ccb5ff4820",
+      "codeSha256": "8244544242eb8c0db838169330d6d7ad3aed9c9bb081acd9cf6145e6959599fe",
       "fingerprint": "41e0121f893d2a2bae88de8255d05ef07589a5c0b9f0e66f8c57e39e7335d75f",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Greek joined the shared entry point; the generated code and the output are unchanged"
+    },
+    {
+      "code": "el",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball greek, after general text folding; a word whose stem would be empty is kept",
+      "algorithm": "greek",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "0fe37025fd1f3badf46259742f328ac92ddaf885cab1c5df3f40da01bdc29449",
+      "fingerprint": "690270dd3fba4ccbc016f9cb4d12bb22e4305c03094371cda67ec0c9ad2c38b1",
+      "fingerprintVersion": "3.2.0"
     },
     {
       "code": "sk",
@@ -252,12 +263,12 @@
       "stemmer": "Snowball english (Porter2) via StemmedAnalyser, without a keyword marker",
       "algorithm": "english",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "ca0c544ceb891e26f01fdee62e0cc6206d079e2573bf721fad6e38c29a337efa",
+      "codeSha256": "f70e0da0090a8c54d16beb97ca89c624f478a7c4755868b55caeeed3fe6bbeef",
       "fingerprint": "d375109ed10eb029534f694fdaf8e01fa5297443c47af48887bc1fcd4ee0cee1",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged",
+      "equivalenceNote": "Greek joined the shared entry point; the generated code and the output are unchanged",
       "kind": "analyser"
     }
   ],
-  "fingerprintCorpusSha256": "a6c4762748ee55029611f0e52c98cd2690ba364fd7c9d43164e9b7de48ff2b1a"
+  "fingerprintCorpusSha256": "bc72a7c2ad3b8142566539e01745784d94b863137335e85e523782361844c10a"
 }

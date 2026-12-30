@@ -621,6 +621,7 @@ public class AnalysisSmokeTests
             (new DutchStemmer(), "lichamelijke", "lichamelijk"),
             (new RussianStemmer(), "вселенная", "вселен"),
             (new ArabicStemmer(), "الكتاب", "كتاب"),
+            (new GreekStemmer(), "άνθρωποι", "ανθρωπ"),
         ];
         var buffer = new char[64];
         foreach (var (stemmer, word, stem) in cases)
@@ -722,7 +723,7 @@ public class AnalysisSmokeTests
     [Fact]
     public void AnalyserFactory_CreatesAllSupportedLanguages()
     {
-        Assert.Equal("ar de en es fr it ja km ko lo my nl pt ru sk th zh", string.Join(' ', AnalyserFactory.SupportedLanguages.Order(StringComparer.Ordinal)));
+        Assert.Equal("ar de el en es fr it ja km ko lo my nl pt ru sk th zh", string.Join(' ', AnalyserFactory.SupportedLanguages.Order(StringComparer.Ordinal)));
         foreach (var lang in AnalyserFactory.SupportedLanguages)
         {
             try

@@ -143,18 +143,20 @@ public static class AnalyserFactory
     /// A BCP 47 language tag. The primary subtag is used; region and script
     /// subtags are stripped (so <c>"pt-BR"</c> resolves to Portuguese,
     /// <c>"zh-Hans"</c> to Chinese, <c>"en-GB"</c> to English).
-    /// Supported primary subtags: en, fr, de, es, it, pt, nl, ru, ar, sk, zh, ja, ko, th, lo, my, km.
+    /// Supported primary subtags: en, fr, de, es, it, pt, nl, ru, ar, el, sk, zh, ja, ko, th, lo, my, km.
     /// </param>
     /// <returns>A configured analyser for the language.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="languageCode"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">Thrown for unsupported language codes.</exception>
     /// <remarks>
-    /// <para>Every pipeline tokenises, lower-cases and removes the language's stop words. Ten languages
-    /// then stem: en, fr, de, es, it, pt, nl, ru and ar use the official Snowball 3.2.0 algorithms
+    /// <para>Every pipeline tokenises, lower-cases and removes the language's stop words. Eleven languages
+    /// then stem: en, fr, de, es, it, pt, nl, ru, ar and el use the official Snowball 3.2.0 algorithms
     /// (English is Porter2), and sk uses <see cref="SlovakStemmer"/>. Chinese uses lexicon
     /// segmentation, Japanese uses dictionary-backed Viterbi segmentation, and Korean keeps Hangul word
     /// runs intact; these three do not stem. Thai, Lao, Burmese and Khmer keep each run of their script
     /// as one token and remove no stop words. For Arabic, upstream hamza normalisation is recommended.</para>
+    /// <para>Greek is folded with <see cref="TextFolding.General"/> after lower-casing, so <c>λογος</c> and
+    /// <c>ΛΟΓΟΣ</c> find <c>λόγος</c>.</para>
     /// <para>When a lexicon is registered for the language with <see cref="UseLexicon(LanguageLexicon)"/>,
     /// the pipeline uses the lexicon's tokeniser instead (zh, ja, ko, th, lo, my and km), and its
     /// identity includes the lexicon's.</para>
@@ -169,7 +171,7 @@ public static class AnalyserFactory
         if (lexicon is not null)
             return new LanguageAnalyser(lexicon.CreateTokeniser(), language.StopWords, stemmer: null, keywordMarker: null, LexiconIdentityOf(language, lexicon));
 
-        return new LanguageAnalyser(language.Tokeniser(), language.StopWords, language.DefaultStemmer(), keywordMarker: null, IdentityOf(language));
+        return new LanguageAnalyser(language.Tokeniser(), language.StopWords, language.DefaultStemmer(), keywordMarker: null, IdentityOf(language), language.Folding);
     }
 
     /// <summary>
@@ -178,7 +180,7 @@ public static class AnalyserFactory
     /// <param name="languageCode">A BCP 47 language tag, resolved as for <see cref="Create(string)"/>.</param>
     /// <param name="stemmer">
     /// The stemmer to apply after stop-word removal, or <see langword="null"/> to disable stemming.
-    /// The language's tokeniser, lower-casing and stop words are kept either way.
+    /// The language's tokeniser, lower-casing, folding (Greek) and stop words are kept either way.
     /// </param>
     /// <returns>A configured analyser for the language.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="languageCode"/> is <see langword="null"/>.</exception>
@@ -258,7 +260,7 @@ public static class AnalyserFactory
     private static IAnalyser Build(LanguageDefinition language, ISpanStemmer? stemmer)
     {
         var lexicon = RegisteredLexicon(language.Tag);
-        return new LanguageAnalyser(lexicon?.CreateTokeniser() ?? language.Tokeniser(), language.StopWords, stemmer);
+        return new LanguageAnalyser(lexicon?.CreateTokeniser() ?? language.Tokeniser(), language.StopWords, stemmer, keywordMarker: null, analysisId: null, language.Folding);
     }
 
     private static LanguageDefinition Resolve(string languageCode)
@@ -284,6 +286,7 @@ public static class AnalyserFactory
 #pragma warning restore CS0618
             "ja" => new(tag, static () => new JapaneseTokeniser(), StopWords.Japanese, static () => null),
             "ko" => new(tag, static () => new CJKBigramTokeniser(), StopWords.Korean, static () => null),
+            "el" => new(tag, static () => new Tokeniser(), StopWords.Greek, static () => new GreekStemmer(), TextFolding.General),
             "sk" => new(tag, static () => new Tokeniser(), StopWords.Slovak, static () => new SlovakStemmer()),
             "th" or "lo" or "my" or "km" => new(tag, static () => new IcuTokeniser(), [], static () => null),
             _ => throw new NotSupportedException(
@@ -296,13 +299,14 @@ public static class AnalyserFactory
         string Tag,
         Func<ISpanTokeniser> Tokeniser,
         IReadOnlyList<string> StopWords,
-        Func<ISpanStemmer?> DefaultStemmer);
+        Func<ISpanStemmer?> DefaultStemmer,
+        TextFolding? Folding = null);
 
     /// <summary>
     /// Returns all supported BCP 47 primary language subtags.
     /// </summary>
     public static IReadOnlyList<string> SupportedLanguages { get; } =
     [
-        "en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar", "zh", "ja", "ko", "sk", "th", "lo", "my", "km"
+        "en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar", "zh", "ja", "ko", "sk", "th", "lo", "my", "km", "el"
     ];
 }

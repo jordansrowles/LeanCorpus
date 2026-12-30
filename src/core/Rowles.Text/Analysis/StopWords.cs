@@ -164,6 +164,25 @@ public static class StopWords
         "чье", "чья", "эта", "эти", "это", "я"
     ];
 
+    /// <summary>
+    /// Gets the built-in Greek stop word list, in normal spelling. Fold the words too when the text is folded, as the
+    /// <c>el</c> analyser does.
+    /// </summary>
+    /// <remarks>From Apache Lucene, which writes them without accents.</remarks>
+    public static readonly IReadOnlyList<string> Greek =
+    [
+        "ο", "η", "το", "οι", "τα", "του", "της", "των", "τον", "την",
+        "και", "κι", "κ", "είμαι", "είσαι", "είναι", "είμαστε", "είστε",
+        "στο", "στον", "στη", "στην", "μα", "αλλά", "από", "για", "προς",
+        "με", "σε", "ως", "παρά", "αντί", "κατά", "μετά", "θα", "να",
+        "δε", "δεν", "μη", "μην", "επί", "ενώ", "εάν", "αν", "τότε",
+        "που", "πως", "ποιος", "ποια", "ποιο", "ποιοι", "ποιες", "ποιων",
+        "ποιους", "αυτός", "αυτή", "αυτό", "αυτοί", "αυτών", "αυτούς",
+        "αυτές", "αυτά", "εκείνος", "εκείνη", "εκείνο", "εκείνοι",
+        "εκείνες", "εκείνα", "εκείνων", "εκείνους", "όπως", "όμως",
+        "ίσως", "όσο", "ότι"
+    ];
+
     /// <summary>Gets the built-in Arabic stop word list.</summary>
     public static readonly IReadOnlyList<string> Arabic =
     [
@@ -304,6 +323,7 @@ public static class StopWords
             "nl" => Dutch,
             "ru" => Russian,
             "ar" => Arabic,
+            "el" => Greek,
             "zh" => Chinese,
             "ja" => Japanese,
             "ko" => Korean,
@@ -317,6 +337,6 @@ public static class StopWords
     /// </summary>
     public static IReadOnlyList<string> SupportedLanguages { get; } =
     [
-        "en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar", "zh", "ja", "ko", "sk"
+        "en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar", "zh", "ja", "ko", "sk", "el"
     ];
 }

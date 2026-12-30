@@ -139,6 +139,22 @@
         "licence": "Apache-2.0: input words written for LeanCorpus (roots combined with the prefixes and suffixes arabic.sbl handles, plus diacritics, hamza forms and digits); expected stems from Snowball 3.2.0 C stemwords.",
         "reason": "The official Arabic word list is GPLv3 and is not used."
       }
+    },
+    {
+      "name": "greek",
+      "sbl": "sbl/greek.sbl",
+      "sblSha256": "60b4507f5742499c4b0ce7d9ebed6ed2f13400db3c23e39760b89f28963ad5d5",
+      "reference": "reference/Algorithms/greekStemmer.generated.cs",
+      "referenceSha256": "0dc622232dc5b6044d0e1f96efb6a3bf0fc6e7bdb480ef933ef97c010266db09",
+      "vectors": {
+        "source": "download",
+        "vocPath": "greek/voc.txt",
+        "vocSha256": "dd952d16a21eb20582f030173a66dcb849c2e4f88d31c6335750eadbdb5492f8",
+        "outputPath": "greek/output.txt",
+        "outputSha256": "0e02af72b2db1a2a8a09e97f062e3f67c0f97e23c9cced7a1410778c70dd2a54",
+        "rows": 90727,
+        "licence": "BSD-3-Clause merged with CC BY-SA 3.0 Wikipedia-derived words; not committed"
+      }
     }
   ]
 }

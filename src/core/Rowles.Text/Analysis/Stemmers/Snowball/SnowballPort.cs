@@ -12,6 +12,7 @@ internal enum SnowballAlgorithm
     Dutch,
     Russian,
     Arabic,
+    Greek,
 }
 
 /// <summary>
@@ -101,6 +102,7 @@ internal static class SnowballPort
         SnowballAlgorithm.Dutch => new DutchSnowballAlgorithm(),
         SnowballAlgorithm.Russian => new RussianSnowballAlgorithm(),
         SnowballAlgorithm.Arabic => new ArabicSnowballAlgorithm(),
+        SnowballAlgorithm.Greek => new GreekSnowballAlgorithm(),
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm), algorithm, "Unknown Snowball algorithm."),
     };
 }

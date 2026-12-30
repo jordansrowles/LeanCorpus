@@ -130,20 +130,26 @@ public sealed class TermNormalisationTests
     [InlineData("german", "de")]
     [InlineData("spanish", "es")]
     [InlineData("russian", "ru")]
+    [InlineData("greek", "el")]
     public void StartOfWord_MatchesTheStem(string algorithm, string language)
     {
         var normaliser = (ITermNormaliser)AnalyserFactory.Create(language);
         int checkedPrefixes = 0;
         var missed = new List<string>();
-        foreach (var (word, stem) in SnowballFixtures.Vectors(algorithm))
+        var reference = SnowballReference.Create(algorithm);
+        foreach (var (word, listed) in SnowballFixtures.Vectors(algorithm))
         {
+            // The Greek analyser folds the word before the stemmer sees it.
+            string stem = language == "el" ? reference.Stem(TextFolding.General.Fold(word)) : listed;
             for (int length = 1; length <= word.Length; length++)
             {
                 if (!normaliser.TryNormalise(word.AsSpan(0, length), out string start) || start.Length > stem.Length)
                     continue;
                 checkedPrefixes++;
                 // Spanish replaces the ending -encia with -ente, which half a word cannot know.
-                if (!stem.StartsWith(start, StringComparison.Ordinal) && !(language == "es" && start.EndsWith("enc", StringComparison.Ordinal)))
+                // Greek replaces letters inside a word for six stems, such as "αλων" for "αλώθηκε".
+                if (!stem.StartsWith(start, StringComparison.Ordinal) && !(language == "es" && start.EndsWith("enc", StringComparison.Ordinal))
+                    && !(language == "el" && stem is "αλων" or "ενων" or "σων" or "υψων" or "σκακ" or "κοκοριτσ"))
                     missed.Add($"{word[..length]}* -> {start}, stem {stem}");
             }
         }

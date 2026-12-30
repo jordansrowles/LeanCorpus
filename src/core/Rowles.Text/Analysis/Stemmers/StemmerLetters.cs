@@ -70,6 +70,12 @@ internal static class StemmerLetters
     internal static string Russian(ReadOnlySpan<char> word) => Replace(word, "ё", "е");
 
     /// <summary>
+    /// Follows <c>tolower</c> of <c>greek.sbl</c>. Snowball 3.2.0 makes <c>η</c> of <c>ϊ</c> and <c>ΐ</c>, a known mistake
+    /// (snowballstem/snowball#340). Folded text has neither letter.
+    /// </summary>
+    internal static string Greek(ReadOnlySpan<char> word) => Replace(word, "άέήίόύώΐΰϊϋς", "αεηιουωηυηυσ");
+
+    /// <summary>
     /// Follows <c>Normalize_pre</c> and <c>Normalize_post</c> of <c>arabic.sbl</c>. A hamza at the end of a stem
     /// becomes a bare hamza there, but the end of a literal is seldom the end of a stem, so it is treated
     /// like every other hamza here.

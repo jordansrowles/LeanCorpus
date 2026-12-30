@@ -50,14 +50,14 @@ public sealed class SnowballTransformTests
             Assert.Contains("Copyright (c) 2001, Dr Martin Porter", first.Source, StringComparison.Ordinal);
             Assert.Contains($"internal sealed class {SnowballTransform.ClassName(algorithm.Name)} : SnowballRuntime", first.Source, StringComparison.Ordinal);
             Assert.Equal(first.BodySha256, SnowballTransform.BodySha256(first.Source));
-            Assert.Equal(algorithm.Name == "arabic" ? 35 : 0, first.Counts.CurrentLength);
+            Assert.Equal(algorithm.Name switch { "arabic" => 35, "greek" => 1, _ => 0 }, first.Counts.CurrentLength);
             Assert.Equal(algorithm.Name == "dutch" ? 3 : 0, first.Counts.Slices);
             Assert.Equal(algorithm.Name == "dutch", first.Source.Contains("protected override void ResetState()", StringComparison.Ordinal));
             findAmong += first.Counts.FindAmongCalls;
         }
 
-        // Every find_among call in the nine pinned algorithms passes a null condition callback.
-        Assert.Equal(94, findAmong);
+        // Every find_among call in the pinned algorithms passes a null condition callback.
+        Assert.Equal(160, findAmong);
     }
 
     [Fact]
