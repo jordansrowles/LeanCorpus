@@ -4,13 +4,14 @@
 
 - **.NET Support:** .NET 10 and .NET 11
 - **Index Support:** reads and writes indexes from 4.0 and later. Migrate a 3.1.1 index before writing to it.
-- **Rowles.Text Support:** 2.1.2
+- **Rowles.Text Support:** 2.2.0
 - **Compression Package Support:** 2.0.0
 - **Language Pack Support:** 1.0.0
 - **LeanCorpus.SourceGen Support:** 1.2.0
 
 ### Changed
 
+- The default Korean analyser (`ko`) has a new version, `0.4.0`, because it splits text differently (see Fixed). The writer refuses to add documents to an index with `ko` fields from an earlier version. Rebuild that index, or set `AcceptAnalysisIdentityChanges` to keep its terms. The `LeanCorpus.Korean` pack is not affected. ([35817f894](https://github.com/jordansrowles/LeanCorpus/commit/35817f894a7f4f53d47902aada5c7c148b046831))
 - `SearchStreaming`, `SearchAsync` and `Search` with `SearchOptions` check their arguments and the query when they are called. Before, a mistake only showed when the first result was read. ([82b8892a8](https://github.com/jordansrowles/LeanCorpus/commit/82b8892a86d6110c1b8c459ce4642b31b255fa05))
 
 ### Fixed
@@ -22,3 +23,4 @@
 - A deep index check closes every file when a custom codec family has two files of the same format. Before, one could stay open. ([18687ac6e](https://github.com/jordansrowles/LeanCorpus/commit/18687ac6ee2159b0b489e72878995cf28a9afdd2))
 - `TieredMergePolicy` works out the size of a very large segment correctly. Before, the sum overflowed from about 100 GB with 100 million documents, so the segment counted as a tiny one and was rewritten together with small ones. Searches were not affected. ([4f2b1e057](https://github.com/jordansrowles/LeanCorpus/commit/4f2b1e05711fdc9c9fd98efbcec8925762f2488b))
 - A `Within` search for shapes no longer accepts a shape that partly lies outside a circle on the globe. It could happen when an edge of the shape turned back towards the centre exactly at a point that the search samples. ([2125e62e7](https://github.com/jordansrowles/LeanCorpus/commit/2125e62e7756cda773ddcd56b256f011919772e6))
+- `CJKBigramTokeniser` and the default Korean analyser split Chinese characters that directly follow another word, as in `대한민국大韓民國` or `iPhone手機`. Before, they became part of that word, and a search for them found nothing. An index that uses `CJKBigramTokeniser` in an analyser of its own gives no warning: rebuild it if it has such text. ([35817f894](https://github.com/jordansrowles/LeanCorpus/commit/35817f894a7f4f53d47902aada5c7c148b046831))
