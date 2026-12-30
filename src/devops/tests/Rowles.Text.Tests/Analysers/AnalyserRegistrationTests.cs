@@ -279,15 +279,16 @@ public sealed class AnalyserRegistrationTests
                 throw new TimeoutException("The function was not released.");
             return Folding();
         });
-        var slow = Task.Run(() => AnalyserFactory.Create("slow.function"), cancellation);
+        // Threads of their own: the pool can take many seconds to start one while other tests block it.
+        var slow = Task.Factory.StartNew(() => AnalyserFactory.Create("slow.function"), cancellation, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         try
         {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
-            await Task.Run(() =>
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellation);
+            await Task.Factory.StartNew(() =>
             {
                 AnalyserFactory.Register("slow.other", "tests/slow-other/1", Folding);
                 Assert.Equal(["cafe"], Terms(AnalyserFactory.Create("slow.other"), "Café"));
-            }, cancellation).WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+            }, cancellation, TaskCreationOptions.LongRunning, TaskScheduler.Default).WaitAsync(TimeSpan.FromSeconds(20), cancellation);
         }
         finally
         {
