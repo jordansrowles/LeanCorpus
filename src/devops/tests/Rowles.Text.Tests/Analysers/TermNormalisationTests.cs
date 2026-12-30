@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // The obsolete accent filter is tested until it is removed.
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Analysis.Filters;

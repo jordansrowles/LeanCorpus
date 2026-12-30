@@ -152,7 +152,9 @@ public sealed class Analyser : IThreadLocalAnalyser, ITermNormaliser
         {
             case ITermNormaliser custom:
                 return sink.TryReplace(custom);
+#pragma warning disable CS0618 // The obsolete accent filter keeps working until it is removed.
             case LowercaseFilter or AccentFoldingFilter or DecimalDigitFilter or ElisionFilter:
+#pragma warning restore CS0618
                 string text = sink.Text;
                 sink.Reset();
                 filter.Apply(text, 0, text.Length, Token.DefaultType, 1, null, sink);

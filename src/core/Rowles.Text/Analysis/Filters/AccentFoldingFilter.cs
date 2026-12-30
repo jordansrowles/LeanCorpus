@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Text;
 using Rowles.LeanCorpus.Analysis.Tokenisers;
+using Rowles.LeanCorpus.Annotations;
 
 namespace Rowles.LeanCorpus.Analysis.Filters;
 
@@ -10,6 +11,16 @@ namespace Rowles.LeanCorpus.Analysis.Filters;
 /// and canonical composition. This is not general ASCII transliteration.
 /// Isolated surrogate units are preserved between independently normalised valid runs.
 /// </summary>
+/// <remarks>
+/// Obsolete. <c>new TextFoldingFilter(TextFolding.AccentsOnly)</c> gives the same terms, so the index stays usable.
+/// <see cref="TextFolding.General"/> is the better choice for a new index.
+/// </remarks>
+[Obsolete("Use TextFoldingFilter with TextFolding.AccentsOnly for the same terms, or with TextFolding.General for a new index. This filter will be removed in the next major version.")]
+#if ROWLES_TEXT
+[RemoveIn("3.0.0")]
+#else
+[RemoveIn("5.0.0")]
+#endif
 public sealed class AccentFoldingFilter : ISpanTokenFilter
 {
     private const int StackThreshold = 128;

@@ -2,12 +2,19 @@
 
 internal static class PhoneticEncoding
 {
+    private static string RemoveAccents(string text)
+    {
+#pragma warning disable CS0618 // The codes in existing indexes come from this filter.
+        return AccentFoldingFilter.Fold(text);
+#pragma warning restore CS0618
+    }
+
     public static string EncodeMetaphone(string text)
     {
         if (string.IsNullOrWhiteSpace(text))
             return string.Empty;
 
-        string value = AccentFoldingFilter.Fold(text).ToUpperInvariant();
+        string value = RemoveAccents(text).ToUpperInvariant();
         Span<char> scratch = value.Length <= 64 ? stackalloc char[value.Length] : new char[value.Length];
 
         int compactLength = 0;
@@ -198,7 +205,7 @@ internal static class PhoneticEncoding
     {
         var variants = new HashSet<string>(StringComparer.Ordinal);
         var queue = new Queue<string>();
-        string seed = AccentFoldingFilter.Fold(text).ToLowerInvariant();
+        string seed = RemoveAccents(text).ToLowerInvariant();
         if (string.IsNullOrWhiteSpace(seed))
             return Array.Empty<string>();
 

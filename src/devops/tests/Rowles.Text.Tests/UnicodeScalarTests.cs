@@ -1,4 +1,5 @@
-﻿using System.Buffers;
+﻿#pragma warning disable CS0618 // The obsolete accent filter is tested until it is removed.
+using System.Buffers;
 using System.Globalization;
 using System.Text;
 using Rowles.LeanCorpus.Analysis.Tokenisers.Japanese;

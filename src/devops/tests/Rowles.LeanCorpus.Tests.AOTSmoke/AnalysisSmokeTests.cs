@@ -1,4 +1,5 @@
-﻿using Rowles.LeanCorpus.Linq;
+﻿#pragma warning disable CS0618 // The obsolete accent filter is tested until it is removed.
+using Rowles.LeanCorpus.Linq;
 using System.Linq;
 using Xunit;
 using Rowles.LeanCorpus.Analysis;
@@ -569,6 +570,19 @@ public class AnalysisSmokeTests
         sink.Tokens.Clear();
         dd.Apply(digits, 0, digits.Length, Token.DefaultType, 1, null, sink);
         Assert.Equal(string.Concat(digits.Select(static digit => (int)char.GetNumericValue(digit))), Assert.Single(sink.Tokens).Text);
+    }
+
+    [Fact]
+    public void TextFolding_UsesItsOwnTables()
+    {
+        Assert.Equal("Cafe λογοσ Strasse", TextFolding.General.Fold("Café λόγος Straße"));
+        Assert.Equal("cafe", TextFolding.General.Fold("cafe\u0301"));
+        Assert.Equal("ガス कुल", TextFolding.General.Fold("ｶﾞｽ कुल"));
+        Assert.Equal("Muller", TextFolding.German.Fold("Mueller"));
+        Assert.Equal("ano año", TextFolding.General.Fold("año") + " " + TextFolding.Spanish.Fold("año"));
+        var sink = new CapturingTokenSink();
+        new TextFoldingFilter().Apply("İstanbul", 0, 8, Token.DefaultType, 1, null, sink);
+        Assert.Equal("Istanbul", sink.Words);
     }
 
     [Fact]

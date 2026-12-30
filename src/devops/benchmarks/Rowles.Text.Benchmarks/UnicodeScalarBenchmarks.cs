@@ -1,4 +1,5 @@
-﻿using BenchmarkDotNet.Attributes;
+﻿#pragma warning disable CS0618 // The obsolete accent filter is tested until it is removed.
+using BenchmarkDotNet.Attributes;
 
 namespace Rowles.LeanCorpus.Benchmarks;
 

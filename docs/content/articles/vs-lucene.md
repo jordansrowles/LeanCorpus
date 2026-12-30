@@ -112,7 +112,7 @@ matters.
 | LowercaseFilter | ✔   `LowercaseFilter` | ✔ | ✔ | |
 | StopFilter | ✔   `StopWordFilter` | ✔ | ✔ | |
 | PorterStemFilter | ✔   `PorterStemmerFilter` | ✔ | ✔ | |
-| AccentFoldingFilter (ASCIIFoldingFilter) | ✔   `AccentFoldingFilter` | ✔ | ✔ | Canonical decomposition and mark removal rather than ASCII transliteration; see [Unicode scalars and source offsets](#unicode-scalars-and-source-offsets). |
+| ASCIIFoldingFilter, ICUFoldingFilter | ✔   `TextFoldingFilter` | ✔ | ✔ | Latin, Greek, Cyrillic, Arabic and Hebrew in one filter, with presets that keep letters such as `ñ` and `å`. Symbols and circled numbers stay. See [Text folding](../analysis/03-token-filters.md#text-folding). |
 | SynonymGraphFilter | ✔   `SynonymGraphFilter` + `SynonymMap` | ✔ | ✔ | |
 | LengthFilter | ✔   `LengthFilter` | ✔ | ✔ | |
 | TruncateTokenFilter | ✔   `TruncateTokenFilter` | ✔ | ✔ | |
@@ -195,10 +195,9 @@ scalars, not grapheme clusters. Reversing valid text twice restores it exactly;
 reversing broken surrogate units can join them into a valid pair, so malformed text
 need not have that property.
 
-AccentFoldingFilter performs canonical decomposition, removes non-spacing-mark
-scalars, then performs canonical composition. It is not a general ASCII
-transliterator: for example, `ø` remains unchanged. Valid runs on either side of an
-isolated surrogate are normalised independently.
+TextFoldingFilter uses its own tables from Unicode 17, so the result does not depend
+on the operating system or the .NET version. Text on either side of an isolated
+surrogate is folded independently. The older AccentFoldingFilter is obsolete.
 
 Existing indexes are not automatically rewritten. An index built with an affected
 older analysis configuration may need reindexing to restore exact index/query

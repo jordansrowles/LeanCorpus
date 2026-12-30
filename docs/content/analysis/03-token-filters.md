@@ -12,7 +12,7 @@ using Rowles.LeanCorpus.Analysis.Tokenisers;
 var analyser = new Analyser(
     tokeniser: new Tokeniser(),
     new LowercaseFilter(),
-    new AccentFoldingFilter(),
+    new TextFoldingFilter(),
     new StopWordFilter(StopWords.English),
     new PorterStemmerFilter());
 ```
@@ -24,7 +24,8 @@ The example normalises before checking stop words and stems only the surviving t
 | Filter | Behaviour and configuration |
 |---|---|
 | `LowercaseFilter` | Lowercases token text. Place before case-sensitive dictionaries. |
-| `AccentFoldingFilter` | Canonically decomposes text, removes non-spacing-mark scalars and recomposes it; not general ASCII transliteration. |
+| `TextFoldingFilter` | Turns letters into the plain letters that people type, so `cafe` finds `café`. See [Text folding](#text-folding). |
+| `AccentFoldingFilter` | Obsolete, and removed in 5.0. Use `TextFoldingFilter`. It removes accents in every script and changes nothing else. |
 | `DecimalDigitFilter` | Converts Unicode decimal digits to their ASCII equivalents. |
 | `ClassicFilter` | Removes English possessives, and periods from uppercase acronyms such as `U.S.A.`. Other periods, as in `example.com`, stay. |
 | `PatternReplaceFilter` | Applies a regular expression replacement to each token. Accepts a pattern and replacement, or a compiled `Regex`. |
@@ -32,6 +33,33 @@ The example normalises before checking stop words and stems only the surviving t
 | `TruncateTokenFilter` | Limits token text to `maxLength` Unicode scalars and preserves incoming UTF-16 source offsets. Truncation can create collisions. |
 | `HyphenatedWordsFilter` | Recombines words split across hyphenated line endings. Configure the separator and use `Finish` by completing the analyser normally. |
 | `WordDelimiterFilter` | Splits punctuation, case, and letter-digit transitions. Controls include generated word and number parts, concatenation, original preservation, case splitting, numeric splitting, and possessive stemming. |
+
+### Text folding
+
+`TextFoldingFilter` makes words with and without accents the same. Put it after `LowercaseFilter`, and use the same folding for indexing and searching.
+
+```csharp
+var analyser = new Analyser(new Tokeniser(), new LowercaseFilter(), new TextFoldingFilter(TextFolding.German));
+
+string folded = TextFolding.General.Fold("Café in Łódź"); // Cafe in Lodz
+```
+
+| Folding | What it does |
+|---|---|
+| `TextFolding.General` | The default, for most languages. Removes accents from Latin, Greek and Cyrillic letters, and vowel marks from Arabic and Hebrew. Writes `ß`, `æ`, `ø`, `ł` and `đ` as plain letters, `ς` as `σ`, `ﬁ` as `fi`, and full-width letters as normal ones. |
+| `TextFolding.German` | Also writes `ae`, `oe` and `ue` as `a`, `o` and `u`. `Müller`, `Mueller` and `Muller` are then the same word. |
+| `TextFolding.Spanish` | Keeps `ñ`. |
+| `TextFolding.SwedishAndFinnish` | Keeps `å`, `ä` and `ö`. |
+| `TextFolding.DanishAndNorwegian` | Keeps `æ`, `ø` and `å`. |
+| `TextFolding.AccentsOnly` | Gives the terms of `AccentFoldingFilter`, for an index that was built with it. |
+
+`TextFolding.General.Keep("çğş")` makes a folding that leaves more letters as they are. The marks of Hindi, Thai, Japanese and other scripts always stay, except with `AccentsOnly`, because without them it is another word.
+
+`new TextFoldingFilter(folding, keepOriginal: true)` also keeps the word as it was, at the same position. Use it for indexing only.
+
+With a stemmer, the order matters. A stemmer looks for the endings of its language, and in many languages some have accents. Folding first makes both spellings match, but the stemmer then recognises fewer endings. Folding last keeps the stems right, but a search typed without accents can miss.
+
+Each built-in folding has a version, such as `rowles-folding/general/1.0.0`, in `Identity`. The version changes when its result changes, and the fields that use it must then be indexed again. An analyser that you build yourself has no version of its own: use `AnalysisIdentity.Assign` to have the index check it.
 
 Example compound-word configuration:
 
