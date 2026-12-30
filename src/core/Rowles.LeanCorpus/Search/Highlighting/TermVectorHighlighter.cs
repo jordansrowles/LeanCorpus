@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Codecs.TermVectors;
 
 namespace Rowles.LeanCorpus.Search.Highlighting;
@@ -13,8 +14,8 @@ namespace Rowles.LeanCorpus.Search.Highlighting;
 /// to locate terms directly in the original text and validates phrase-position
 /// constraints against the term vector's position data.
 /// <para>
-/// When term vectors lack offsets, it does the same as <see cref="Highlighter"/>, which looks for
-/// the query terms in the text.
+/// When there are no term vectors, or they lack offsets, it does the same as <see cref="Highlighter"/>. Pass the
+/// analyser of the field if that should work for stemmed words too.
 /// </para>
 /// <inheritdoc cref="IHighlighter" path="/remarks"/>
 /// </remarks>
@@ -32,6 +33,20 @@ public sealed class TermVectorHighlighter : IHighlighter
         _preTag = preTag;
         _postTag = postTag;
         _fallback = new Highlighter(preTag, postTag);
+    }
+
+    /// <summary>
+    /// Initialises a new <see cref="TermVectorHighlighter"/> that analyses the text when there are no term vectors
+    /// with offsets.
+    /// </summary>
+    /// <param name="preTag">Opening highlight tag, e.g. "&lt;b&gt;" or "&lt;em&gt;".</param>
+    /// <param name="postTag">Closing highlight tag, e.g. "&lt;/b&gt;" or "&lt;/em&gt;".</param>
+    /// <param name="fallbackAnalyser">The analyser of the field, or <see langword="null"/> for none. See <see cref="Highlighter"/>.</param>
+    public TermVectorHighlighter(string preTag, string postTag, IAnalyser? fallbackAnalyser)
+    {
+        _preTag = preTag;
+        _postTag = postTag;
+        _fallback = new Highlighter(preTag, postTag, fallbackAnalyser);
     }
 
     /// <summary>
@@ -110,6 +125,8 @@ public sealed class TermVectorHighlighter : IHighlighter
     {
         var matches = new List<(int Start, int End)>();
         hasOffsets = false;
+        bool isAnyPlaceKnown = false;
+        bool isMatchWithoutPlace = false;
         var phrasePositions = FindPhrasePositions(termVectors, fieldQuery);
         var standalone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var field in fieldQuery.Fields)
@@ -117,16 +134,18 @@ public sealed class TermVectorHighlighter : IHighlighter
 
         foreach (var entry in termVectors)
         {
+            bool hasPlaces = entry.StartOffsets is not null && entry.EndOffsets is not null && entry.Positions is not null
+                && entry.StartOffsets.Length == entry.EndOffsets.Length && entry.Positions.Length == entry.StartOffsets.Length;
+            isAnyPlaceKnown |= hasPlaces;
+
             bool isPatternMatch = TermPattern.AnyMatches(fieldQuery.Patterns, entry.Term);
             if (!isPatternMatch && !allTerms.Contains(entry.Term))
                 continue;
-
-            if (entry.StartOffsets is null || entry.EndOffsets is null)
+            if (!hasPlaces)
+            {
+                isMatchWithoutPlace = true;
                 continue;
-            if (entry.StartOffsets.Length != entry.EndOffsets.Length)
-                continue;
-            if (entry.Positions is null || entry.Positions.Length != entry.StartOffsets.Length)
-                continue;
+            }
 
             hasOffsets = true;
 
@@ -134,13 +153,13 @@ public sealed class TermVectorHighlighter : IHighlighter
             HashSet<int>? allowed = null;
             bool everywhere = isPatternMatch || standalone.Contains(entry.Term) || !phrasePositions.TryGetValue(entry.Term, out allowed);
 
-            for (int p = 0; p < entry.StartOffsets.Length; p++)
+            for (int p = 0; p < entry.StartOffsets!.Length; p++)
             {
                 int charStart = entry.StartOffsets[p];
-                int charEnd = entry.EndOffsets[p];
+                int charEnd = entry.EndOffsets![p];
                 if (charStart < 0 || charEnd <= charStart || charEnd > text.Length)
                     continue;
-                if (entry.Positions[p] < value.First || entry.Positions[p] > value.Last)
+                if (entry.Positions![p] < value.First || entry.Positions[p] > value.Last)
                     continue;
 
                 if (!everywhere && !allowed!.Contains(entry.Positions[p]))
@@ -150,6 +169,8 @@ public sealed class TermVectorHighlighter : IHighlighter
             }
         }
 
+        // With offsets and no matching term, the search does not find this text, and nothing is to be marked.
+        hasOffsets |= isAnyPlaceKnown && !isMatchWithoutPlace;
         return matches;
     }
 
