@@ -202,7 +202,10 @@ public sealed class SettingEffectTests
         ServiceResult<IScanCursor> opened = await scope.Server.OpenScanAsync(IndexScope.IndexName, new ScanRequest(new MatchAllQueryDefinition(), BatchSize: 2), Ct);
         Assert.True(opened.IsSuccess, opened.Failure?.Message);
         await opened.Value!.DisposeAsync();
-        Assert.False((await scope.Server.OpenScanAsync(IndexScope.IndexName, new ScanRequest(new MatchAllQueryDefinition(), BatchSize: 3), Ct)).IsSuccess);
+        ServiceResult<IScanCursor> tooLarge = await scope.Server.OpenScanAsync(IndexScope.IndexName, new ScanRequest(new MatchAllQueryDefinition(), BatchSize: 3), Ct);
+        // Closing the server waits for open scans, so a failing test would hang.
+        await using (tooLarge.Value)
+            Assert.False(tooLarge.IsSuccess);
         Assert.True((await scope.Server.StartReindexAsync(new StartReindexRequest(IndexScope.IndexName, "copy", BatchSize: 2), Ct)).IsSuccess);
         Assert.Equal("invalid_reindex_request", (await scope.Server.StartReindexAsync(new StartReindexRequest(IndexScope.IndexName, "copy", BatchSize: 3), Ct)).Failure?.Code);
     }
