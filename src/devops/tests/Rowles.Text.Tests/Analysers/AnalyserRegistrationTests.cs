@@ -122,13 +122,13 @@ public sealed class AnalyserRegistrationTests
     {
         foreach (string language in AnalyserFactory.SupportedLanguages.Concat(["nb", "nn"]))
         {
-            string before = AnalyserFactory.GetDefaultAnalysisId(language);
+            string? before = IdentityOrNull(language, AnalyserFactory.GetDefaultAnalysisId);
             foreach (string name in new[] { language, language.ToUpperInvariant(), language + "-products", language + "-" })
             {
                 var exception = Assert.Throws<ArgumentException>("name", () => AnalyserFactory.Register(name, "tests/taken-" + name + "/1", Folding));
                 Assert.Contains("built-in language", exception.Message, StringComparison.Ordinal);
             }
-            Assert.Equal(before, AnalysisIdentity.Of(AnalyserFactory.Create(language)));
+            Assert.Equal(before, IdentityOrNull(language, static code => AnalysisIdentity.Of(AnalyserFactory.Create(code))));
         }
     }
 
@@ -156,7 +156,8 @@ public sealed class AnalyserRegistrationTests
     {
         string[] identities =
         [
-            .. AnalyserFactory.SupportedLanguages.Select(AnalyserFactory.GetDefaultAnalysisId),
+            .. AnalyserFactory.SupportedLanguages.Select(static language => IdentityOrNull(language, AnalyserFactory.GetDefaultAnalysisId)).OfType<string>(),
+            AnalyserFactory.GetAnalysisId("zh", LanguageLexicon.FromStream("zh", static () => new MemoryStream("狗 1\n"u8.ToArray()), "tests-words")),
             AnalysisIdentity.Of(new StandardAnalyser())!,
             AnalysisIdentity.Of(new StemmedAnalyser())!,
             "Rowles-Analysis/de/3.2.0",
@@ -279,15 +280,16 @@ public sealed class AnalyserRegistrationTests
                 throw new TimeoutException("The function was not released.");
             return Folding();
         });
-        var slow = Task.Run(() => AnalyserFactory.Create("slow.function"), cancellation);
+        // Threads of their own: the pool can take many seconds to start one while other tests block it.
+        var slow = Task.Factory.StartNew(() => AnalyserFactory.Create("slow.function"), cancellation, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         try
         {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellation);
-            await Task.Run(() =>
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellation);
+            await Task.Factory.StartNew(() =>
             {
                 AnalyserFactory.Register("slow.other", "tests/slow-other/1", Folding);
                 Assert.Equal(["cafe"], Terms(AnalyserFactory.Create("slow.other"), "Café"));
-            }, cancellation).WaitAsync(TimeSpan.FromSeconds(10), cancellation);
+            }, cancellation, TaskCreationOptions.LongRunning, TaskScheduler.Default).WaitAsync(TimeSpan.FromSeconds(20), cancellation);
         }
         finally
         {
@@ -326,6 +328,19 @@ public sealed class AnalyserRegistrationTests
     }
 
     #endregion
+
+    /// <summary>Chinese has no analyser until a lexicon is registered.</summary>
+    private static string? IdentityOrNull(string language, Func<string, string?> identity)
+    {
+        try
+        {
+            return identity(language);
+        }
+        catch (InvalidOperationException) when (language == "zh")
+        {
+            return null;
+        }
+    }
 
     private static IAnalyser Folding() => new Analyser(new Tokeniser(), new LowercaseFilter(), new TextFoldingFilter(TextFolding.General));
 
