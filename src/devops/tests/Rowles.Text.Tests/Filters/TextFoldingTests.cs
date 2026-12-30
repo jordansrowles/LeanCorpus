@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Rowles.LeanCorpus.Tests.Folding;
 
-namespace Rowles.Text.Tests.Folding;
+namespace Rowles.Text.Tests.Filters;
 
 /// <summary>Checks what each folding does, against examples written by hand and rules that hold for every character.</summary>
 [Category(TestCategory.Unit)]

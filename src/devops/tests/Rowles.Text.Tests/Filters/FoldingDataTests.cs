@@ -3,7 +3,7 @@ using System.Text;
 using Rowles.LeanCorpus.Analysis.Folding;
 using Rowles.LeanCorpus.Tests.Folding;
 
-namespace Rowles.Text.Tests.Folding;
+namespace Rowles.Text.Tests.Filters;
 
 /// <summary>
 /// Makes the tables of the folding from the Unicode files, and checks them. Run with

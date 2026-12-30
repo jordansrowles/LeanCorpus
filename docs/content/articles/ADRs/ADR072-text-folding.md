@@ -63,7 +63,7 @@ Lucene and PostgreSQL do with their one table.
 
 The tables could hold the final result for each preset. Making it on first use from
 one set of data keeps the package small, lets `Keep` work in the same way, and
-leaves one algorithm to test. A folding that is in use needs about 110 KB of memory.
+leaves one algorithm to test. A folding that is in use needs about 110 KB of memory, and all of them share about 140 KB.
 
 There is no detection of the language. A query is too short for it, and the index
 and the query must be folded in the same way.
