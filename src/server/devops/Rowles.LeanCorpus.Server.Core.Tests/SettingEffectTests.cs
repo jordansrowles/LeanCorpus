@@ -370,12 +370,18 @@ public sealed class SettingEffectTests
     {
         await using IndexScope scope = await OpenAsync(options => options.MaximumConcurrentOperations = maximum);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        for (int i = 0; i < maximum + 2; i++)
-            await HoldAsync(scope, "target-" + i, release.Task);
-
-        IReadOnlyList<OperationStatus> operations = (await scope.Server.ListOperationsAsync(Ct)).Value!;
-        Assert.Equal((maximum, 2), (operations.Count(static status => status.State == OperationState.Running), operations.Count(static status => status.State == OperationState.Queued)));
-        release.SetResult();
+        async Task<int> CountAsync(OperationState state) => (await scope.Server.ListOperationsAsync(Ct)).Value!.Count(status => status.State == state);
+        try
+        {
+            for (int i = 0; i < maximum + 2; i++)
+                await HoldAsync(scope, "target-" + i, release.Task);
+            await WaitUntilAsync(async () => await CountAsync(OperationState.Running) >= maximum);
+            Assert.Equal((maximum, 2), (await CountAsync(OperationState.Running), await CountAsync(OperationState.Queued)));
+        }
+        finally
+        {
+            release.SetResult();
+        }
         await WaitUntilAsync(async () => (await scope.Server.ListOperationsAsync(Ct)).Value!.All(static status => status.State == OperationState.Succeeded));
     }
 
