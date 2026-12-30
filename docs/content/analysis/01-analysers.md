@@ -65,7 +65,7 @@ Every pipeline tokenises, lowercases and removes the language's stop words, then
 | `sk` | `Tokeniser` | `SlovakStemmer` | `rowles-analysis/sk/0.2.0` |
 | `zh` | `ChineseLexiconTokeniser` | None | `rowles-analysis/zh/0.3.0` |
 | `ja` | `JapaneseTokeniser` | None | `rowles-analysis/ja/0.3.0` |
-| `ko` | `CJKBigramTokeniser` | None | `rowles-analysis/ko/0.3.0` |
+| `ko` | `CJKBigramTokeniser` | None | `rowles-analysis/ko/0.4.0` |
 | `th` | `IcuTokeniser` | None | `rowles-analysis/th/0.1.0` |
 | `lo` | `IcuTokeniser` | None | `rowles-analysis/lo/0.1.0` |
 | `my` | `IcuTokeniser` | None | `rowles-analysis/my/0.1.0` |
@@ -184,6 +184,20 @@ not reanalysed either way.
 Query analysis happens outside the index. Check a query analyser against the recorded identity
 with `IndexAnalysisIdentities.EnsureCompatible(directory, field, analyser)`, or read them all with
 `IndexAnalysisIdentities.Read(directory)`.
+
+### Identity changes since 4.0
+
+| Language | Identity | Engine releases | Rowles.Text | What changed |
+| --- | --- | --- | --- | --- |
+| `ko` | `0.4.0` | 4.5 | 2.2.0 | Chinese characters directly after a word are split into pairs. Before, they became part of that word, so `대한민국大韓民國` was one token and a search for `大韓` missed it |
+
+The writer refuses to add documents to an index whose `ko` fields were analysed with `0.3.0`.
+Rebuild that index to find such text, or set `IndexWriterConfig.AcceptAnalysisIdentityChanges` to
+keep the existing terms. Searching the index as it is still works. The pipeline with the
+`LeanCorpus.Korean` pack has not changed.
+
+An index records no identity for `CJKBigramTokeniser` in an analyser of your own. Rebuild it if its
+text has Chinese characters directly after letters, kana or digits.
 
 ### Identities before 4.0
 

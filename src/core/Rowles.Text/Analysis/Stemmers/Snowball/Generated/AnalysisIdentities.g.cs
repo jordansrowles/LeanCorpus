@@ -23,7 +23,7 @@ internal static class AnalysisIdentities
         "sk" => "rowles-analysis/sk/0.2.0",
         "zh" => "rowles-analysis/zh/0.3.0",
         "ja" => "rowles-analysis/ja/0.3.0",
-        "ko" => "rowles-analysis/ko/0.3.0",
+        "ko" => "rowles-analysis/ko/0.4.0",
         "th" => "rowles-analysis/th/0.1.0",
         "lo" => "rowles-analysis/lo/0.1.0",
         "my" => "rowles-analysis/my/0.1.0",

@@ -145,8 +145,10 @@ public sealed class AnalyserFactoryControlsTests
             Assert.Equal($"rowles-analysis/{code}/3.2.0", AnalyserFactory.GetDefaultAnalysisId(code));
         // The Rowles line continues the pre-4.0 output eras (ADR050): zh, ja and ko had four, sk one.
         Assert.Equal("rowles-analysis/sk/0.2.0", AnalyserFactory.GetDefaultAnalysisId("sk"));
-        foreach (var code in new[] { "zh", "ja", "ko" })
+        foreach (var code in new[] { "zh", "ja" })
             Assert.Equal($"rowles-analysis/{code}/0.3.0", AnalyserFactory.GetDefaultAnalysisId(code));
+        // Korean splits ideographs from the word before them since 4.5.
+        Assert.Equal("rowles-analysis/ko/0.4.0", AnalyserFactory.GetDefaultAnalysisId("ko"));
         // Thai, Lao, Burmese and Khmer joined the factory with lexicon-free pipelines (ADR056).
         foreach (var code in new[] { "th", "lo", "my", "km" })
             Assert.Equal($"rowles-analysis/{code}/0.1.0", AnalyserFactory.GetDefaultAnalysisId(code));

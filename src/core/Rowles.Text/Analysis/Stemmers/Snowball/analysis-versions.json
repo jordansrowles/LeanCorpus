@@ -136,10 +136,10 @@
     {
       "code": "ko",
       "line": "rowles",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "stemmer": "none (CJK bigram tokeniser)",
-      "fingerprint": "cfbdd0e58812c9de27e9c3e074f78f344131c9aefe511fdff98f86f5eb038c27",
-      "fingerprintVersion": "0.3.0"
+      "fingerprint": "e5c3d13e3847b6e6c6b7f37d5cd9ed911e8532d6192c8cd4279dbc565940ffc6",
+      "fingerprintVersion": "0.4.0"
     },
     {
       "code": "th",
@@ -196,7 +196,7 @@
       "line": "rowles",
       "version": "0.1.0",
       "stemmer": "none (lattice segmentation with decomposition over a registered mecab-ko-dic codec)",
-      "fingerprint": "e39717c15d00a53556d6923aeeadea04c8faafe44b0f8e4e79a71699811ef2f5",
+      "fingerprint": "f621267ae51b628329fa6c58b3209f52ec0eeae91e6c6245996b09dad1b75686",
       "fingerprintVersion": "0.1.0",
       "kind": "lexicon"
     },
@@ -259,5 +259,5 @@
       "kind": "analyser"
     }
   ],
-  "fingerprintCorpusSha256": "99e576ae450a67f8cfc4cae299484e8f6725421a9549cae8231362c1504a1c03"
+  "fingerprintCorpusSha256": "a6c4762748ee55029611f0e52c98cd2690ba364fd7c9d43164e9b7de48ff2b1a"
 }

@@ -124,3 +124,4 @@ no output change ships under an old identity.
 | 2026-11-21 | Amended | Corrected the pre-4.0 output claim; identities are recorded and enforced per index (ADR051). | `#131` |
 | 2026-11-22 | Amended | Rowles-line versions follow the pre-4.0 output eras; the code hash covers the runtime; the fingerprint corpus is pinned; added `--code-only`; `sk` is `0.2.0`. | `#131` |
 | 2026-12-01 | Amended | Added `th`, `lo`, `my` and `km` at `0.1.0`, and lexicon pipeline entries whose identity appends the registered lexicon's. | `#142` |
+| 2026-12-30 | Amended | `ko` is `0.4.0`: ideographs after a word are bigrammed. The fingerprint corpus has a line of mixed Korean text, because the old corpus could not show this change. `ko-lexicon` keeps `0.1.0`: its output over the old corpus is unchanged, so only its fingerprint was recorded again. | |
