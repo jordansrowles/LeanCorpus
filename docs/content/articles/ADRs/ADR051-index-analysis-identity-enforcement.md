@@ -108,4 +108,4 @@ the output is fully determined, because a wrong identity is worse than none.
 | --- | --- | --- | --- |
 | 2026-11-21 | Accepted | Original decision accepted. | `#131` |
 | 2026-12-25 | Amended | Decision 6: `AddIndexes` checks and records the identities of the index it imports. | 4.4.0 |
-| 2026-12-30 | Amended | Decision 8: applications register analysers by name, with an identity of their own. | (LINK) |
+| 2026-12-30 | Amended | Decision 8: applications register analysers by name, with an identity of their own. | `9bae883b1` |

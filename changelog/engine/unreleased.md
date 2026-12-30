@@ -16,7 +16,7 @@
 - Analysers for Czech (`cs`), Polish (`pl`), Hungarian (`hu`), Romanian (`ro`), Swedish (`sv`), Danish (`da`), Norwegian (`no`, `nb`, `nn`) and Finnish (`fi`), each with its Snowball 3.2.0 stemmer and stop words. The first four also fold accents, so `mesto` finds `město`. The Nordic languages keep `å`, `ä` and `ø` as letters of their own. An index with such text from another analyser has to be built again. ([8d39765c0](https://github.com/jordansrowles/LeanCorpus/commit/8d39765c006661ab42bd485f5c4f8e33515c04f5))
 - `SlowQueryLog` and `SearchAnalytics` have an `IncludeQueryText` setting that records what was searched for, such as `+body:run`. It is off by default, because searches can hold personal data. Without it they record the type of the query, as before, but no longer the text that a `BlockJoinQuery` or a query class of your own returns from `ToString`. ([007769e7d](https://github.com/jordansrowles/LeanCorpus/commit/007769e7dfd65dfed790381820beec3008b27482))
 - `TermVectorHighlighter` takes an analyser for texts without term vector offsets. ([5a9f41941](https://github.com/jordansrowles/LeanCorpus/commit/5a9f419412be1a04e7558da370ad0edcb8bb9dc1))
-- `AnalyserFactory.Register` gives an analyser of your own a name and an identity, so `AnalyserFactory.Create` accepts it like a language. A name or identity that is already in use is refused, so an index cannot mix two analysers. ((LINK))
+- `AnalyserFactory.Register` gives an analyser of your own a name and an identity, so `AnalyserFactory.Create` accepts it like a language. A name or identity that is already in use is refused, so an index cannot mix two analysers. ([9bae883b1](https://github.com/jordansrowles/LeanCorpus/commit/9bae883b16ad93c6248cca85b7951de24342e603))
 
 ### Changed
 
