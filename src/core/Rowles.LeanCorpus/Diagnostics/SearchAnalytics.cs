@@ -21,6 +21,13 @@ public sealed class SearchAnalytics
         _capacity = capacity;
     }
 
+    /// <summary>
+    /// Whether each event holds the text of the query, such as <c>+body:run -title:"red apple"~2</c>, cut at 4,096
+    /// characters. Searches can hold personal data, so only the type of the query is recorded unless you turn this
+    /// on. Default: <see langword="false"/>.
+    /// </summary>
+    public bool IncludeQueryText { get; init; }
+
     /// <summary>Records a search event. Called internally by IndexSearcher.</summary>
     internal void Record(Search.Query query, TimeSpan elapsed, int totalHits, bool cacheHit)
     {
@@ -28,7 +35,7 @@ public sealed class SearchAnalytics
         {
             Timestamp = DateTime.UtcNow,
             QueryType = query.GetType().Name,
-            Query = query.ToString() ?? query.GetType().Name,
+            Query = QueryText.For(query, IncludeQueryText),
             ElapsedMs = Math.Round(elapsed.TotalMilliseconds, 2),
             TotalHits = totalHits,
             CacheHit = cacheHit

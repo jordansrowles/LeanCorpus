@@ -32,6 +32,14 @@ Writes a JSON array; drains the buffer.
 
 `Timestamp`, `QueryType`, `Query`, `ElapsedMs`, `TotalHits`, `CacheHit`.
 
+`Query` holds only the full type name of the query, because what people search for can be personal data. To record the text, such as `+body:run`, turn it on:
+
+```csharp
+var analytics = new SearchAnalytics(capacity: 1000) { IncludeQueryText = true };
+```
+
+The [slow query log](02-slow-query-log.md) has the same setting, and writes the same text.
+
 ## See also
 
 - <xref:Rowles.LeanCorpus.Diagnostics.SearchAnalytics>

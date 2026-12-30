@@ -11,7 +11,10 @@ public sealed record SearchEvent
     /// <summary>Gets the short type name of the query (e.g., <c>TermQuery</c>).</summary>
     public string QueryType { get; init; } = string.Empty;
 
-    /// <summary>Gets the string representation of the query.</summary>
+    /// <summary>
+    /// Gets the text of the query when <see cref="SearchAnalytics.IncludeQueryText"/> is on, and otherwise its full
+    /// type name.
+    /// </summary>
     public string Query { get; init; } = string.Empty;
 
     /// <summary>Gets the elapsed search time in milliseconds, rounded to two decimal places.</summary>

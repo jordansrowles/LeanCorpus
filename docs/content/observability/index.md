@@ -27,7 +27,7 @@ Spans nest correctly: a `Search` span contains child spans for segment-level pos
 
 ## Slow query log
 
-The [slow query log](02-slow-query-log.md) writes queries exceeding a configurable threshold to a background consumer. No disk I/O on the search hot path. Configure the threshold and output path in `IndexSearcherConfig`. Logs include the query text, execution time, hit count, and segment-level breakdown.
+The [slow query log](02-slow-query-log.md) writes queries exceeding a configurable threshold to a background consumer. No disk I/O on the search hot path. Configure the threshold and output path in `IndexSearcherConfig`. Each entry has the query type, execution time and hit count. The query text is recorded only when you turn it on, because searches can hold personal data.
 
 ## Search analytics
 
