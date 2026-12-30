@@ -21,6 +21,38 @@ public sealed class LocalIndexExecutorTests
     public LocalIndexExecutorTests(ITestOutputHelper output) => _output = output;
 
     [Fact]
+    [Category(TestCategory.Integration)]
+    public async Task ExplainHonoursCancellationBetweenTranslationAndDocumentLookup()
+    {
+        await using IndexScope scope = await IndexScope.OpenAsync([new IndexFieldDefinition("content", IndexFieldType.Text, true, true)]);
+        await scope.IndexAsync(("one", """{"content":"local execution"}"""));
+        LocalIndexHandle handle = scope.Server.GetHandleForTesting(IndexScope.IndexName)!;
+        LocalIndexExecutor executor = new(new ServerCoreOptions { DataRoot = scope.Root });
+        using var cancellation = new CancellationTokenSource();
+        var request = new ExplainRequest("missing", new PhraseQueryDefinition("content", new CancellingTerms(cancellation)));
+        OperationContext context = new("explain", OperationKind.Search, CallerIdentity.Anonymous, DateTimeOffset.UtcNow, IndexScope.IndexName);
+
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await executor.ExplainAsync(context, handle, request, cancellation.Token));
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+    }
+
+    private sealed class CancellingTerms(CancellationTokenSource cancellation) : IReadOnlyList<string>
+    {
+        private readonly string[] _terms = ["local", "execution"];
+        public int Count => _terms.Length;
+        public string this[int index] => _terms[index];
+
+        public IEnumerator<string> GetEnumerator()
+        {
+            cancellation.Cancel();
+            return ((IEnumerable<string>)_terms).GetEnumerator();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
     public async Task MemoryBackedPayloadUsesReadOnlyStreamWithoutAnIntermediateCopy()
     {
         byte[] payload = "snapshot-manifest"u8.ToArray();

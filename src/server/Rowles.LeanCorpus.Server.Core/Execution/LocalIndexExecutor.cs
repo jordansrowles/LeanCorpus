@@ -468,9 +468,10 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
             throw new LocalExecutionException(new ApiFailure("invalid_document_id", "A document ID is required for explanations."));
         IndexRuntime runtime = index.Runtime;
         using SearcherLease lease = runtime.Searchers.AcquireLease();
-        if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? queryFailure, DocumentResolver(lease)))
+        Func<string, int?> resolveDocument = DocumentResolver(lease, cancellationToken);
+        if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? queryFailure, resolveDocument))
             throw new LocalExecutionException(queryFailure!);
-        int? document = DocumentResolver(lease)(request.DocumentId);
+        int? document = resolveDocument(request.DocumentId);
         if (document is null)
             return new ExplainResponse(false, null, "The document does not exist.");
         Explanation? explanation = query switch
@@ -488,9 +489,13 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
     internal static bool IsRankOnly(QueryDefinition query) => query is HybridQueryDefinition or MoreLikeThisQueryDefinition;
 
     /// <summary>Resolves a server document ID to its internal document number on one searcher snapshot.</summary>
-    internal static Func<string, int?> DocumentResolver(SearcherLease lease) => documentId =>
+    internal static Func<string, int?> DocumentResolver(SearcherLease lease, CancellationToken cancellationToken = default) => documentId =>
     {
-        TopDocs match = lease.Searcher.Search(new TermQuery(ServerDocumentMapper.DocumentIdField, documentId), 1);
+        cancellationToken.ThrowIfCancellationRequested();
+        var query = new TermQuery(ServerDocumentMapper.DocumentIdField, documentId);
+        TopDocs match = cancellationToken.CanBeCanceled
+            ? lease.Searcher.Search(query, 1, cancellationToken)
+            : lease.Searcher.Search(query, 1);
         return match.ScoreDocs.Length == 0 ? null : match.ScoreDocs[0].DocId;
     };
 
