@@ -66,7 +66,6 @@ builder.Services.AddLeanCorpusAdminUI(options =>
     options.ViewPolicy = "SearchReaders";
     options.OperatePolicy = "SearchOperators";
     options.AdministerPolicy = "SearchAdministrators";
-    options.Title = "Search";
 });
 
 app.UseAntiforgery();

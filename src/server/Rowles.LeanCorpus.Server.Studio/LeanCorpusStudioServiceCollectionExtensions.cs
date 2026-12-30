@@ -35,7 +35,6 @@ public static class LeanCorpusStudioServiceCollectionExtensions
             options.ViewPolicy = LeanCorpusSecurityServiceCollectionExtensions.ViewerPolicy;
             options.OperatePolicy = LeanCorpusSecurityServiceCollectionExtensions.OperatorPolicy;
             options.AdministerPolicy = LeanCorpusSecurityServiceCollectionExtensions.AdministratorPolicy;
-            options.Title = "LeanCorpus Studio";
             options.AuditTransport = "studio";
         });
         services.AddScoped<StudioCallerValidator>();

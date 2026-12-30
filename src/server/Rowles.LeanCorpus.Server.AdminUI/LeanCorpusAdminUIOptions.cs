@@ -27,9 +27,6 @@ public sealed class LeanCorpusAdminUIOptions
     /// <summary>Policy required to create and delete indices. Defaults to any authenticated user when the host defines none.</summary>
     public string AdministerPolicy { get; set; } = DefaultAdministerPolicy;
 
-    /// <summary>Title shown above the index list.</summary>
-    public string Title { get; set; } = "LeanCorpus";
-
     /// <summary>Transport recorded in the audit log for actions taken through the components. Default <c>admin-ui</c>.</summary>
     public string AuditTransport { get; set; } = "admin-ui";
 

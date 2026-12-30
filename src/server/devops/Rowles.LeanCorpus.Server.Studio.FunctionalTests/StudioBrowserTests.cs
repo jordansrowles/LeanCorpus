@@ -1,4 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
+using Rowles.LeanCorpus.Server.AdminUI;
 
 namespace Rowles.LeanCorpus.Server.Studio.FunctionalTests;
 
@@ -121,7 +123,12 @@ public sealed class StudioBrowserTests
 
         await page.GotoAsync("studio/indices/tools/documents");
         string ndjson = string.Join('\n', Enumerable.Range(1, 1203).Select(static i => $$"""{"id":"doc-{{i}}","title":"kettle number {{i}}"}"""));
+        // A file of exactly the limit is accepted, and one byte more is not.
+        host.Services.GetRequiredService<LeanCorpusAdminUIOptions>().MaximumImportBytes = System.Text.Encoding.UTF8.GetByteCount(ndjson);
+        await page.Page.Locator("[data-field='import-file']").SetInputFilesAsync(new FilePayload { Name = "larger.ndjson", MimeType = "application/x-ndjson", Buffer = System.Text.Encoding.UTF8.GetBytes(ndjson + "\n") });
+        await Assertions.Expect(page.Page.GetByText("Split it and import each part")).ToBeVisibleAsync();
         await page.Page.Locator("[data-field='import-file']").SetInputFilesAsync(new FilePayload { Name = "books.ndjson", MimeType = "application/x-ndjson", Buffer = System.Text.Encoding.UTF8.GetBytes(ndjson) });
+        await Assertions.Expect(page.Page.GetByText("Split it and import each part")).ToHaveCountAsync(0);
         await page.Page.Locator("[data-field='import-refresh']").ClickAsync();
         await page.Page.Locator("[data-action='import']").ClickAsync();
         await Assertions.Expect(page.Page.Locator("[data-status='success']").Filter(new() { HasText = "1,203 documents in 13 batches" })).ToBeVisibleAsync();

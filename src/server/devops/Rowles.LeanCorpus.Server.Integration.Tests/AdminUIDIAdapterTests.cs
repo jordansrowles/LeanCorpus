@@ -8,6 +8,7 @@ using Rowles.LeanCorpus.Server.AdminUI.Features.Indices;
 using Rowles.LeanCorpus.Server.AdminUI.Features.Maintenance;
 using Rowles.LeanCorpus.Server.AdminUI.Features.Search;
 using Rowles.LeanCorpus.Server.AdminUI.Features.Tools;
+using Rowles.LeanCorpus.Server.AdminUI.Components.Shared;
 using Rowles.LeanCorpus.Server.AdminUI.Components.Workbench;
 using Rowles.LeanCorpus.Server.AdminUI.Hosting;
 using Rowles.LeanCorpus.DependencyInjection;
@@ -19,6 +20,7 @@ using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Inspection;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
+using Rowles.LeanCorpus.Server.Abstractions.Ports;
 using Rowles.LeanCorpus.Server.Abstractions.Services;
 
 namespace Rowles.LeanCorpus.Server.Integration.Tests;
@@ -200,6 +202,114 @@ public sealed class AdminUIDIAdapterTests
 
     #endregion
 
+    #region Settings
+
+    [Theory]
+    [InlineData("view", false, true)]
+    [InlineData("administer", true, false)]
+    public async Task EachPolicySetting_GuardsItsOwnActions(string guarded, bool canView, bool canAdminister)
+    {
+        string root = RepositoryTemporaryStorage.NewPath("server-tests", "admin-ui-di-");
+        try
+        {
+            // The policy "operators" is the only one that this user does not meet.
+            await using ServiceProvider services = await BuildAsync(root, adminUser: SignedIn("Viewer"), configureUI: options =>
+            {
+                if (guarded == "view")
+                    options.ViewPolicy = "operators";
+                else
+                    options.AdministerPolicy = "operators";
+            });
+            await using AsyncServiceScope scope = services.CreateAsyncScope();
+            LeanCorpusAdminAccess access = scope.ServiceProvider.GetRequiredService<LeanCorpusAdminAccess>();
+
+            AdminAccess shown = await access.GetAccessAsync(Ct);
+            Assert.Equal((canView, true, canAdminister), (shown.CanView, shown.CanOperate, shown.CanAdminister));
+            foreach ((AdminPermission permission, bool expected) in new[] { (AdminPermission.View, canView), (AdminPermission.Operate, true), (AdminPermission.Administer, canAdminister) })
+                Assert.Equal(expected, (await access.AuthoriseAsync(permission, Ct)).IsAllowed);
+            Assert.Equal(canView ? null : "forbidden", (await scope.ServiceProvider.GetRequiredService<IndexCatalogue>().ListAsync(Ct)).Failure?.Code);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(null, "admin-ui")]
+    [InlineData("intranet", "intranet")]
+    public async Task AuditTransport_NamesWhereAnActionCameFrom(string? setting, string expected)
+    {
+        string root = RepositoryTemporaryStorage.NewPath("server-tests", "admin-ui-di-");
+        try
+        {
+            await using ServiceProvider services = await BuildAsync(root, adminUser: SignedIn(), configureUI: options => options.AuditTransport = setting ?? options.AuditTransport);
+            await using AsyncServiceScope scope = services.CreateAsyncScope();
+            string? transport = null;
+            var result = await scope.ServiceProvider.GetRequiredService<LeanCorpusAdminAccess>().RunAsync(AdminPermission.View, _ =>
+            {
+                transport = InvocationCallerScope.Current?.Transport;
+                return ValueTask.FromResult(ServiceResult<int>.Success(new ResponseMetadata("request", ServerApiVersions.V1, DateTimeOffset.UtcNow), 1));
+            }, Ct);
+            Assert.Null(result.Failure);
+            Assert.Equal(expected, transport);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("search/admin")]
+    [InlineData("/search/admin/")]
+    public void PathPrefix_StartsEveryLink(string prefix)
+    {
+        LeanCorpusAdminUIOptions options = new() { PathPrefix = prefix };
+        Assert.Equal("search/admin", AdminLinks.Root(options));
+        Assert.StartsWith("search/admin/products", AdminLinks.Index(options, "products"), StringComparison.Ordinal);
+        Assert.Throws<ArgumentException>(static () => new ServiceCollection().AddLeanCorpusAdminUI(static empty => empty.PathPrefix = "/"));
+    }
+
+    [Fact]
+    public async Task IndexSettings_ChangeHowDocumentsAreFoundAndHowMuchAQueryMayAsk()
+    {
+        string root = RepositoryTemporaryStorage.NewPath("server-tests", "admin-ui-di-");
+        try
+        {
+            await using ServiceProvider services = await BuildAsync(root, static options =>
+            {
+                options.DocumentIdField = "body";
+                options.MaximumResults = 1;
+                options.MaximumQueryDepth = 2;
+            });
+            ISearchService search = services.GetRequiredService<ISearchService>();
+            IDocumentService documents = services.GetRequiredService<IDocumentService>();
+
+            Assert.Null((await documents.GetAsync("products", "kettle", Ct)).Failure);
+            Assert.Equal("document_not_found", (await documents.GetAsync("products", "k1", Ct)).Failure?.Code);
+            var found = await search.SearchAsync("products", new SearchRequest(new TermQueryDefinition("id", "k2"), Size: 1), Ct);
+            Assert.Equal("teapot", Assert.Single(found.Value!.Hits).DocumentId);
+
+            Assert.Equal("invalid_search_request", (await search.SearchAsync("products", new SearchRequest(new MatchAllQueryDefinition(), Size: 2), Ct)).Failure?.Code);
+            Assert.Null((await documents.MultiGetAsync("products", new MultiGetRequest(["kettle"]), Ct)).Failure);
+            Assert.Equal("invalid_multi_get_request", (await documents.MultiGetAsync("products", new MultiGetRequest(["kettle", "teapot"]), Ct)).Failure?.Code);
+
+            QueryDefinition query = new BooleanQueryDefinition(Must: [new TermQueryDefinition("body", "kettle")]);
+            Assert.Equal(1, (await search.CountAsync("products", new CountRequest(query), Ct)).Value!.Count);
+            Assert.Equal("query_too_complex", (await search.CountAsync("products", new CountRequest(new BooleanQueryDefinition(Must: [query])), Ct)).Failure?.Code);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    #endregion
+
     private static ClaimsPrincipal SignedIn(string role = "Administrator") =>
         new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "user:tester"), new Claim(ClaimTypes.Name, "tester"), new Claim(ClaimTypes.Role, role)], "test"));
 
@@ -207,7 +317,8 @@ public sealed class AdminUIDIAdapterTests
         string root,
         Action<LeanCorpusIndexAdminOptions>? configure = null,
         ClaimsPrincipal? adminUser = null,
-        string? operatorRole = null)
+        string? operatorRole = null,
+        Action<LeanCorpusAdminUIOptions>? configureUI = null)
     {
         // A read-only open needs an existing committed index, so create the archive first.
         await using (ServiceProvider seed = new ServiceCollection()
@@ -231,6 +342,7 @@ public sealed class AdminUIDIAdapterTests
             {
                 if (operatorRole is not null)
                     options.OperatePolicy = "operators";
+                configureUI?.Invoke(options);
             });
             collection.AddAuthorizationCore(options => options.AddPolicy("operators", policy => policy.RequireRole(operatorRole ?? "Operator")));
             collection.AddScoped<AuthenticationStateProvider>(_ => new FixedAuthenticationState(adminUser));

@@ -93,7 +93,6 @@ internal sealed class EmbeddedAdminHost : IAsyncDisposable
             options.ViewPolicy = Policy;
             options.OperatePolicy = Policy;
             options.AdministerPolicy = Policy;
-            options.Title = "Search";
         });
 
         WebApplication application = builder.Build();
