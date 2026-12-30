@@ -128,15 +128,21 @@ internal sealed class QuerySyntaxParser
         if (additionalClauses is null)
             return first;
 
+        return BuildDisjunction(additionalClauses, allOperatorsArePipe);
+    }
+
+    private ParsedSyntaxClause BuildDisjunction(List<ParsedSyntaxClause> additionalClauses, bool allOperatorsArePipe)
+    {
+        var first = additionalClauses[0];
         bool allShould = first.Occur == Occur.Should;
         for (int index = 1; allShould && index < additionalClauses.Count; index++)
             allShould = additionalClauses[index].Occur == Occur.Should;
 
+        QuerySourceSpan sourceSpan = QuerySourceSpan.Cover(
+            first.Query!.SourceSpan,
+            additionalClauses[^1].Query!.SourceSpan);
         if (allOperatorsArePipe && allShould)
         {
-            QuerySourceSpan sourceSpan = QuerySourceSpan.Cover(
-                first.Query.SourceSpan,
-                additionalClauses[^1].Query!.SourceSpan);
             var clauses = new QuerySyntax[additionalClauses.Count];
             clauses[0] = first.Query;
             for (int index = 1; index < additionalClauses.Count; index++)
@@ -146,9 +152,6 @@ internal sealed class QuerySyntaxParser
                 Occur.Should);
         }
 
-        QuerySourceSpan booleanSpan = QuerySourceSpan.Cover(
-            first.Query.SourceSpan,
-            additionalClauses[^1].Query!.SourceSpan);
         var booleanClauses = new QuerySyntaxClause[additionalClauses.Count];
         booleanClauses[0] = new QuerySyntaxClause(first.Query, first.Occur);
         for (int index = 1; index < additionalClauses.Count; index++)
@@ -157,7 +160,7 @@ internal sealed class QuerySyntaxParser
             booleanClauses[index] = new QuerySyntaxClause(clause.Query!, clause.Occur);
         }
         return new ParsedSyntaxClause(
-            CreateSyntaxNode(new BooleanQuerySyntax(booleanClauses), booleanSpan),
+            CreateSyntaxNode(new BooleanQuerySyntax(booleanClauses), sourceSpan),
             Occur.Should);
     }
 
@@ -264,13 +267,39 @@ internal sealed class QuerySyntaxParser
             return ApplyBoost(CreateSyntaxNode(new GroupQuerySyntax(inner.Query!), groupSpan), tokens, ref pos);
         }
 
+        string field = _defaultField;
+        if (tokens[pos].Type == QueryTokenType.Term && pos + 1 < tokens.Count && tokens[pos + 1].Type == QueryTokenType.Colon)
+        {
+            QueryToken prefix = tokens[pos];
+            pos += 2;
+            if (prefix.ValueSpan.Equals("_exists_", StringComparison.Ordinal))
+            {
+                if (pos >= tokens.Count || tokens[pos].Type != QueryTokenType.Term)
+                    throw new QueryParseException("_exists_ must be followed by a field name.", prefix.Offset);
+
+                QueryToken fieldToken = tokens[pos];
+                var exists = CreateSyntaxNode(new FieldExistsQuerySyntax(fieldToken.Value),
+                    QuerySourceSpan.Cover(prefix.SourceSpan, fieldToken.SourceSpan));
+                pos++;
+                return ApplyBoost(exists, tokens, ref pos);
+            }
+
+            field = prefix.Value;
+            if (pos >= tokens.Count || tokens[pos].Type is not (QueryTokenType.Phrase or QueryTokenType.Regex
+                or QueryTokenType.OpenSquare or QueryTokenType.OpenCurly or QueryTokenType.Term))
+            {
+                throw new QueryParseException(
+                    $"Field '{field}' must be followed by a term or phrase.",
+                    pos < tokens.Count ? tokens[pos].Offset : prefix.Offset);
+            }
+        }
+
         // Quoted phrase
         if (tokens[pos].Type == QueryTokenType.Phrase)
         {
             QueryToken phraseToken = tokens[pos];
             var phrase = phraseToken.Value;
             pos++;
-            string field = _defaultField;
 
             int slop = ReadSlop(tokens, ref pos);
             return ApplyBoost(
@@ -282,138 +311,67 @@ internal sealed class QuerySyntaxParser
         if (tokens[pos].Type == QueryTokenType.Regex)
         {
             var token = tokens[pos];
-            var query = CreateSyntaxNode(new RegexpQuerySyntax(_defaultField, token.Value), token.SourceSpan);
+            var query = CreateSyntaxNode(new RegexpQuerySyntax(field, token.Value), token.SourceSpan);
             pos++;
             return ApplyBoost(query, tokens, ref pos);
         }
 
         if (tokens[pos].Type is QueryTokenType.OpenSquare or QueryTokenType.OpenCurly)
-            return ApplyBoost(ParseRange(_defaultField, tokens, ref pos), tokens, ref pos);
+            return ApplyBoost(ParseRange(field, tokens, ref pos), tokens, ref pos);
 
-        // Term (possibly with field: prefix)
-        if (tokens[pos].Type == QueryTokenType.Term)
+        if (tokens[pos].Type != QueryTokenType.Term)
+            throw new QueryParseException(
+                $"Unexpected token '{tokens[pos].Value}' at UTF-16 offset {tokens[pos].Offset}.", tokens[pos].Offset);
+
+        QueryToken termToken = tokens[pos++];
+        string term = termToken.Value;
+
+        if (termToken.HasUnescapedWildcard)
         {
-            string field = _defaultField;
-            QueryToken termToken = tokens[pos];
-            string term;
-            int termOffset = termToken.Offset;
-            pos++;
-
-            // Check for field:value
-            if (pos < tokens.Count && tokens[pos].Type == QueryTokenType.Colon)
-            {
-                pos++; // consume ':'
-
-                if (termToken.ValueSpan.Equals("_exists_", StringComparison.Ordinal))
-                {
-                    if (pos < tokens.Count && tokens[pos].Type == QueryTokenType.Term)
-                    {
-                        QueryToken fieldToken = tokens[pos];
-                        var exists = CreateSyntaxNode(new FieldExistsQuerySyntax(fieldToken.Value),
-                            QuerySourceSpan.Cover(termToken.SourceSpan, fieldToken.SourceSpan));
-                        pos++;
-                        return ApplyBoost(exists, tokens, ref pos);
-                    }
-                    throw new QueryParseException(
-                        "_exists_ must be followed by a field name.", termOffset);
-                }
-
-                field = termToken.Value;
-
-                if (pos < tokens.Count)
-                {
-                    if (tokens[pos].Type == QueryTokenType.Phrase)
-                    {
-                        QueryToken phraseToken = tokens[pos];
-                        var phrase = phraseToken.Value;
-                        pos++;
-                        int slop = ReadSlop(tokens, ref pos);
-                        var pq = CreateSyntaxNode(
-                            new PhraseQuerySyntax(field, phrase, slop, RawText: phraseToken.Raw), phraseToken.SourceSpan);
-                        return ApplyBoost(pq, tokens, ref pos);
-                    }
-                    else if (tokens[pos].Type == QueryTokenType.Regex)
-                    {
-                        QueryToken regexToken = tokens[pos];
-                        var regex = CreateSyntaxNode(new RegexpQuerySyntax(field, regexToken.Value), regexToken.SourceSpan);
-                        pos++;
-                        return ApplyBoost(regex, tokens, ref pos);
-                    }
-                    else if (tokens[pos].Type is QueryTokenType.OpenSquare or QueryTokenType.OpenCurly)
-                    {
-                        var range = ParseRange(field, tokens, ref pos);
-                        return ApplyBoost(range, tokens, ref pos);
-                    }
-                    else if (tokens[pos].Type == QueryTokenType.Term)
-                    {
-                        termToken = tokens[pos];
-                        term = termToken.Value;
-                        pos++;
-                    }
-                    else
-                    {
-                        throw new QueryParseException(
-                            $"Field '{field}' must be followed by a term or phrase.",
-                            tokens[pos].Offset);
-                    }
-                }
-                else
-                {
-                    throw new QueryParseException(
-                        $"Field '{field}' must be followed by a term or phrase.", termOffset);
-                }
-            }
-            else
-            {
-                term = termToken.Value;
-            }
-
-            // Check for wildcard/prefix/fuzzy suffixes
-            if (termToken.HasUnescapedWildcard)
-            {
-                var multiTerm = CreateSyntaxNode(new MultiTermQuerySyntax(field, termToken.Raw, term), termToken.SourceSpan);
-                return ApplyBoost(multiTerm, tokens, ref pos);
-            }
-
-            // Check for fuzzy ~ suffix
-            if (pos < tokens.Count && tokens[pos].Type == QueryTokenType.Tilde)
-            {
-                int modifierOffset = tokens[pos].Offset;
-                int suffixPosition = pos + 1;
-                int maxEdits = 0;
-                bool hasEditDistance = suffixPosition < tokens.Count &&
-                    tokens[suffixPosition].Type == QueryTokenType.Term &&
-                    int.TryParse(
-                        tokens[suffixPosition].Value,
-                        System.Globalization.NumberStyles.Integer,
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        out maxEdits);
-                if (!hasEditDistance || maxEdits is < 0 or > 2)
-                {
-                    throw new QueryParseException(
-                        $"Fuzzy edit distance must be an integer between 0 and {_options.MaxFuzzyEdits}.",
-                        modifierOffset);
-                }
-                if (maxEdits > _options.MaxFuzzyEdits)
-                {
-                    ThrowQueryParseLimitExceeded(
-                        $"Fuzzy edit distance exceeds the configured maximum of {_options.MaxFuzzyEdits}.",
-                        modifierOffset);
-                }
-
-                pos = suffixPosition + 1;
-                QuerySourceSpan fuzzySpan = QuerySourceSpan.Cover(termToken.SourceSpan, tokens[suffixPosition].SourceSpan);
-                var fuzzy = CreateSyntaxNode(new UnanalysedFuzzyQuerySyntax(field, term, maxEdits, modifierOffset), fuzzySpan);
-                return ApplyBoost(fuzzy, tokens, ref pos);
-            }
-
-            // Recognise the term now; analysis lowering runs after the complete syntax tree exists.
-            var unanalysedTerm = CreateSyntaxNode(new UnanalysedTermQuerySyntax(field, term), termToken.SourceSpan);
-            return ApplyBoost(unanalysedTerm, tokens, ref pos);
+            var multiTerm = CreateSyntaxNode(new MultiTermQuerySyntax(field, termToken.Raw, term), termToken.SourceSpan);
+            return ApplyBoost(multiTerm, tokens, ref pos);
         }
 
-        throw new QueryParseException(
-            $"Unexpected token '{tokens[pos].Value}' at UTF-16 offset {tokens[pos].Offset}.", tokens[pos].Offset);
+        if (pos < tokens.Count && tokens[pos].Type == QueryTokenType.Tilde)
+        {
+            int modifierOffset = tokens[pos].Offset;
+            int suffixPosition = pos + 1;
+            int maxEdits = ReadFuzzyDistance(tokens, suffixPosition, modifierOffset);
+            pos = suffixPosition + 1;
+            QuerySourceSpan fuzzySpan = QuerySourceSpan.Cover(termToken.SourceSpan, tokens[suffixPosition].SourceSpan);
+            var fuzzy = CreateSyntaxNode(new UnanalysedFuzzyQuerySyntax(field, term, maxEdits, modifierOffset), fuzzySpan);
+            return ApplyBoost(fuzzy, tokens, ref pos);
+        }
+
+        // Recognise the term now; analysis lowering runs after the complete syntax tree exists.
+        var unanalysedTerm = CreateSyntaxNode(new UnanalysedTermQuerySyntax(field, term), termToken.SourceSpan);
+        return ApplyBoost(unanalysedTerm, tokens, ref pos);
+    }
+
+    private int ReadFuzzyDistance(List<QueryToken> tokens, int suffixPosition, int modifierOffset)
+    {
+        int maxEdits = 0;
+        bool hasEditDistance = suffixPosition < tokens.Count &&
+            tokens[suffixPosition].Type == QueryTokenType.Term &&
+            int.TryParse(
+                tokens[suffixPosition].Value,
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out maxEdits);
+        if (!hasEditDistance || maxEdits is < 0 or > 2)
+        {
+            throw new QueryParseException(
+                $"Fuzzy edit distance must be an integer between 0 and {_options.MaxFuzzyEdits}.",
+                modifierOffset);
+        }
+        if (maxEdits > _options.MaxFuzzyEdits)
+        {
+            ThrowQueryParseLimitExceeded(
+                $"Fuzzy edit distance exceeds the configured maximum of {_options.MaxFuzzyEdits}.",
+                modifierOffset);
+        }
+
+        return maxEdits;
     }
 
     private QuerySyntax ParseRange(string field, List<QueryToken> tokens, ref int pos)

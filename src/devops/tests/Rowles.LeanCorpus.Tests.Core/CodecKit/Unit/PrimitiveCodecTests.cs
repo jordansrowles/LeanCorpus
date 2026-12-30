@@ -440,6 +440,37 @@ public sealed class PrimitiveCodecTests
 
     #region VarUInt32 / VarUInt64
 
+    [Theory]
+    [InlineData(5, 0x10)]
+    [InlineData(5, 0x80)]
+    [InlineData(10, 0x02)]
+    [InlineData(10, 0x80)]
+    public void VarUInt_InvalidLastByteReportsOverflowAndRewinds(int length, int lastByte)
+    {
+        byte[] bytes = new byte[length + 1];
+        Array.Fill(bytes, (byte)0x80);
+        bytes[^1] = (byte)lastByte;
+        var reader = new SequenceReader<byte>(new ReadOnlySequence<byte>(bytes));
+        reader.Advance(1);
+        var context = new CodecContext(CodecOptions.Default, CodecRegistry.Default);
+
+        try
+        {
+            if (length == 5)
+                Codec.VarUInt32.Decode(ref reader, context);
+            else
+                Codec.VarUInt64.Decode(ref reader, context);
+            Assert.Fail("The last byte exceeds the available bits.");
+        }
+        catch (CodecValidationException error)
+        {
+            Assert.Equal(CodecErrorCode.Overflow, error.ErrorCode);
+            Assert.Equal(1, error.ByteOffset);
+            Assert.Equal(1, reader.Consumed);
+            Assert.Contains(length == 5 ? "5th byte" : "10th byte", error.Message);
+        }
+    }
+
     [Fact(DisplayName = "VarUInt32 round-trip 0 and max")]
     public void VarUInt32_RoundTrip()
     {

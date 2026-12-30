@@ -167,19 +167,7 @@ public sealed class TermVectorHighlighter : IHighlighter
             foreach (string term in phrase.Terms.SelectMany(static terms => terms))
                 found.TryAdd(term, []);
 
-            // Where each word would put the start of the phrase. The words belong together when these starts are
-            // the same or, for a phrase with slop, no further apart than the slop.
-            var words = new List<PhraseWord>();
-            for (int place = 0; place < phrase.Terms.Length; place++)
-            {
-                foreach (var entry in termVectors)
-                {
-                    if (entry.Positions is null || !phrase.Terms[place].Contains(entry.Term, StringComparer.OrdinalIgnoreCase))
-                        continue;
-                    foreach (int position in entry.Positions)
-                        words.Add(new PhraseWord((long)position - phrase.Positions[place], place, position, entry.Term));
-                }
-            }
+            var words = CollectPhraseWords(termVectors, phrase);
             if (phrase.InOrder)
             {
                 foreach (var word in FindWordsInOrder(phrase, words))
@@ -187,35 +175,59 @@ public sealed class TermVectorHighlighter : IHighlighter
                 continue;
             }
 
-            words.Sort(static (a, b) => a.Start.CompareTo(b.Start));
-            // Only a loose phrase could count one position of the text for two places: with the same term, or with two
-            // terms that stand there together.
-            bool mayShareWords = phrase.Slop > 0
-                && words.GroupBy(static word => word.Position).Any(static at => at.Select(static word => word.Place).Distinct().Skip(1).Any());
-
-            int first = 0;
-            while (first < words.Count)
-            {
-                int end = first;
-                while (end < words.Count && words[end].Start - words[first].Start <= phrase.Slop)
-                    end++;
-                var window = words.GetRange(first, end - first);
-                if (window.Select(static word => word.Place).Distinct().Count() == phrase.Terms.Length)
-                {
-                    foreach (var word in window)
-                    {
-                        if (!mayShareWords || CanFillEveryPlace(window, word, phrase.Terms.Length))
-                            found[word.Term].Add(word.Position);
-                    }
-                }
-
-                long start = words[first].Start;
-                while (first < words.Count && words[first].Start == start)
-                    first++;
-            }
+            AddUnorderedPhrasePositions(phrase, words, found);
         }
 
         return found;
+    }
+
+    private static List<PhraseWord> CollectPhraseWords(IReadOnlyList<TermVectorEntry> termVectors, FieldQuery.Phrase phrase)
+    {
+        // Where each word would put the start of the phrase. The words belong together when these starts are
+        // the same or, for a phrase with slop, no further apart than the slop.
+        var words = new List<PhraseWord>();
+        for (int place = 0; place < phrase.Terms.Length; place++)
+        {
+            foreach (var entry in termVectors)
+            {
+                if (entry.Positions is null || !phrase.Terms[place].Contains(entry.Term, StringComparer.OrdinalIgnoreCase))
+                    continue;
+                foreach (int position in entry.Positions)
+                    words.Add(new PhraseWord((long)position - phrase.Positions[place], place, position, entry.Term));
+            }
+        }
+        return words;
+    }
+
+    private static void AddUnorderedPhrasePositions(FieldQuery.Phrase phrase, List<PhraseWord> words,
+        Dictionary<string, HashSet<int>> found)
+    {
+        words.Sort(static (a, b) => a.Start.CompareTo(b.Start));
+        // Only a loose phrase could count one position of the text for two places: with the same term, or with two
+        // terms that stand there together.
+        bool mayShareWords = phrase.Slop > 0
+            && words.GroupBy(static word => word.Position).Any(static at => at.Select(static word => word.Place).Distinct().Skip(1).Any());
+
+        int first = 0;
+        while (first < words.Count)
+        {
+            int end = first;
+            while (end < words.Count && words[end].Start - words[first].Start <= phrase.Slop)
+                end++;
+            var window = words.GetRange(first, end - first);
+            if (window.Select(static word => word.Place).Distinct().Count() == phrase.Terms.Length)
+            {
+                foreach (var word in window)
+                {
+                    if (!mayShareWords || CanFillEveryPlace(window, word, phrase.Terms.Length))
+                        found[word.Term].Add(word.Position);
+                }
+            }
+
+            long start = words[first].Start;
+            while (first < words.Count && words[first].Start == start)
+                first++;
+        }
     }
 
     /// <summary>

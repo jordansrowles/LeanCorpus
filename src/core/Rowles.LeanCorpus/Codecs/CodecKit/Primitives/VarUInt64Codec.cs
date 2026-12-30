@@ -44,14 +44,6 @@ internal sealed class VarUInt64Codec : ICodec<ulong>
                 break;
 
             shift += 7;
-
-            if (bytesRead >= MaxBytes)
-            {
-                context.Rewind(ref reader, checkpoint);
-                throw new CodecValidationException(
-                    CodecErrorCode.Overflow, offset, context.CurrentPath,
-                    $"VarUInt64 overflow at offset {offset}: exceeded {MaxBytes} bytes.");
-            }
         }
 
         if (bytesRead > 1 && context.Options.RejectNonCanonicalVarInts)
