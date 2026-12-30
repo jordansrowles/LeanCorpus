@@ -9,13 +9,20 @@
 - **Language Pack Support:** 1.0.0
 - **LeanCorpus.SourceGen Support:** 1.2.0
 
+### Added
+
+- `TermVectorHighlighter` takes an analyser for texts without term vector offsets. ([5a9f41941](https://github.com/jordansrowles/LeanCorpus/commit/5a9f419412be1a04e7558da370ad0edcb8bb9dc1))
+
 ### Changed
 
+- `Highlighter` and `HybridHighlighter` use the analyser that you pass them. Before, they ignored it. A snippet then takes longer, and other words are marked (see Fixed). Pass no analyser to keep the old result. ([5a9f41941](https://github.com/jordansrowles/LeanCorpus/commit/5a9f419412be1a04e7558da370ad0edcb8bb9dc1))
 - The default Korean analyser (`ko`) has a new version, `0.4.0`, because it splits text differently (see Fixed). The writer refuses to add documents to an index with `ko` fields from an earlier version. Rebuild that index, or set `AcceptAnalysisIdentityChanges` to keep its terms. The `LeanCorpus.Korean` pack is not affected. ([35817f894](https://github.com/jordansrowles/LeanCorpus/commit/35817f894a7f4f53d47902aada5c7c148b046831))
 - `SearchStreaming`, `SearchAsync` and `Search` with `SearchOptions` check their arguments and the query when they are called. Before, a mistake only showed when the first result was read. ([82b8892a8](https://github.com/jordansrowles/LeanCorpus/commit/82b8892a86d6110c1b8c459ce4642b31b255fa05))
 
 ### Fixed
 
+- `Highlighter`, given the analyser of the field, marks the words that match on a field with a stemmer. A search for `running` marks `running` and `run`, and `Haus` marks `Häuser`. Before, only words that looked exactly like the stem were marked. Chinese, Japanese and Thai text without spaces works too. ([5a9f41941](https://github.com/jordansrowles/LeanCorpus/commit/5a9f419412be1a04e7558da370ad0edcb8bb9dc1))
+- `TermVectorHighlighter` marks nothing when the term vector offsets show that no word matches. Before, it then looked for the search term in the text itself, and could mark words that the search does not find. ([5a9f41941](https://github.com/jordansrowles/LeanCorpus/commit/5a9f419412be1a04e7558da370ad0edcb8bb9dc1))
 - `AnalysingQueryParser` accepts wildcards and text ranges on fields with any built-in analyser. Before, only `StandardAnalyser` and `KeywordAnalyser` worked, and every language analyser gave an error. The typed text gets the letters of the index, so `Universit*`, `Corazón*` and `Häus*` find what they should. A field with a stemmer still holds stems only, so `universities*` finds nothing there. `QueryParser` uses the text as typed, as before. ([7fd9fb65f](https://github.com/jordansrowles/LeanCorpus/commit/7fd9fb65f91fbf4ccc76a067f4978d8486285167))
 - `SearchStreaming`, and `Search` with `StreamResults`, prepare vector, fuzzy, prefix and wildcard queries once per search. Before, that work was repeated for every segment when results were read from different async methods, or when two streams were read in turns. The results were right, only slower. ([82b8892a8](https://github.com/jordansrowles/LeanCorpus/commit/82b8892a86d6110c1b8c459ce4642b31b255fa05))
 - Errors for a wrong ranking weight, a missing similarity or a missing codec catalogue name the setting that is wrong. ([e9bba863e](https://github.com/jordansrowles/LeanCorpus/commit/e9bba863e3fcec2c034645b02eb35a8454f6bce7))
