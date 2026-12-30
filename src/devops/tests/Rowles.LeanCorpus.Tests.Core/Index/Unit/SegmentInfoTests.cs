@@ -25,6 +25,13 @@ public sealed class SegmentInfoTests : IDisposable
         { "inverted sequence range", new SegmentInfo { SegmentId = "seg_inverted_sequence_range", MinSequenceNumber = 2, MaxSequenceNumber = 1 } },
         { "missing sequence range endpoint", new SegmentInfo { SegmentId = "seg_partial_sequence_range", MinSequenceNumber = 0 } },
 #pragma warning restore CS0618
+        { "invalid position contract", new SegmentInfo { SegmentId = "seg_position", PositionContract = 0 } },
+        { "blank codec extension", new SegmentInfo { SegmentId = "seg_extension", CodecBytes = new() { [" "] = 1 } } },
+        { "null vector field", new SegmentInfo { SegmentId = "seg_vector", VectorFields = [null!] } },
+        { "null spatial field", new SegmentInfo { SegmentId = "seg_spatial", SpatialFields = [null!] } },
+        { "shared vector files", new SegmentInfo { SegmentId = "seg_stem", VectorFields = [
+            new() { FieldName = "title", Dimension = 3, FileStem = "shared" },
+            new() { FieldName = "body", Dimension = 3, FileStem = "shared" }] } },
         { "empty field name", new SegmentInfo { SegmentId = "seg_empty_field_name", FieldNames = [""] } },
         { "duplicate field name", new SegmentInfo { SegmentId = "seg_duplicate_field_name", FieldNames = ["title", "title"] } },
         { "duplicate vector field name", new SegmentInfo { SegmentId = "seg_duplicate_vector", VectorFields = [new() { FieldName = "embedding", Dimension = 3 }, new() { FieldName = "embedding", Dimension = 3 }] } },
