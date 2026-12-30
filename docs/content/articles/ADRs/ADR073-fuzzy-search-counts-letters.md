@@ -61,4 +61,4 @@ Swapped letters stay two edits, as before. Lucene counts them as one by default.
 
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
-| 2026-12-30 | Accepted | Original decision recorded. | (LINK) |
+| 2026-12-30 | Accepted | Original decision recorded. | `689387120` |
