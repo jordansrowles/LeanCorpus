@@ -374,7 +374,7 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
         FileInfo info = new(active);
         if (!info.Exists || info.Length + incoming <= _options.MaximumAuditFileBytes)
             return;
-        File.Move(active, files.RotatedPath(_directory, _time.GetUtcNow()), overwrite: false);
+        File.Move(active, files.NextRotatedPath(_directory, _time.GetUtcNow()), overwrite: false);
         int maximum = files == AuditFileSet.SignedIn ? _options.MaximumAuditFiles : _options.MaximumUnauthenticatedAuditFiles;
         foreach (string old in files.RotatedFiles(_directory).Skip(maximum))
             File.Delete(old);

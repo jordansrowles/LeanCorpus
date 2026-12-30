@@ -24,6 +24,16 @@ internal sealed record AuditFileSet(string Name)
     internal string RotatedPath(string directory, DateTimeOffset time) =>
         Path.Combine(directory, $"{Name}-{time.UtcDateTime.ToString(StampFormat, CultureInfo.InvariantCulture)}.jsonl");
 
+    /// <summary>
+    /// The name for a file that is rotated out now. The names give the order of the files, so it always comes after the
+    /// existing ones, also when the clock was set back or two files fill up within a millisecond.
+    /// </summary>
+    internal string NextRotatedPath(string directory, DateTimeOffset now)
+    {
+        DateTimeOffset? next = RotatedFiles(directory).Max(RotatedAt)?.AddMilliseconds(1);
+        return RotatedPath(directory, next > now ? next.Value : now);
+    }
+
     /// <summary>The rotated files, newest first.</summary>
     internal string[] RotatedFiles(string directory) =>
         [.. Directory.EnumerateFiles(directory, Name + "-*.jsonl").OrderByDescending(static path => path, StringComparer.Ordinal)];

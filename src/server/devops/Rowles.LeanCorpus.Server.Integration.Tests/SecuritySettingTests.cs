@@ -282,6 +282,36 @@ public sealed class SecuritySettingTests
         }
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public async Task ACorrectedClock_NeitherLosesNorReordersAuditRecords(int secondsPerRecord)
+    {
+        string root = RepositoryTemporaryStorage.NewPath("server-tests", "audit-clock-");
+        try
+        {
+            StoppedClock clock = new();
+            LeanCorpusSecurityOptions options = new() { SystemRoot = root, MaximumAuditFileBytes = 4096, MaximumAuditFiles = 3, AuditRetention = TimeSpan.Zero };
+            CallerIdentity administrator = new("user:asha", null, [LeanCorpusRoles.Administrator], true);
+            await using JsonlAuditPublisher publisher = new(options, time: clock);
+            for (int i = 0; i < 200; i++)
+            {
+                await publisher.PublishSecurityEventAsync(OperationKind.ManageSecurity, administrator, true, null, $"change {i}", Ct);
+                clock.Now += TimeSpan.FromSeconds(secondsPerRecord);
+            }
+
+            Assert.Equal(0, publisher.Status.LostRecords);
+            string?[] kept = [.. new AuditLogReader(options).ReadRecent(200).Select(static record => record.Detail)];
+            Assert.InRange(kept.Length, 20, 199);
+            Assert.Equal(Enumerable.Range(0, kept.Length).Select(static i => $"change {199 - i}"), kept);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     #endregion
 
     private static ValueTask<ServerHostScope> StartAsync(Action<LeanCorpusSecurityOptions> configure)
