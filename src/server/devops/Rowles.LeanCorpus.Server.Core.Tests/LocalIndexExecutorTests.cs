@@ -29,7 +29,7 @@ public sealed class LocalIndexExecutorTests
         LocalIndexHandle handle = scope.Server.GetHandleForTesting(IndexScope.IndexName)!;
         LocalIndexExecutor executor = new(new ServerCoreOptions { DataRoot = scope.Root });
         using var cancellation = new CancellationTokenSource();
-        var request = new ExplainRequest("missing", new PhraseQueryDefinition("content", new CancellingTerms(cancellation)));
+        var request = new ExplainRequest("missing", new PhraseQueryDefinition("content", new CancellingTerms(cancellation, "local", "execution")));
         OperationContext context = new("explain", OperationKind.Search, CallerIdentity.Anonymous, DateTimeOffset.UtcNow, IndexScope.IndexName);
 
         var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
@@ -37,16 +37,39 @@ public sealed class LocalIndexExecutorTests
         Assert.Equal(cancellation.Token, error.CancellationToken);
     }
 
-    private sealed class CancellingTerms(CancellationTokenSource cancellation) : IReadOnlyList<string>
+    [Theory]
+    [InlineData("search")]
+    [InlineData("validate")]
+    [Category(TestCategory.Integration)]
+    public async Task CancellingStopsTheLookupOfAMoreLikeThisDocument(string operation)
     {
-        private readonly string[] _terms = ["local", "execution"];
-        public int Count => _terms.Length;
-        public string this[int index] => _terms[index];
+        await using IndexScope scope = await IndexScope.OpenAsync([new IndexFieldDefinition("content", IndexFieldType.Text, true, true, TermVectors: true)]);
+        await scope.IndexAsync(("one", """{"content":"local execution"}"""));
+        LocalIndexHandle handle = scope.Server.GetHandleForTesting(IndexScope.IndexName)!;
+        LocalIndexExecutor executor = new(new ServerCoreOptions { DataRoot = scope.Root });
+        using var cancellation = new CancellationTokenSource();
+        // Reading the fields cancels, before the source document is looked up. No such document exists, so a lookup that
+        // goes on ends with that failure instead.
+        var query = new MoreLikeThisQueryDefinition("missing", new CancellingTerms(cancellation, "content"));
+        OperationContext context = new(operation, OperationKind.Search, CallerIdentity.Anonymous, DateTimeOffset.UtcNow, IndexScope.IndexName);
+
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => _ = operation switch
+        {
+            "search" => (object)await executor.SearchAsync(context, handle, new SearchRequest(query), cancellation.Token),
+            _ => await executor.ValidateQueryAsync(handle, new ValidateQueryRequest(query), cancellation.Token),
+        });
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+    }
+
+    private sealed class CancellingTerms(CancellationTokenSource cancellation, params string[] terms) : IReadOnlyList<string>
+    {
+        public int Count => terms.Length;
+        public string this[int index] => terms[index];
 
         public IEnumerator<string> GetEnumerator()
         {
             cancellation.Cancel();
-            return ((IEnumerable<string>)_terms).GetEnumerator();
+            return ((IEnumerable<string>)terms).GetEnumerator();
         }
 
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();

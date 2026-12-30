@@ -66,7 +66,7 @@ public sealed partial class LocalIndexExecutor
         try
         {
             SearcherLease lease = owned ?? session!.Lease;
-            if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? failure, DocumentResolver(lease)))
+            if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? failure, DocumentResolver(lease, cancellationToken)))
                 throw new LocalExecutionException(failure!);
             return new CountResponse(lease.Searcher.Count(query!), lease.CommitGeneration);
         }
@@ -89,7 +89,7 @@ public sealed partial class LocalIndexExecutor
         using SearcherLease lease = runtime.Searchers.AcquireLease();
         try
         {
-            return ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? failure, DocumentResolver(lease))
+            return ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? failure, DocumentResolver(lease, cancellationToken))
                 ? new ValidateQueryResponse(true, QueryDescriber.Describe(query!))
                 : new ValidateQueryResponse(false, null, failure);
         }

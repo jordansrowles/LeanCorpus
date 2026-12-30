@@ -81,7 +81,7 @@ public sealed partial class LocalIndexExecutor
                 current = runtime.PendingOperations == 0 && lease.CommitGeneration == runtime.Writer.CurrentCommitGeneration;
                 if (current)
                 {
-                    string[] identifiers = CollectMatches(lease, runtime, index, request);
+                    string[] identifiers = CollectMatches(lease, runtime, index, request, cancellationToken);
                     foreach (string identifier in identifiers)
                     {
                         runtime.Writer.DeleteDocuments(new TermQuery(ServerDocumentMapper.DocumentIdField, identifier));
@@ -109,9 +109,9 @@ public sealed partial class LocalIndexExecutor
         }
     }
 
-    private string[] CollectMatches(SearcherLease lease, IndexRuntime runtime, LocalIndexHandle index, DeleteByQueryRequest request)
+    private string[] CollectMatches(SearcherLease lease, IndexRuntime runtime, LocalIndexHandle index, DeleteByQueryRequest request, CancellationToken cancellationToken)
     {
-        if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? failure, DocumentResolver(lease)))
+        if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? failure, DocumentResolver(lease, cancellationToken)))
             throw new LocalExecutionException(failure!);
         TopKDetector detector = new();
         query!.Visit(detector);
@@ -123,7 +123,7 @@ public sealed partial class LocalIndexExecutor
                 $"The query matches {count} documents; delete-by-query removes at most {_options.MaximumDeleteByQueryDocuments}. Narrow the query and repeat."));
         if (count == 0)
             return [];
-        TopDocs matches = lease.Searcher.Search(query, count);
+        TopDocs matches = lease.Searcher.Search(query, count, cancellationToken);
         string[] identifiers = new string[matches.ScoreDocs.Length];
         int written = 0;
         foreach (ScoreDoc match in matches.ScoreDocs)

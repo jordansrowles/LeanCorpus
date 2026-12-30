@@ -247,7 +247,7 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
         try
         {
             SearcherLease lease = owned ?? session!.Lease;
-            if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? queryFailure, DocumentResolver(lease)))
+            if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? queryFailure, DocumentResolver(lease, cancellationToken)))
                 throw new LocalExecutionException(queryFailure!);
             CollapseField? collapse = BuildCollapse(request, runtime.Schema);
             List<SortField> sorts = BuildSorts(request.Sort, runtime.Schema);
@@ -494,7 +494,7 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
     internal static bool IsRankOnly(QueryDefinition query) => query is HybridQueryDefinition or MoreLikeThisQueryDefinition;
 
     /// <summary>Resolves a server document ID to its internal document number on one searcher snapshot.</summary>
-    internal static Func<string, int?> DocumentResolver(SearcherLease lease, CancellationToken cancellationToken = default) => documentId =>
+    internal static Func<string, int?> DocumentResolver(SearcherLease lease, CancellationToken cancellationToken) => documentId =>
     {
         cancellationToken.ThrowIfCancellationRequested();
         var query = new TermQuery(ServerDocumentMapper.DocumentIdField, documentId);
