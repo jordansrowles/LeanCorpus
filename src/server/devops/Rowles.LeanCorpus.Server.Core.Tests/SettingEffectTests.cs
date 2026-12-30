@@ -396,8 +396,10 @@ public sealed class SettingEffectTests
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         foreach (IndexScope each in new[] { hasty, patient })
         {
-            string started = (await HoldAsync(each, "target", release.Task)).OperationId;
-            await WaitUntilAsync(async () => (await each.Server.GetOperationAsync(started, Ct)).Value!.State == OperationState.Running);
+            // An operation is running a moment before its work begins, and closing in that moment leaves nothing to wait for.
+            TaskCompletionSource begun = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            await HoldAsync(each, "target", release.Task, begun);
+            await begun.Task.WaitAsync(s_deadline, Ct);
         }
 
         Task waiting = Task.Run(patient.Server.Dispose, Ct);
@@ -408,7 +410,19 @@ public sealed class SettingEffectTests
 
         release.SetResult();
         await waiting.WaitAsync(s_deadline, Ct);
-        hasty.Server.Dispose();
+        // Closing may be tried again, and succeeds once the work has ended.
+        await WaitUntilAsync(() =>
+        {
+            try
+            {
+                hasty.Server.Dispose();
+                return Task.FromResult(true);
+            }
+            catch (TimeoutException)
+            {
+                return Task.FromResult(false);
+            }
+        });
     }
 
     [Fact]
@@ -508,11 +522,12 @@ public sealed class SettingEffectTests
     }
 
     /// <summary>Starts work that ignores being cancelled, and lasts until it is released.</summary>
-    private static async Task<OperationStatus> HoldAsync(IndexScope scope, string target, Task release)
+    private static async Task<OperationStatus> HoldAsync(IndexScope scope, string target, Task release, TaskCompletionSource? begun = null)
     {
         var tester = new OperationContext("test", OperationKind.ManageOperations, CallerIdentity.Anonymous, DateTimeOffset.UtcNow);
         return await scope.Server.OperationsForTesting.StartAsync(OperationType.ForceMerge, target, ["index:" + target], tester, async (_, _) =>
         {
+            begun?.TrySetResult();
             await release;
             return null;
         });
