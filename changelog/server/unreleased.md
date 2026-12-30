@@ -161,6 +161,7 @@ The Community Server and Studio packages remain unreleased. The Orchard search p
 - The schema field-type table lists GeoPoint, GeoShape and Ip. ([7ba71bdc0](https://github.com/jordansrowles/LeanCorpus/commit/7ba71bdc069673899d8d808541ccdc2f95c3394d))
 - When a session has ended or a role has changed, Studio's failure messages say so instead of reporting only that the action failed. ([1a7b339a0](https://github.com/jordansrowles/LeanCorpus/commit/1a7b339a0135d6e14b99daa0eb4a1fe183e766b5))
 - Studio shows search facets as tables with their completeness as a word, aligns the API key form, and explains why a data-changing Run button is disabled. ([a661fe631](https://github.com/jordansrowles/LeanCorpus/commit/a661fe6319635cc26e9193d15dee7474fc10d29a))
+- Cancelling an explain request now stops it. Before, it could answer that the document does not exist. ([2da0fed4c](https://github.com/jordansrowles/LeanCorpus/commit/2da0fed4ccdb635e24116b2d29bb5cdb4dd8476b))
 
 ## Security
 
