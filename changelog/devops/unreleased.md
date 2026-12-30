@@ -17,6 +17,8 @@
 
 - Build a 500,000-document Wikipedia reference with `./devops dataforge reference build -Tier 500k`. Its first records are identical to the existing 20k reference.
 
+- The complete coverage report includes the Rowles.Text tests. Analysis source is compiled into both Rowles.Text and LeanCorpus, so the report lists it once, under Rowles.Text, with the tests of both. ([2e124d4c2](https://github.com/jordansrowles/LeanCorpus/commit/2e124d4c2904b8fc5cf6683560e4afb7a20e7c5d))
+
 - Collect Orchard provider coverage with `./devops coverage --suite server-orchard`. Select `server-orchard-functional` separately for Chromium coverage.
 
 - Run browser WebAssembly contracts with `./devops test browser`. Affected PRs use interpreted Chromium on both frameworks. Integration and release qualification also run Firefox and WASM AOT. (#138)

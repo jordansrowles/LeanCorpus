@@ -275,7 +275,7 @@ internal sealed class CoverageService(
     {
         var logDirectory = Path.Combine(runDirectory, "logs");
         Directory.CreateDirectory(logDirectory);
-        var reportPaths = string.Join(';', coverageFiles);
+        var reportPaths = string.Join(';', SharedSourceCoverage.Attribute(coverageFiles, Path.Combine(runDirectory, "merged")));
         var arguments = new List<string>
         {
             "tool", "run", ReportGeneratorCommand, "--",

@@ -239,10 +239,11 @@ public sealed class ProcessRunnerTests
 
         Assert.Equal(OutcomeKind.Success, result.Outcome);
         var progressEvents = events.ToArray();
-        // A slow computer may leave some out, but they do not stop after the first.
-        Assert.InRange(progressEvents.Length, 3, (int)(result.Duration / request.ProgressInterval));
         // Hosted timer resolution can round a nominal interval slightly early.
         var timerResolutionTolerance = TimeSpan.FromMilliseconds(5);
+        // A slow computer may leave some out, but they do not stop after the first.
+        Assert.InRange(progressEvents.Length, 3,
+            (int)((result.Duration + timerResolutionTolerance) / request.ProgressInterval));
         for (var index = 0; index < progressEvents.Length; index++)
         {
             var earliestExpected = TimeSpan.FromTicks(request.ProgressInterval.Ticks * (index + 1));

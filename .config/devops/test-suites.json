@@ -120,7 +120,7 @@
       "Order": 60
     },
     "text": {
-      "Coverage": false,
+      "Coverage": true,
       "Project": "src/devops/tests/Rowles.Text.Tests/Rowles.Text.Tests.csproj",
       "Runner": "Mtp",
       "Capabilities": [
