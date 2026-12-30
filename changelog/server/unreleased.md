@@ -81,8 +81,8 @@ The Community Server and Studio packages remain unreleased. The Orchard search p
 - Studio Telemetry page: the switch, request latency by operation, search latency by index, every collected series and recent spans, refreshed every 10 seconds. ([60e9a64eb](https://github.com/jordansrowles/LeanCorpus/commit/60e9a64ebfac539158aba3fe705ade8814821e10))
 - Studio's Users page can unlock an account that sign-in failures locked; the lockout duration is documented with the recovery steps. ([fdbf96cf9](https://github.com/jordansrowles/LeanCorpus/commit/fdbf96cf9bcc5c4441fd202da8ecfcd0cc076d2b))
 - A `confirmation_required` failure carries the token that confirms the change in `details.confirmationToken`, so deleting an index or changing its schema or settings is a two-step request; the flow is documented. ([44e21eb51](https://github.com/jordansrowles/LeanCorpus/commit/44e21eb51fe6396dd1e833cae306d1ee84d46072))
-- Greek, Czech, Polish, Hungarian, Romanian, Swedish, Danish, Norwegian and Finnish text fields: name the analyser `el`, `cs`, `pl`, `hu`, `ro`, `sv`, `da`, `no` (or `nb`, `nn`) or `fi` in the schema. (LINK)
-- `text_folding` token filter, and `text_folding` and `lowercase_text_folding` normalisers for keyword fields, which also fold letters such as `ł`, `ø` and `ß`: `lodz` finds `Łódź`. `accent_folding` still removes accents only. (LINK)
+- Greek, Czech, Polish, Hungarian, Romanian, Swedish, Danish, Norwegian and Finnish text fields: name the analyser `el`, `cs`, `pl`, `hu`, `ro`, `sv`, `da`, `no` (or `nb`, `nn`) or `fi` in the schema. ([2eeab2149](https://github.com/jordansrowles/LeanCorpus/commit/2eeab21493382e3036a0bbc48cd08366fa266b5d))
+- `text_folding` token filter, and `text_folding` and `lowercase_text_folding` normalisers for keyword fields, which also fold letters such as `ł`, `ø` and `ß`: `lodz` finds `Łódź`. `accent_folding` still removes accents only. ([2eeab2149](https://github.com/jordansrowles/LeanCorpus/commit/2eeab21493382e3036a0bbc48cd08366fa266b5d))
 
 ## Changed
 

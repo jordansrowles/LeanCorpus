@@ -9,4 +9,4 @@
 
 - **Breaking:** Removed `Uax29UrlEmailTokeniser`; use `UrlEmailTokeniser`.
 - **Breaking:** Removed `ChineseLexicon`, including `Default`, `IsFallback`, implicit dictionary-file discovery and the built-in fallback. Register or explicitly supply a `LanguageLexicon` instead. No language pack dependency is added.
-- **Breaking:** Removed `AccentFoldingFilter`, deprecated in 2.2.0. `new TextFoldingFilter(TextFolding.AccentsOnly)` gives the same terms. (LINK)
+- **Breaking:** Removed `AccentFoldingFilter`, deprecated in 2.2.0. `new TextFoldingFilter(TextFolding.AccentsOnly)` gives the same terms. ([2eeab2149](https://github.com/jordansrowles/LeanCorpus/commit/2eeab21493382e3036a0bbc48cd08366fa266b5d))
