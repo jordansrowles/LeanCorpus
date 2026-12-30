@@ -125,7 +125,7 @@ Romanian text may have `ș` and `ț` with a comma or with the older cedilla. Bot
 ### Swedish, Danish, Norwegian and Finnish
 
 These are not folded, because `å`, `ä`, `ö`, `æ` and `ø` are letters of their own: `bocker` does not find `böcker`. For
-other rules, build a pipeline with `TextFolding.SwedishFinnish` or `TextFolding.DanishNorwegian`.
+other rules, build a pipeline with `TextFolding.SwedishAndFinnish` or `TextFolding.DanishAndNorwegian`.
 
 `no`, `nb` and `nn` are one analyser. The stemmer is made for Bokmål, and the stop words cover Nynorsk too.
 
