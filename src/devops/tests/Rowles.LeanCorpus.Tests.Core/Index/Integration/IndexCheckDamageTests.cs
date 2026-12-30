@@ -65,6 +65,50 @@ public sealed class IndexCheckDamageTests(TestDirectoryFixture fixture) : IClass
         }
     }
 
+    [Theory(DisplayName = "Index check: Parent marks for another number of documents, or cut short, are reported")]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ParentMarks_AreChecked(bool compound, bool cutShort)
+    {
+        string path = Path.Combine(fixture.Path, $"parents-{compound}-{cutShort}");
+        using (var directory = new MMapDirectory(path))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        {
+            for (int block = 0; block < 50; block++)
+                writer.AddDocumentBlock([new LeanDocument(), new LeanDocument()]);
+            writer.Commit();
+        }
+        OldIndexFormat.RemoveFileRecords(path);
+        Assert.Empty(Check(path, new IndexCheckOptions { Deep = true }));
+
+        string marks = Path.Combine(path, "seg_0.pbs");
+        // The right number of words, for a segment with one document fewer.
+        new ParentBitSet(99).WriteTo(marks);
+        if (cutShort)
+        {
+            // As versions before 3.0 wrote it, without a checksum.
+            using var bytes = new BinaryWriter(File.Create(marks));
+            bytes.Write(100);
+            bytes.Write(2);
+            bytes.Write(0L);
+        }
+        if (compound)
+        {
+            var info = SegmentInfo.ReadFrom(Path.Combine(path, "seg_0.seg"));
+            Assert.True(SegmentFileSet.Pack(path, info.SegmentId));
+            info.IsCompoundFile = true;
+            info.WriteTo(Path.Combine(path, "seg_0.seg"));
+        }
+
+        var issue = Assert.Single(Check(path, new IndexCheckOptions { Deep = true }));
+
+        Assert.Equal((IndexCheckIssueCodes.CodecSemanticValidationFailure, IndexCheckSeverity.Error, "seg_0", compound ? "seg_0.cfs" : "seg_0.pbs"),
+            (issue.Code, issue.Severity, issue.SegmentId, issue.FileName));
+        Assert.Contains(cutShort ? "does not match its declared dimensions" : "99 documents, expected 100", issue.Message);
+    }
+
     [Fact(DisplayName = "Index check: Damage and missing files are reported in every segment")]
     public void EverySegment_IsChecked()
     {

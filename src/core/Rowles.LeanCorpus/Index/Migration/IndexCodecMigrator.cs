@@ -93,6 +93,11 @@ public static partial class IndexCodecMigrator
         }
     }
 
+    /// <summary>Whether something in the index could not be read. A folder without any index has nothing to read.</summary>
+    private static bool HasUnreadableFiles(IndexCodecMigrationPlan plan)
+        => plan.Issues.Any(issue => issue.Severity == IndexCheckSeverity.Error &&
+            (issue.Code != IndexCheckIssueCodes.NoCommitFile || plan.Inventory.OrphanFiles.Count > 0));
+
     private static IndexCodecMigrationResult MigrateCore(
         MMapDirectory directory,
         IndexCodecMigrationOptions options,
@@ -138,7 +143,8 @@ public static partial class IndexCodecMigrator
         {
             return new IndexCodecMigrationResult
             {
-                Succeeded = true,
+                // A file that cannot be read has no action either, so an empty plan is not always a finished one.
+                Succeeded = recoveredPublication || !options.ValidateBeforeMigration || !HasUnreadableFiles(plan),
                 DryRun = false,
                 SourceDirectory = directory.DirectoryPath,
                 StagingDirectory = options.StagingDirectory,

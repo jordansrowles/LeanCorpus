@@ -660,6 +660,14 @@ public static partial class IndexFormatInspector
                 false));
         }
 
+        // Only a version above this build's says that a newer build wrote the file.
+        CodecFileErrorCode? errorCode = version switch
+        {
+            null => CodecFileErrorCode.InvalidMagic,
+            > CompoundFileWriter.Version => CodecFileErrorCode.UnsupportedFrameVersion,
+            CompoundFileWriter.Version => null,
+            _ => CodecFileErrorCode.UnsupportedFormatVersion,
+        };
         inventory = new CodecFileInventory
         {
             FileName = fileName,
@@ -684,7 +692,7 @@ public static partial class IndexFormatInspector
             PhysicalFileName = physicalFileName,
             CompoundFileName = null,
             IsKnownFormat = true,
-            ErrorCode = isSupported ? null : CodecFileErrorCode.UnsupportedFrameVersion
+            ErrorCode = errorCode
         };
         return true;
     }
