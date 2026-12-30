@@ -228,8 +228,8 @@ public sealed class AuditPublisherTests
         clock.Advance(TimeSpan.FromDays(5));
         await using JsonlAuditPublisher server = new(options, time: clock);
         await server.StartAsync(Ct);
-        await WaitUntilAsync(() => new AuditLogReader(options).ReadRecent(100).Count == 10);
         await server.StopAsync(Ct);
+        Assert.Equal(10, new AuditLogReader(options).ReadRecent(100).Count);
         Assert.Equal(Enumerable.Range(35, 5).Reverse().Select(static day => $"day {day}"),
             new AuditLogReader(options).ReadRecent(100, new AuditQuery(Subject: "user:admin")).Select(static record => record.Detail));
         foreach (string file in Directory.GetFiles(scope.Audit))
@@ -244,7 +244,89 @@ public sealed class AuditPublisherTests
         clock.Advance(TimeSpan.FromDays(100));
         await using JsonlAuditPublisher later = new(options, time: clock);
         await later.StartAsync(Ct);
-        await WaitUntilAsync(() => Directory.GetFiles(scope.Audit).Length == 0);
+        Assert.Empty(Directory.GetFiles(scope.Audit));
+    }
+
+    [Fact]
+    public async Task ARemovalThatFailedIsTriedAgainAMinuteLater()
+    {
+        using AuditDirectoryScope scope = new();
+        LeanCorpusSecurityOptions options = new() { SystemRoot = scope.Root, AuditRetention = TimeSpan.FromDays(10) };
+        TestClock clock = new();
+        await using JsonlAuditPublisher publisher = new(options, time: clock);
+        await publisher.PublishSecurityEventAsync(OperationKind.ManageSecurity, s_administrator, true, null, "old", Ct);
+        await publisher.PublishSecurityEventAsync(OperationKind.SignIn, CallerIdentity.Anonymous, false, "invalid_credentials", "old", Ct);
+        clock.Advance(TimeSpan.FromDays(11));
+
+        // The log cannot be replaced, as on Windows while somebody reads it.
+        string blocked = Path.Combine(scope.Audit, "trimmed.tmp");
+        Directory.CreateDirectory(blocked);
+        await publisher.StartAsync(Ct);
+        Assert.Equal(2, new AuditLogReader(options).ReadRecent(10).Count);
+        Directory.Delete(blocked);
+        clock.Advance(TimeSpan.FromSeconds(59));
+        Assert.Equal(2, new AuditLogReader(options).ReadRecent(10).Count);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Empty(new AuditLogReader(options).ReadRecent(10));
+    }
+
+    [Fact]
+    public async Task OneFileThatCannotBeRemovedDoesNotStopTheOthersAndIsTriedAgain()
+    {
+        using AuditDirectoryScope scope = new();
+        LeanCorpusSecurityOptions options = new() { SystemRoot = scope.Root, AuditRetention = TimeSpan.FromDays(10) };
+        TestClock clock = new();
+        await using JsonlAuditPublisher publisher = new(options, time: clock);
+        await publisher.PublishSecurityEventAsync(OperationKind.ManageSecurity, s_administrator, true, null, "old", Ct);
+        clock.Advance(TimeSpan.FromDays(11));
+
+        // Two older files that still hold an expired record. Nobody can open the newer one, which comes first.
+        string active = Path.Combine(scope.Audit, "audit.jsonl");
+        string free = AuditFileSet.SignedIn.RotatedPath(scope.Audit, clock.GetUtcNow() - TimeSpan.FromDays(2));
+        string busy = AuditFileSet.SignedIn.RotatedPath(scope.Audit, clock.GetUtcNow() - TimeSpan.FromDays(1));
+        File.Copy(active, free);
+        File.Copy(active, busy);
+        FileStream? block = null;
+        if (OperatingSystem.IsWindows())
+            block = new FileStream(busy, FileMode.Open, FileAccess.Read, FileShare.None);
+        else
+            File.SetUnixFileMode(busy, UnixFileMode.None);
+
+        await publisher.StartAsync(Ct);
+        Assert.Equal([busy], Directory.GetFiles(scope.Audit));
+
+        if (OperatingSystem.IsWindows())
+            await block!.DisposeAsync();
+        else
+            File.SetUnixFileMode(busy, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Empty(Directory.GetFiles(scope.Audit));
+    }
+
+    [Fact]
+    public async Task AReaderOfTheLogOnlyDelaysTheRemoval()
+    {
+        using AuditDirectoryScope scope = new();
+        LeanCorpusSecurityOptions options = new() { SystemRoot = scope.Root, AuditRetention = TimeSpan.FromDays(10) };
+        TestClock clock = new();
+        await using JsonlAuditPublisher publisher = new(options, time: clock);
+        foreach (string detail in new[] { "old", "kept" })
+        {
+            await publisher.PublishSecurityEventAsync(OperationKind.ManageSecurity, s_administrator, true, null, detail, Ct);
+            await publisher.PublishSecurityEventAsync(OperationKind.SignIn, CallerIdentity.Anonymous, false, "invalid_credentials", detail, Ct);
+            clock.Advance(TimeSpan.FromDays(8));
+        }
+
+        string active = Path.Combine(scope.Audit, "audit.jsonl");
+        await using (new FileStream(active, FileMode.Open, FileAccess.Read, OperatingSystem.IsWindows() ? FileShare.Read : FileShare.ReadWrite | FileShare.Delete))
+        {
+            await publisher.StartAsync(Ct);
+            Assert.DoesNotContain("old", await File.ReadAllTextAsync(Path.Combine(scope.Audit, "unauthenticated.jsonl"), Ct), StringComparison.Ordinal);
+        }
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await publisher.StopAsync(Ct);
+        Assert.Equal(["kept", "kept"], new AuditLogReader(options).ReadRecent(10).Select(static record => record.Detail));
     }
 
     [Fact]
@@ -337,13 +419,58 @@ public sealed class AuditPublisherTests
 
     private static readonly CallerIdentity s_administrator = new("user:admin", null, [LeanCorpusRoles.Administrator], true);
 
+    /// <summary>Time that only moves when a test says so. A timer that is due runs before <see cref="Advance"/> returns.</summary>
     private sealed class TestClock : TimeProvider
     {
+        private readonly List<Timer> _timers = [];
         private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
         public override DateTimeOffset GetUtcNow() => _now;
 
-        public void Advance(TimeSpan time) => _now += time;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Timer timer = new(this, () => callback(state));
+            _timers.Add(timer);
+            timer.Change(dueTime, period);
+            return timer;
+        }
+
+        public void Advance(TimeSpan time)
+        {
+            _now += time;
+            foreach (Timer timer in _timers)
+                timer.RunIfDue();
+        }
+
+        private sealed class Timer(TestClock clock, Action run) : ITimer
+        {
+            private DateTimeOffset? _due;
+            private TimeSpan _period;
+
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                _due = dueTime == Timeout.InfiniteTimeSpan ? null : clock._now + dueTime;
+                _period = period;
+                RunIfDue();
+                return true;
+            }
+
+            public void RunIfDue()
+            {
+                if (_due is not { } due || due > clock._now)
+                    return;
+                _due = _period == Timeout.InfiniteTimeSpan ? null : clock._now + _period;
+                run();
+            }
+
+            public void Dispose() => _due = null;
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
     }
 
     private sealed class AuditDirectoryScope : IDisposable

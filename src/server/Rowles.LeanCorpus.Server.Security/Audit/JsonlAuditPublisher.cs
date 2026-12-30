@@ -48,6 +48,9 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
     private static readonly System.Diagnostics.Metrics.Counter<long> WriteFailureCounter = Meter.CreateCounter<long>("leancorpus.server.audit.write_failures", "{failure}", "Failed audit writes.");
     private static readonly TimeSpan MaximumRetryDelay = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ExpiryInterval = TimeSpan.FromHours(1);
+
+    // On Windows a file cannot be replaced while somebody reads it, which does not take long.
+    private static readonly TimeSpan ExpiryRetryInterval = TimeSpan.FromMinutes(1);
     private readonly string _directory;
     private readonly Lock _statusGate = new();
     private AuditWriterStatus _status = new(0, 0, null, null);
@@ -103,8 +106,12 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
     public Task StartAsync(CancellationToken cancellationToken)
     {
         _writer ??= Task.Run(WriteLoopAsync, CancellationToken.None);
-        if (_options.AuditRetention > TimeSpan.Zero)
-            _expiry ??= _time.CreateTimer(static state => ((JsonlAuditPublisher)state!).RemoveExpired(), this, TimeSpan.Zero, ExpiryInterval);
+        if (_options.AuditRetention > TimeSpan.Zero && _expiry is null)
+        {
+            // The timer starts once it is in its field, because a removal that fails changes it.
+            _expiry = _time.CreateTimer(static state => ((JsonlAuditPublisher)state!).RemoveExpiredOnTimer(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            _expiry.Change(TimeSpan.Zero, ExpiryInterval);
+        }
         return Task.CompletedTask;
     }
 
@@ -162,8 +169,7 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
     {
         if (_options.AuditRetention > TimeSpan.Zero && _time.GetUtcNow() >= _nextInlineExpiry)
         {
-            _nextInlineExpiry = _time.GetUtcNow() + ExpiryInterval;
-            RemoveExpired();
+            _nextInlineExpiry = _time.GetUtcNow() + (RemoveExpired() ? ExpiryInterval : ExpiryRetryInterval);
         }
         try
         {
@@ -377,37 +383,60 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
 
     private string TrimmedPath => Path.Combine(_directory, "trimmed.tmp");
 
-    /// <summary>Removes records older than <see cref="LeanCorpusSecurityOptions.AuditRetention"/>. What fails is tried again the next time.</summary>
-    private void RemoveExpired()
+    private void RemoveExpiredOnTimer()
+    {
+        if (!RemoveExpired())
+            _expiry?.Change(ExpiryRetryInterval, ExpiryInterval);
+    }
+
+    /// <summary>
+    /// Removes records older than <see cref="LeanCorpusSecurityOptions.AuditRetention"/>. Returns false when a file could not
+    /// be changed. The others are done all the same.
+    /// </summary>
+    private bool RemoveExpired()
     {
         DateTimeOffset oldest = _time.GetUtcNow() - _options.AuditRetention;
+        bool complete = true;
         foreach (AuditFileSet files in AuditFileSet.All)
         {
-            try
+            lock (_fileGate)
             {
-                lock (_fileGate)
-                {
-                    File.Delete(TrimmedPath);
-                    foreach (string rotated in files.RotatedFiles(_directory))
-                    {
-                        if (files.RotatedAt(rotated) < oldest)
-                            File.Delete(rotated);
-                        else
-                            RemoveExpired(rotated, oldest);
-                    }
-                    RemoveExpired(files.ActivePath(_directory), oldest);
-                }
+                string[] rotatedFiles = [];
+                complete &= TryRemove(() => rotatedFiles = files.RotatedFiles(_directory));
+                foreach (string rotated in rotatedFiles)
+                    complete &= TryRemove(() => RemoveExpired(rotated, oldest, files.RotatedAt(rotated) < oldest));
+                complete &= TryRemove(() => RemoveExpired(files.ActivePath(_directory), oldest, isExpired: false));
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                _logger?.LogWarning(exception, "Audit records older than {Retention} could not all be removed; this is tried again.", _options.AuditRetention);
-            }
+        }
+        return complete;
+    }
+
+    private bool TryRemove(Action remove)
+    {
+        try
+        {
+            remove();
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger?.LogWarning(exception, "Audit records older than {Retention} could not all be removed; this is tried again.", _options.AuditRetention);
+            return false;
         }
     }
 
-    /// <summary>Writes the file again without its expired records, which are at the start.</summary>
-    private void RemoveExpired(string path, DateTimeOffset oldest)
+    /// <summary>
+    /// Deletes a file that holds only expired records. Another one is written again without them: they are at its start.
+    /// </summary>
+    private void RemoveExpired(string path, DateTimeOffset oldest, bool isExpired)
     {
+        File.Delete(TrimmedPath);
+        if (isExpired)
+        {
+            File.Delete(path);
+            return;
+        }
+
         long length;
         using (FileStream? source = AuditLineReader.TryOpen(path))
         {
