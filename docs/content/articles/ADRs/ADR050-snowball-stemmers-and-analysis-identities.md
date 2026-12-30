@@ -4,7 +4,7 @@ title: "Snowball stemmers and analysis identities"
 date: 2026-11-20
 status: Accepted
 version-added: v4.0.0
-last-updated: 2026-12-01
+last-updated: 2026-12-30
 summary: "The nine Snowball-language stemmers are generated from pinned official Snowball 3.2.0 sources and must match the reference exactly. Each default language pipeline has an identity that changes exactly when its output can change, and the factory can replace or remove a language's stemmer."
 areas: [analysis, stemmers, devops]
 relates-to: [ADR021]
@@ -124,4 +124,4 @@ no output change ships under an old identity.
 | 2026-11-21 | Amended | Corrected the pre-4.0 output claim; identities are recorded and enforced per index (ADR051). | `#131` |
 | 2026-11-22 | Amended | Rowles-line versions follow the pre-4.0 output eras; the code hash covers the runtime; the fingerprint corpus is pinned; added `--code-only`; `sk` is `0.2.0`. | `#131` |
 | 2026-12-01 | Amended | Added `th`, `lo`, `my` and `km` at `0.1.0`, and lexicon pipeline entries whose identity appends the registered lexicon's. | `#142` |
-| 2026-12-30 | Amended | `ko` is `0.4.0`: ideographs after a word are bigrammed. The fingerprint corpus has a line of mixed Korean text, because the old corpus could not show this change. `ko-lexicon` keeps `0.1.0`: its output over the old corpus is unchanged, so only its fingerprint was recorded again. | |
+| 2026-12-30 | Amended | `ko` is `0.4.0`: ideographs after a word are bigrammed. The fingerprint corpus has a line of mixed Korean text, because the old corpus could not show this change. `ko-lexicon` keeps `0.1.0`: its output over the old corpus is unchanged, so only its fingerprint was recorded again. | `#217` |
