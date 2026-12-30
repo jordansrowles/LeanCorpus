@@ -164,14 +164,28 @@ public sealed class TextFoldingTests
 
     #region Every character
 
+    /// <summary>
+    /// The accent filter and <see cref="string.Normalize()"/> use the Unicode data of .NET and of the operating system,
+    /// which have no rules for characters that are newer than they are. Windows has older data than most Linux systems.
+    /// </summary>
+    private static bool IsKnownToTheSystem(int character, int combiningClass, string decomposition)
+    {
+        if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.OtherNotAssigned)
+            return false;
+        string letter = char.ConvertFromUtf32(character);
+        if (decomposition.Length > 0 && !decomposition.StartsWith('<'))
+            return letter.Normalize(NormalizationForm.FormD) != letter;
+        // U+0345 has the highest class, so every other mark with a class moves in front of it.
+        return combiningClass is 0 or 240 || !$"a\u0345{letter}".IsNormalized(NormalizationForm.FormD);
+    }
+
     [Fact(DisplayName = "Text folding: accents only gives the terms of the accent filter for every character")]
     public void AccentsOnly_EqualsAccentFoldingFilter()
     {
         var differences = new List<string>();
-        foreach (var (character, category, _, _) in UnicodeFiles.ReadCharacters())
+        foreach (var (character, category, combiningClass, decomposition) in UnicodeFiles.ReadCharacters())
         {
-            // The filter uses the Unicode data of .NET, which has no rules for characters that it does not know yet.
-            if (category == "Cs" || CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.OtherNotAssigned)
+            if (category == "Cs" || !IsKnownToTheSystem(character, combiningClass, decomposition))
                 continue;
             string letter = char.ConvertFromUtf32(character);
             foreach (string text in new[] { letter, "a" + letter, "a\u0323" + letter + "\u0301" })
@@ -217,7 +231,7 @@ public sealed class TextFoldingTests
     public void RandomText_FoldsTheSameInEveryForm()
     {
         int[] special = [.. UnicodeFiles.ReadCharacters()
-            .Where(static each => (each.Category[0] == 'M' || each.Decomposition.Length > 0) && CharUnicodeInfo.GetUnicodeCategory(each.Character) != UnicodeCategory.OtherNotAssigned)
+            .Where(static each => (each.Category[0] == 'M' || each.Decomposition.Length > 0) && IsKnownToTheSystem(each.Character, each.Class, each.Decomposition))
             .Select(static each => each.Character)];
         int[] marks = [.. special.Where(static each => CharUnicodeInfo.GetUnicodeCategory(each) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark)];
         string[] letters = ["a", "u", "e", "o", "ß", "ø", "я", "и", "ς", "α", "م", "ש", "ก", "ड", "カ", "ᄀ", "ᅡ", "ᆨ", "가"];
