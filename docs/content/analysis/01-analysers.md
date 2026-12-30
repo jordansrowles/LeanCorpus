@@ -203,6 +203,39 @@ A custom stemmer must implement `IShareableSpanStemmer` (safe to share) or
 `IThreadLocalSpanStemmer` (cloned per owner). Any other stemmer makes analysis throw
 `InvalidOperationException`, as with `LanguageAnalyser`.
 
+### Registering your own analyser
+
+`AnalyserFactory.Register` gives an analyser of your own a name, so `Create` accepts it like a
+language. That helps when the name comes from configuration:
+
+```csharp
+AnalyserFactory.Register("products", "myapp/products/1", () => new Analyser(
+    new Tokeniser(), new LowercaseFilter(), new TextFoldingFilter(TextFolding.General)));
+
+var products = AnalyserFactory.Create("products");
+```
+
+The second argument is the [identity](#analysis-identities-and-reindexing) of its output. Change it
+whenever the output can change, and an index with the old terms refuses the new analyser. Register
+once, before you open an index. The registration lasts for the life of the process, and
+`AnalyserFactory.RegisteredAnalysers` lists the names.
+
+Mistakes that could mix two analyses in one index are refused:
+
+| Registration | Result |
+| --- | --- |
+| The same name and identity again | Nothing happens, and the first function stays |
+| The same name with another identity | `InvalidOperationException` |
+| An identity that another name has | `InvalidOperationException` |
+| A name that stands for a built-in language, or `standard` or `keyword` | `ArgumentException` |
+| An identity that starts with `rowles-analysis/` | `ArgumentException` |
+| The function returns an analyser that declares another identity | `Create` throws `InvalidOperationException` |
+
+Case does not matter in a name. A language is recognised by the part before the first hyphen, so
+`en-products` is English and `my-products` is Burmese. Write `products-en` instead. A later version
+can add a language, and a name that then stands for it is refused, so do not use a plain language
+code if you can avoid it.
+
 ### Analysis identities and reindexing
 
 `AnalyserFactory.GetDefaultAnalysisId(code)` returns an identity such as `rowles-analysis/de/3.2.0`
@@ -227,7 +260,7 @@ field whose identity would change, with `AnalysisIdentityMismatchException`. A r
 checked when the writer opens; a new field before its first analysis. An analyser without an
 identity is recorded as `unidentified`, and so is every field while writer-level character
 filters are configured. Changing between two unidentified analysers is not detected, so identify
-custom pipelines with `AnalysisIdentity.Assign`.
+custom pipelines with `AnalysisIdentity.Assign` or `AnalyserFactory.Register`.
 
 An index written before 4.0 has no recorded identities, and its analysis matches none of the 4.0
 identities, because 4.0 also keeps position gaps where stop words are removed. The writer
