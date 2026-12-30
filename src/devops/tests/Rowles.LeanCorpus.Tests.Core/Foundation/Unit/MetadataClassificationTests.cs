@@ -125,6 +125,8 @@ public sealed class MetadataClassificationTests
                                   !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             .Where(path => File.ReadAllText(path).Contains($"namespace {type.Namespace}", StringComparison.Ordinal) &&
                            Regex.IsMatch(File.ReadAllText(path), $@"\bclass\s+{Regex.Escape(type.Name)}\b"))
+            // A class can be split over several files, but only in one folder.
+            .DistinctBy(Path.GetDirectoryName)
             .SingleOrDefault();
     }
 
