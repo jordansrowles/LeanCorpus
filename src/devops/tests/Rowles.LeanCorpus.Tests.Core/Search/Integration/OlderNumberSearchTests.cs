@@ -34,7 +34,7 @@ public sealed class OlderNumberSearchTests(TestDirectoryFixture fixture) : IClas
         }
 
         using var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }))
         {
             for (int i = 0; i < Documents; i++)
             {
@@ -131,7 +131,7 @@ public sealed class OlderNumberSearchTests(TestDirectoryFixture fixture) : IClas
     {
         string path = Path.Combine(fixture.Path, "older-repeated");
         using var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             for (int i = 0; i < 20; i++)
             {
@@ -181,7 +181,7 @@ public sealed class OlderNumberSearchTests(TestDirectoryFixture fixture) : IClas
     {
         string path = Path.Combine(fixture.Path, "kinds-" + field);
         using var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var document = new LeanDocument();
             document.Add(new NumericField("price", 1.5));
@@ -208,6 +208,8 @@ public sealed class OlderNumberSearchTests(TestDirectoryFixture fixture) : IClas
     public void FieldExists_ForEachKind()
     {
         string path = Path.Combine(fixture.Path, "exists");
+        var schema = new IndexSchema { DefaultUsage = FieldUsage.Sort | FieldUsage.Facet }
+            .Add(new FieldMapping("indexed", FieldType.Numeric) { Usage = FieldUsage.None });
         // Not stored where that is possible, so that only the kind itself can answer.
         (string Name, Func<IField> Create)[] kinds =
         [
@@ -218,10 +220,10 @@ public sealed class OlderNumberSearchTests(TestDirectoryFixture fixture) : IClas
             ("raw", static () => new BinaryField("raw", new byte[] { 1 })),
             ("place", static () => new VectorField("place", new float[] { 0.5f, 1 })),
             ("note", static () => new StoredField("note", "only stored")),
-            ("indexed", static () => new NumericField("indexed", 3, stored: false, boost: 1, storeDocValues: false)),
+            ("indexed", static () => new NumericField("indexed", 3, stored: false)),
         ];
         using var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = schema }))
         {
             for (int i = 0; i < 64; i++)
             {

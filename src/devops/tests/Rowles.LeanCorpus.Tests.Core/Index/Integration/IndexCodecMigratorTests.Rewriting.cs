@@ -69,7 +69,8 @@ public sealed partial class IndexCodecMigratorTests
         }
         string expected = DescribePositions(path);
         Assert.Contains("every 299: 0=299 1= ", expected);
-        DowngradeVersionByte(path, "*.pos", 0);
+        WritePostingsOfVersion4(path);
+        Assert.Equal(expected, DescribePositions(path));
 
         var result = IndexCodecMigrator.Migrate(new MMapDirectory(path), new IndexCodecMigrationOptions { DryRun = false });
 
@@ -319,10 +320,82 @@ public sealed partial class IndexCodecMigratorTests
             case "*.dvn":
                 DowngradeVersionByte(path, pattern, 1);
                 break;
+            case "*.pos":
+                WritePostingsOfVersion4(path);
+                break;
             default:
                 DowngradeVersionByte(path, pattern, 0);
                 break;
         }
+    }
+
+    /// <summary>
+    /// Writes the postings of the only segment as 4.x did: documents, positions with a count for each document, and
+    /// then the record that the dictionary points to.
+    /// </summary>
+    private static void WritePostingsOfVersion4(string path)
+    {
+        OldIndexFormat.RemoveFileRecords(path);
+        string postingsPath = Assert.Single(Directory.GetFiles(path, "*.pos")), dictionaryPath = Path.ChangeExtension(postingsPath, ".dic");
+        var norms = NormsReader.Read(Path.ChangeExtension(postingsPath, ".nrm")).Norms;
+        var offsets = new Dictionary<string, long>(StringComparer.Ordinal);
+        using (var dictionary = TermDictionaryReader.Open(dictionaryPath))
+        using (var input = new IndexInput(postingsPath))
+        using (var file = new IndexOutput(postingsPath + ".old"))
+        using (var frame = CodecFileWriter.Begin(file, CodecCatalog.Default.GetFile("leancorpus.postings.data")))
+        {
+            var output = frame.Output;
+            using var blocks = new BlockPostingsWriter(output, PostingsFileHeader.V4);
+            foreach (var (term, offset) in dictionary.EnumerateAllTerms())
+            {
+                var options = PostingsTermMetadata.Read(input, offset);
+                norms.TryGetValue(term[..term.IndexOf('\0')], out byte[]? lengths);
+                var positions = new List<(int Position, byte[] Payload)[]>();
+                long start = output.Position;
+                blocks.StartTerm();
+                using (var postings = PostingsEnum.CreateWithPositions(input, offset))
+                {
+                    while (postings.MoveNext())
+                    {
+                        blocks.AddPosting(postings.DocId, postings.Freq, lengths?[postings.DocId] ?? 0);
+                        int[] places = postings.GetCurrentPositions().ToArray();
+                        var row = new (int, byte[])[places.Length];
+                        for (int i = 0; i < row.Length; i++)
+                            row[i] = (places[i], postings.GetPayload(i).ToArray());
+                        positions.Add(row);
+                    }
+                }
+
+                var metadata = blocks.FinishTerm();
+                foreach (var row in options.HasPositions ? positions : [])
+                {
+                    output.WriteVarInt(row.Length);
+                    int previous = 0;
+                    foreach (var (position, payload) in row)
+                    {
+                        output.WriteVarInt(position - previous);
+                        previous = position;
+                        if (!options.HasPayloads)
+                            continue;
+                        output.WriteVarInt(payload.Length);
+                        output.WriteBytes(payload);
+                    }
+                }
+
+                offsets.Add(term, output.Position);
+                output.WriteInt64(start);
+                output.WriteInt32(metadata.DocFreq);
+                output.WriteInt64(metadata.SkipOffset);
+                output.WriteBoolean(options.HasFreqs);
+                output.WriteBoolean(options.HasPositions);
+                output.WriteBoolean(options.HasPayloads);
+            }
+            frame.Complete();
+        }
+
+        File.Move(postingsPath + ".old", postingsPath, overwrite: true);
+        Assert.True(PatchCanonicalFormatVersion(postingsPath, PostingsFileHeader.V4));
+        TermDictionaryWriter.Write(dictionaryPath, [.. offsets.Keys], offsets);
     }
 
     /// <summary>One segment of parents with children, where the numbers include the hardest ones to keep.</summary>
@@ -333,7 +406,7 @@ public sealed partial class IndexCodecMigratorTests
         var random = new Random(20261230); // NOSONAR: S2245, repeatable test data.
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { StoreTermVectors = true });
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, StoreTermVectors = true });
         // Enough numbers for trees of several levels.
         for (int block = 0; block < 700; block++)
         {
