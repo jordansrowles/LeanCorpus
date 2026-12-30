@@ -234,7 +234,8 @@ public sealed class JsonlAuditPublisher : IAuditPublisher, IHostedService, IAsyn
     private static bool IsRead(OperationKind operation) => operation is
         OperationKind.ReadHealth or OperationKind.ReadReadiness or OperationKind.ListIndexes or OperationKind.ReadIndexMetadata
         or OperationKind.Search or OperationKind.Scan or OperationKind.Inspect or OperationKind.ReadDiagnostics or OperationKind.ReadAudit
-        or OperationKind.ReadOperations or OperationKind.ReadTelemetry;
+        or OperationKind.ReadOperations or OperationKind.ReadTelemetry or OperationKind.ReadCapabilities or OperationKind.ReadCluster
+        or OperationKind.ReadShards;
 
     private async Task WriteLoopAsync()
     {
