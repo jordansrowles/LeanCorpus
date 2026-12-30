@@ -23,9 +23,10 @@ internal static class SegmentContentValidator
         (".bkdl", IndexCheckIssueCodes.NumericIndexReadFailure, ValidateInt64Tree),
         (".pbkd", IndexCheckIssueCodes.SpatialIndexReadFailure, ValidatePackedTree),
         (".dvg", IndexCheckIssueCodes.SpatialIndexReadFailure, ValidateShapes),
+        (".pbs", IndexCheckIssueCodes.CodecSemanticValidationFailure, ValidateParents),
     ];
 
-    /// <summary>Validates norms, numeric range files and spatial trees.</summary>
+    /// <summary>Validates norms, numeric range files, spatial trees and the marks of parent documents.</summary>
     internal static void Validate(string directoryPath, SegmentInfo info, IndexCheckResult result)
         => Run(directoryPath, info, result, Checks);
 
@@ -88,6 +89,13 @@ internal static class SegmentContentValidator
             if (norms.Length != documentCount)
                 throw new InvalidDataException($"field '{field}' has norms for {norms.Length} documents, expected {documentCount}.");
         }
+    }
+
+    private static void ValidateParents(IndexInput input, int documentCount)
+    {
+        int length = ParentBitSet.ReadFrom(input).Length;
+        if (length != documentCount)
+            throw new InvalidDataException($"it marks the parents among {length} documents, expected {documentCount}.");
     }
 
     private static void ValidateEntries<T>(Dictionary<string, Dictionary<int, T>> fields, int documentCount)

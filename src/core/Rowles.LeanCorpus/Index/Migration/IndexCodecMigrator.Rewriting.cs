@@ -375,10 +375,8 @@ public static partial class IndexCodecMigrator
         // Single pass: enumerate once into memory, so the MMF handle releases
         // before the Move. Two-pass enumeration opens IndexInput twice on the
         // same file, causing LLIDX040 on Windows.
+        // Written even without a field, as in a segment without text, because every segment must have this file.
         var allFields = NormsReader.EnumerateFields(sourcePath);
-        if (allFields.Count == 0)
-            return;
-
         int maxDocCount = 0;
         foreach (var (_, normBytes, _) in allFields)
             if (normBytes.Length > maxDocCount) maxDocCount = normBytes.Length;

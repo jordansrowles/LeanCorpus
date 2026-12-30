@@ -25,7 +25,7 @@ using Rowles.LeanCorpus.Util;
 namespace Rowles.LeanCorpus.Tests.Core.Index.Migration;
 [Category(TestCategory.Integration)]
 [Area(TestArea.Index)]
-public sealed class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture>
+public sealed partial class IndexCodecMigratorTests : IClassFixture<TestDirectoryFixture>
 {
     private readonly TestDirectoryFixture _fixture;
     private readonly Dictionary<string, string[]> _content = new(StringComparer.Ordinal);
