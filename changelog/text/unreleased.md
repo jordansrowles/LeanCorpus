@@ -9,11 +9,13 @@
 ### Added
 
 - `TextFoldingFilter` makes words with and without accents the same: `cafe` finds `café`, and `ΛΟΓΟΣ` finds `λόγος`. It has presets for general use and for German, Spanish, Swedish and Finnish, and Danish and Norwegian. `TextFolding.Fold` does the same for any text. The result is the same on every system, and no built-in analyser changes. ([ed217acbe](https://github.com/jordansrowles/LeanCorpus/commit/ed217acbe120dde32250132f528f5cddf77bb0f5))
+- Greek analyser: `AnalyserFactory.Create("el")`, with `GreekStemmer` (Snowball 3.2.0) and Greek stop words. It folds the text first, so accents, capitals, the final `ς` and older spelling do not matter: `λόγος`, `ΛΟΓΟΣ` and `λόγου` find each other. Some forms, such as `βιβλίο` and `βιβλία`, still get different stems. Index Greek text again if you used another analyser. ([7919e1246](https://github.com/jordansrowles/LeanCorpus/commit/7919e1246d5674f2ce3ca514476c4c3d55907726))
 - Every built-in analyser can prepare the typed part of a wildcard or range (`ITermNormaliser`). It gives one word the letters of the index without stemming it, so `Häuser` becomes `hauser` in German. A pipeline built with `Analyser` does this with its own filters, and custom filters and stemmers can take part. No analyser version changes. ([7fd9fb65f](https://github.com/jordansrowles/LeanCorpus/commit/7fd9fb65f91fbf4ccc76a067f4978d8486285167))
 
 ### Changed
 
 - The default Korean analyser (`ko`) has a new version, `0.4.0`, because it splits text differently (see Fixed). Index Korean text again. The `LeanCorpus.Korean` pack is not affected. ([35817f894](https://github.com/jordansrowles/LeanCorpus/commit/35817f894a7f4f53d47902aada5c7c148b046831))
+- `Create("ja")` and `new JapaneseTokeniser()` without a dictionary say which package to install. ([7919e1246](https://github.com/jordansrowles/LeanCorpus/commit/7919e1246d5674f2ce3ca514476c4c3d55907726))
 
 ### Deprecated
 
