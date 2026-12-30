@@ -8,11 +8,16 @@
 
 ### Added
 
+- `TextFoldingFilter` makes words with and without accents the same: `cafe` finds `café`, and `ΛΟΓΟΣ` finds `λόγος`. It has presets for general use and for German, Spanish, Swedish and Finnish, and Danish and Norwegian. `TextFolding.Fold` does the same for any text. The result is the same on every system, and no built-in analyser changes. ([ed217acbe](https://github.com/jordansrowles/LeanCorpus/commit/ed217acbe120dde32250132f528f5cddf77bb0f5))
 - Every built-in analyser can prepare the typed part of a wildcard or range (`ITermNormaliser`). It gives one word the letters of the index without stemming it, so `Häuser` becomes `hauser` in German. A pipeline built with `Analyser` does this with its own filters, and custom filters and stemmers can take part. No analyser version changes. ([7fd9fb65f](https://github.com/jordansrowles/LeanCorpus/commit/7fd9fb65f91fbf4ccc76a067f4978d8486285167))
 
 ### Changed
 
 - The default Korean analyser (`ko`) has a new version, `0.4.0`, because it splits text differently (see Fixed). Index Korean text again. The `LeanCorpus.Korean` pack is not affected. ([35817f894](https://github.com/jordansrowles/LeanCorpus/commit/35817f894a7f4f53d47902aada5c7c148b046831))
+
+### Deprecated
+
+- `AccentFoldingFilter` is obsolete, and is removed in 3.0. `new TextFoldingFilter(TextFolding.AccentsOnly)` gives the same terms, so an index stays usable. `TextFolding.General` is better for a new index: it keeps the marks of Hindi, Thai and Japanese, where the old filter made different words equal. ([ed217acbe](https://github.com/jordansrowles/LeanCorpus/commit/ed217acbe120dde32250132f528f5cddf77bb0f5))
 
 ### Fixed
 

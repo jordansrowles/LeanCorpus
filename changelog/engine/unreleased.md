@@ -11,6 +11,7 @@
 
 ### Added
 
+- `TextFoldingFilter` makes words with and without accents the same: `cafe` finds `café`, and `ΛΟΓΟΣ` finds `λόγος`. It has presets for general use and for German, Spanish, Swedish and Finnish, and Danish and Norwegian. `TextFolding.Fold` does the same for any text. The result is the same on every system, and no built-in analyser changes. ([ed217acbe](https://github.com/jordansrowles/LeanCorpus/commit/ed217acbe120dde32250132f528f5cddf77bb0f5))
 - `SlowQueryLog` and `SearchAnalytics` have an `IncludeQueryText` setting that records what was searched for, such as `+body:run`. It is off by default, because searches can hold personal data. Without it they record the type of the query, as before, but no longer the text that a `BlockJoinQuery` or a query class of your own returns from `ToString`. ([007769e7d](https://github.com/jordansrowles/LeanCorpus/commit/007769e7dfd65dfed790381820beec3008b27482))
 - `TermVectorHighlighter` takes an analyser for texts without term vector offsets. ([5a9f41941](https://github.com/jordansrowles/LeanCorpus/commit/5a9f419412be1a04e7558da370ad0edcb8bb9dc1))
 
@@ -19,6 +20,10 @@
 - `Highlighter` and `HybridHighlighter` use the analyser that you pass them. Before, they ignored it. A snippet then takes longer, and other words are marked (see Fixed). Pass no analyser to keep the old result. ([5a9f41941](https://github.com/jordansrowles/LeanCorpus/commit/5a9f419412be1a04e7558da370ad0edcb8bb9dc1))
 - The default Korean analyser (`ko`) has a new version, `0.4.0`, because it splits text differently (see Fixed). The writer refuses to add documents to an index with `ko` fields from an earlier version. Rebuild that index, or set `AcceptAnalysisIdentityChanges` to keep its terms. The `LeanCorpus.Korean` pack is not affected. ([35817f894](https://github.com/jordansrowles/LeanCorpus/commit/35817f894a7f4f53d47902aada5c7c148b046831))
 - `SearchStreaming`, `SearchAsync` and `Search` with `SearchOptions` check their arguments and the query when they are called. Before, a mistake only showed when the first result was read. ([82b8892a8](https://github.com/jordansrowles/LeanCorpus/commit/82b8892a86d6110c1b8c459ce4642b31b255fa05))
+
+### Deprecated
+
+- `AccentFoldingFilter` is obsolete, and is removed in 5.0. `new TextFoldingFilter(TextFolding.AccentsOnly)` gives the same terms, so an index stays usable. `TextFolding.General` is better for a new index: it keeps the marks of Hindi, Thai and Japanese, where the old filter made different words equal. ([ed217acbe](https://github.com/jordansrowles/LeanCorpus/commit/ed217acbe120dde32250132f528f5cddf77bb0f5))
 
 ### Fixed
 
