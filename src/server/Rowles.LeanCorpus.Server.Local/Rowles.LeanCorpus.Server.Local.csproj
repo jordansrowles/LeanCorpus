@@ -31,6 +31,10 @@
     <ProjectReference Include="../Rowles.LeanCorpus.Server.Grpc/Rowles.LeanCorpus.Server.Grpc.csproj" />
     <ProjectReference Include="../Rowles.LeanCorpus.Server.Security/Rowles.LeanCorpus.Server.Security.csproj" />
     <ProjectReference Include="../Rowles.LeanCorpus.Server.Studio/Rowles.LeanCorpus.Server.Studio.csproj" />
+    <ProjectReference Include="../../core/langs/Rowles.LeanCorpus.Chinese/Rowles.LeanCorpus.Chinese.csproj" />
+    <ProjectReference Include="../../core/langs/Rowles.LeanCorpus.Japanese/Rowles.LeanCorpus.Japanese.csproj" />
+    <ProjectReference Include="../../core/langs/Rowles.LeanCorpus.Korean/Rowles.LeanCorpus.Korean.csproj" />
+    <ProjectReference Include="../../core/langs/Rowles.LeanCorpus.SouthEastAsian/Rowles.LeanCorpus.SouthEastAsian.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="\" />

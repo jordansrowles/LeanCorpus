@@ -33,3 +33,11 @@ TopDocs hits = lease.Searcher.Search(query, 10);
 - Looking an index up never creates one unless its definition says so.
 - Indexes defined while the application runs open and close through `ILeanCorpusIndexFactory`.
 - Disposing the service provider closes every index after its operations and searcher leases are released.
+
+## Language packs
+
+```csharp
+services.AddLeanCorpusLexicon(JapaneseLexiconPack.LanguageCode, JapaneseLexiconPack.Open, JapaneseLexiconPack.Identity);
+```
+
+The dictionary comes with the language pack, such as `LeanCorpus.Japanese`, and loads when the language is first used.

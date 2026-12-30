@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Index;
 
 namespace Rowles.LeanCorpus.DependencyInjection.Internal;
@@ -18,6 +19,9 @@ internal sealed class LeanCorpusIndexRegistry : ILeanCorpusIndexProvider, ILeanC
     {
         ArgumentNullException.ThrowIfNull(indexes);
         _registered = indexes.Snapshot();
+        // Before any index opens, because opening one creates its analysers.
+        foreach (LanguageLexicon lexicon in indexes.Lexicons.Values)
+            AnalyserFactory.UseLexiconOnDemand(lexicon);
     }
 
     public IReadOnlyCollection<string> Names => _registered.Keys;

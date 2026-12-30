@@ -6,7 +6,8 @@
   -->
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)LexiconPackResource.cs" Link="LexiconPackResource.cs" />
-    <None Include="licences/**" Pack="true" PackagePath="licences/" />
+    <!-- An application that ships a pack ships its licence too. -->
+    <None Include="licences/**" Pack="true" PackagePath="licences/" Link="licences/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="README.md" Pack="true" PackagePath="/" />
     <None Include="$(MSBuildThisFileDirectory)../../../LICENCE" Pack="true" PackagePath="/" />
   </ItemGroup>

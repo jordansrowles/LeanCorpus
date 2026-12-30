@@ -1,10 +1,13 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Rowles.LeanCorpus.Server.Client;
+using Rowles.LeanCorpus.Server.Security;
+using Rowles.LeanCorpus.Server.Security.Models;
 
 namespace Rowles.LeanCorpus.Server.Integration.Tests;
 
@@ -69,6 +72,95 @@ public sealed class ReferenceHostListenerTests
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task EveryLanguagePackWorksInTheShippedHost()
+    {
+        // Text, the words the pack finds in it, and one of them to search for.
+        (string Code, string Text, string[] Words, string Query)[] languages =
+        [
+            ("zh", "我来到北京清华大学", ["来到", "北京", "清华大学"], "北京"),
+            ("ja", "私は東京大学の学生です", ["東京大学", "学生"], "学生"),
+            ("ko", "가곡역에서 친구를", ["가곡", "역", "친구"], "친구"),
+            ("th", "ภาษาไทยเป็นภาษาราชการ", ["ภาษา", "ไทย", "เป็น", "ภาษา", "ราชการ"], "ไทย"),
+            ("lo", "ໝາຈອກທີ່ວ່ອງໄວ", ["ໝາຈອກ", "ທີ່", "ວ່ອງໄວ"], "ວ່ອງໄວ"),
+            ("my", "ကလေးများကြည့်နေကြသည်", ["ကလေး", "များ", "ကြည့်", "နေ", "ကြ", "သည်"], "ကြည့်"),
+            ("km", "ក្មេងមើលបង្អួច", ["ក្មេង", "មើល", "បង្អួច"], "មើល"),
+        ];
+        string root = RepositoryTemporaryStorage.NewPath("server-tests", "reference-host-languages-");
+        Directory.CreateDirectory(root);
+        string data = Path.Combine(root, "data");
+        // The key goes into the store before the host reads it.
+        (CreatedApiKey? key, string? error) = new LeanCorpusSecurityService(new LeanCorpusSecurityOptions { SystemRoot = Path.Combine(data, "system") })
+            .CreateApiKey("languages", LeanCorpusRoles.Administrator, "test");
+        Assert.True(key is not null, error);
+        int port = FreePort();
+        using Process host = Start(root,
+            $"--LeanCorpus:DataRoot={data}",
+            $"--LeanCorpus:Listeners:0=http://127.0.0.1:{port}",
+            $"--LeanCorpus:GrpcListeners:0=http://127.0.0.1:{FreePort()}");
+        try
+        {
+            using HttpClient client = new() { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "ApiKey " + key.Key);
+            await WaitForHealthAsync(client, host);
+
+            using JsonDocument capabilities = await SendAsync(client, HttpMethod.Get, "/v1/capabilities", null);
+            string[] offered = [.. capabilities.RootElement.GetProperty("value").GetProperty("analysers").EnumerateArray().Select(static name => name.GetString()!)];
+            Assert.Empty(languages.Select(static language => language.Code).Except(offered));
+
+            foreach ((string code, string text, string[] words, string query) in languages)
+            {
+                using JsonDocument analysed = await SendAsync(client, HttpMethod.Post, "/v1/analyse", new { text, analyser = code });
+                Assert.Equal(words, analysed.RootElement.GetProperty("value").GetProperty("tokens").EnumerateArray().Select(static token => token.GetProperty("term").GetString()));
+
+                string index = "text-" + code;
+                await SendAsync(client, HttpMethod.Put, "/v1/indices/" + index, new
+                {
+                    indexName = index,
+                    schema = new
+                    {
+                        fields = new[] { new { name = "body", type = 0, indexed = true, stored = true, multiValued = false, analyser = code } },
+                        analysis = new Dictionary<string, object>()
+                    },
+                    topology = new { shardCount = 1, replicaCount = 0 },
+                    settings = new { defaultField = "body" }
+                });
+                await SendAsync(client, HttpMethod.Post, $"/v1/indices/{index}/documents:bulk", new
+                {
+                    indexName = index,
+                    operations = new[] { new { kind = 0, documentId = "one", document = new { body = text } } },
+                    refresh = true
+                });
+                using JsonDocument found = await SendAsync(client, HttpMethod.Post, $"/v1/indices/{index}/search", new { query = new { kind = "match", field = "body", text = query }, size = 5 });
+                Assert.Equal("one", Assert.Single(found.RootElement.GetProperty("value").GetProperty("hits").EnumerateArray()).GetProperty("documentId").GetString());
+            }
+        }
+        finally
+        {
+            Stop(host);
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void TheShippedHostCarriesTheLicencesOfItsLanguagePacks()
+    {
+        string licences = Path.Combine(Path.GetDirectoryName(HostAssembly())!, "licences");
+        Assert.Equal(
+            ["icu-LICENSE.txt", "jieba-LICENSE.txt", "mecab-ko-dic-AUTHORS.txt", "mecab-ko-dic-COPYING.txt", "mecab-naist-jdic-COPYING.txt"],
+            Directory.GetFiles(licences).Select(static file => Path.GetFileName(file)).Order(StringComparer.Ordinal));
+    }
+
+    private static async Task<JsonDocument> SendAsync(HttpClient client, HttpMethod method, string path, object? value)
+    {
+        using HttpRequestMessage request = new(method, path) { Content = value is null ? null : JsonContent.Create(value) };
+        using HttpResponseMessage response = await client.SendAsync(request, Ct);
+        string body = await response.Content.ReadAsStringAsync(Ct);
+        Assert.True(response.IsSuccessStatusCode, $"{method} {path} returned {(int)response.StatusCode}: {body}");
+        return JsonDocument.Parse(body);
     }
 
     [Fact]

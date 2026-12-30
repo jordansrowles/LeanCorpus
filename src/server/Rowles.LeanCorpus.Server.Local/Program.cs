@@ -42,6 +42,7 @@ builder.Services
         options.DataRoot = dataRoot;
     })
     .AddLeanCorpusOptions(builder.Configuration.GetSection("LeanCorpus"))
+    .AddLanguagePacks()
     .AddLeanCorpusServerAspNetCore()
     .AddLeanCorpusServerSecurity(dataRoot, options => builder.Configuration.GetSection(LeanCorpusSecurityOptions.SectionName).Bind(options))
     .AddLeanCorpusStudio();

@@ -304,8 +304,10 @@ public sealed class AuditPublisherTests
         Directory.CreateDirectory(scope.Audit);
         string older = Path.Combine(scope.Audit, "audit-20260101T000000000Z.jsonl");
         await File.WriteAllTextAsync(older, string.Empty, Ct);
-        await using JsonlAuditPublisher publisher = new(new LeanCorpusSecurityOptions { SystemRoot = scope.Root });
+        // Kept however old it is, so that its permissions can be checked.
+        await using JsonlAuditPublisher publisher = new(new LeanCorpusSecurityOptions { SystemRoot = scope.Root, AuditRetention = TimeSpan.Zero });
         await publisher.PublishSecurityEventAsync(OperationKind.ManageSecurity, s_administrator, true, null, null, Ct);
+        Assert.True(File.Exists(older));
 
         if (OperatingSystem.IsWindows())
         {

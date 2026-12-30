@@ -1,6 +1,7 @@
 using Rowles.LeanCorpus.Server.Core.Runtime;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using System.Collections.Frozen;
+using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Server.Core.Analysis;
 using Rowles.LeanCorpus.Server.Core.Relevance;
 
@@ -8,11 +9,28 @@ namespace Rowles.LeanCorpus.Server.Core.Schema;
 
 internal static class IndexSchemaValidator
 {
-    internal static readonly FrozenSet<string> BuiltInAnalysers = new[]
+    private static readonly FrozenSet<string> s_builtInAnalysers = new[]
     {
-        "standard", "keyword", "en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar", "zh", "ja", "ko", "sk",
+        "standard", "keyword", "en", "fr", "de", "es", "it", "pt", "nl", "ru", "ar", "ko", "sk",
         "el", "cs", "pl", "hu", "ro", "sv", "da", "no", "nb", "nn", "fi"
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    // Written without spaces between words. Korean has spaces, so it also works without its lexicon.
+    private static readonly FrozenSet<string> s_lexiconAnalysers =
+        new[] { "zh", "ja", "th", "lo", "my", "km" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The built-in analysers this host can use. The languages that need a lexicon count once theirs is registered.</summary>
+    internal static IEnumerable<string> BuiltInAnalysers => s_builtInAnalysers.Concat(s_lexiconAnalysers.Where(HasLexicon));
+
+    internal static bool IsBuiltInAnalyser(string name) =>
+        s_builtInAnalysers.Contains(name) || (s_lexiconAnalysers.Contains(name) && HasLexicon(name));
+
+    /// <summary>Explains why an analyser name cannot be used, when the reason is a language without its lexicon.</summary>
+    internal static string? MissingLexicon(string name) => s_lexiconAnalysers.Contains(name) && !HasLexicon(name)
+        ? $"Analyser '{name}' needs a lexicon, and this host has none for it. Add the LeanCorpus language pack and register it with AddLeanCorpusLexicon."
+        : null;
+
+    private static bool HasLexicon(string code) => AnalyserFactory.GetLexicon(code) is not null;
 
     internal static void Validate(IndexSchema schema, IndexTopologySettings topology, MutableIndexSettings? settings = null)
     {
@@ -80,8 +98,8 @@ internal static class IndexSchemaValidator
             throw new ArgumentException($"Only indexed text field '{field.Name}' may keep term vectors.", nameof(schema));
         if (field.Type != IndexFieldType.Text && field.Analyser is not null)
             throw new ArgumentException($"Only text field '{field.Name}' may define an analyser.", nameof(schema));
-        if (field.Analyser is not null && !BuiltInAnalysers.Contains(field.Analyser) && !schema.Analysis.ContainsKey(field.Analyser))
-            throw new ArgumentException($"Analyser '{field.Analyser}' for field '{field.Name}' is not defined.", nameof(schema));
+        if (field.Analyser is not null && !IsBuiltInAnalyser(field.Analyser) && !schema.Analysis.ContainsKey(field.Analyser))
+            throw new ArgumentException(MissingLexicon(field.Analyser) ?? $"Analyser '{field.Analyser}' for field '{field.Name}' is not defined.", nameof(schema));
     }
 
     private static void ValidateAnalysis(IndexSchema schema)

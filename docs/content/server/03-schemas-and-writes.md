@@ -18,7 +18,9 @@ The schema field-type values are numbers in REST JSON; `/v1/capabilities` lists 
 | 9 | GeoShape | A GeoJSON geometry object |
 | 10 | Ip | An IPv4 or IPv6 address |
 
-Text fields may name a configured analyser. Arrays require multiValued: true, except Vector fields, which are one fixed-size array. _id is generated from the operation document ID and _raw retains source JSON for bounded projection and inspection.
+Text fields may name a configured analyser, or a built-in one such as `en`. Arrays require multiValued: true, except Vector fields, which are one fixed-size array. _id is generated from the operation document ID and _raw retains source JSON for bounded projection and inspection.
+
+Chinese (`zh`), Japanese (`ja`), Thai (`th`), Lao (`lo`), Burmese (`my`) and Khmer (`km`) need a dictionary to find words. LeanCorpus.Server.Local includes all of them, and the Korean (`ko`) one, and loads each when it is first used. A host of your own offers a language once its [language pack](02-embedding.md#language-packs) is registered. The capabilities list the analysers a host can use.
 
 ## Create
 

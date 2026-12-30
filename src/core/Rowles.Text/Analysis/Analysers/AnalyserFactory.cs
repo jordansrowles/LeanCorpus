@@ -54,7 +54,28 @@ public static class AnalyserFactory
     /// <para>A language has one registered lexicon for the life of the process. Registering the
     /// same identity again does nothing; a different identity throws.</para>
     /// </remarks>
-    public static void UseLexicon(LanguageLexicon lexicon)
+    public static void UseLexicon(LanguageLexicon lexicon) => Register(lexicon, loadNow: true);
+
+    /// <summary>
+    /// Registers a lexicon as the default for its language, and loads its data only when the language is first used.
+    /// </summary>
+    /// <param name="lexicon">The lexicon.</param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="lexicon"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when a lexicon with a different identity is already registered.</exception>
+    /// <remarks>
+    /// <para>For an application that offers many languages and may use few of them, such as a server. Everything else
+    /// is as for <see cref="UseLexicon(LanguageLexicon)"/>, which loads the data at once and so reports malformed data
+    /// at registration. Here, <see cref="Create(string)"/> for the language reports it.</para>
+    /// <para>A lexicon from a file without an explicit identity is opened now, to read or compute its identity.</para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// AnalyserFactory.UseLexiconOnDemand(LanguageLexicon.FromStream("ja", JapaneseLexiconPack.Open, JapaneseLexiconPack.Identity));
+    /// </code>
+    /// </example>
+    public static void UseLexiconOnDemand(LanguageLexicon lexicon) => Register(lexicon, loadNow: false);
+
+    private static void Register(LanguageLexicon lexicon, bool loadNow)
     {
         ArgumentNullException.ThrowIfNull(lexicon);
         // Identity resolution can itself open and validate a file codec. Neither that work nor
@@ -66,7 +87,8 @@ public static class AnalyserFactory
                 return;
         }
 
-        lexicon.EnsureLoaded();
+        if (loadNow)
+            lexicon.EnsureLoaded();
         lock (LexiconLock)
         {
             // Another registration may have completed while this candidate was loading.

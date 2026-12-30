@@ -157,6 +157,11 @@ lower-casing and the language's stop words, without stemming. The registration l
 process and can be made once per language; registering the same identity again does nothing.
 Without a registration nothing changes: every existing pipeline keeps its tokens and identity.
 
+`UseLexicon` loads the data at once, so a damaged file fails at registration. To offer many languages and load only
+those that are used, call `AnalyserFactory.UseLexiconOnDemand(lexicon)`. The data then loads with the language's first
+analyser. With dependency injection, use
+[`AddLeanCorpusLexicon`](../getting-started/06-hosting.md#language-packs).
+
 Japanese needs a pack or a dictionary of your own. The engine package has no Japanese dictionary, so without one
 `Create("ja")` throws `FileNotFoundException`, unless `lexicons/japanese.jlc` is next to your application.
 

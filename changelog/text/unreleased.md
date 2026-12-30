@@ -1,5 +1,9 @@
 # Rowles.Text: unreleased (3.0.0)
 
+## Added
+
+- `AnalyserFactory.UseLexiconOnDemand` registers a language's lexicon and loads its data when the language is first used. ((LINK))
+
 ## Changed
 
 - **Breaking:** Chinese factory analysis and default identity lookup require a registered lexicon. Use `AnalyserFactory.UseLexicon`, or `CreateWithLexicon` without registration. Existing lexicon pipeline identities are unchanged; replacing the retired implicit Chinese pipeline requires reindexing or explicit acceptance of the new identity.

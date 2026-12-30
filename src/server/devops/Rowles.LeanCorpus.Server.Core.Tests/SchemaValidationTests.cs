@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Documents;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using Rowles.LeanCorpus.Server.Core.Configuration;
@@ -9,6 +10,67 @@ namespace Rowles.LeanCorpus.Server.Core.Tests;
 [Area(TestArea.Server)]
 public sealed class SchemaValidationTests
 {
+    [Fact]
+    public async Task AHostWithoutTheLexiconOfAnExistingIndexNamesBothAtStartUp()
+    {
+        string root = TemporaryRoot();
+        try
+        {
+            using (LocalServerCore server = await LocalServerCore.OpenAsync(new ServerCoreOptions { DataRoot = root }))
+            {
+                Assert.Null((await server.CreateAsync(new CreateIndexRequest(
+                    "news",
+                    new IndexSchema([new IndexFieldDefinition("body", IndexFieldType.Text, true, true, Analyser: "standard")], new Dictionary<string, AnalysisDefinition>()),
+                    new IndexTopologySettings(1, 0),
+                    new MutableIndexSettings(null, null, "body", null)))).Failure);
+            }
+            // As if a host with the Japanese pack had made it.
+            string registry = Path.Combine(root, "registry.json");
+            string made = await File.ReadAllTextAsync(registry);
+            Assert.Contains("\"standard\"", made, StringComparison.Ordinal);
+            await File.WriteAllTextAsync(registry, made.Replace("\"standard\"", "\"ja\"", StringComparison.Ordinal));
+
+            var failure = await Assert.ThrowsAsync<InvalidDataException>(async () => await LocalServerCore.OpenAsync(new ServerCoreOptions { DataRoot = root }));
+            Assert.Contains("'news'", failure.Message, StringComparison.Ordinal);
+            Assert.Contains("'ja' needs a lexicon", failure.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ALanguageWithoutItsLexiconIsNotOfferedAndIsRefusedWithTheReason()
+    {
+        // No test in this project registers a language pack.
+        string root = TemporaryRoot();
+        try
+        {
+            using LocalServerCore server = await LocalServerCore.OpenAsync(new ServerCoreOptions { DataRoot = root });
+            IReadOnlyList<string> offered = (await server.GetCapabilitiesAsync()).Value!.Analysers;
+            Assert.Contains("ko", offered);
+            foreach (string code in new[] { "zh", "ja", "th", "lo", "my", "km", "JA" })
+            {
+                Assert.DoesNotContain(code, offered);
+                ApiFailure? created = (await server.CreateAsync(new CreateIndexRequest(
+                    "language",
+                    new IndexSchema([new IndexFieldDefinition("body", IndexFieldType.Text, true, true, Analyser: code)], new Dictionary<string, AnalysisDefinition>()),
+                    new IndexTopologySettings(1, 0),
+                    new MutableIndexSettings(null, null, "body", null)))).Failure;
+                Assert.Equal("invalid_schema", created?.Code);
+                Assert.Contains("needs a lexicon", created?.Message, StringComparison.Ordinal);
+                ApiFailure? analysed = (await server.AnalyseAsync(null, new AnalyseRequest("text", Analyser: code))).Failure;
+                Assert.Equal("invalid_analyse_request", analysed?.Code);
+                Assert.Contains("needs a lexicon", analysed?.Message, StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task MultiValueAndScalarTypeRulesAreEnforcedPerOperation()
     {

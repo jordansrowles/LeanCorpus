@@ -27,4 +27,16 @@ Without AddLeanCorpusServerSecurity, Core keeps its anonymous default so that a 
 
 AddLeanCorpusServerCore configures ServerCoreOptions through IOptions and validates it when the host starts, so invalid options stop the host before any storage opens. The core opens asynchronously when the host starts and closes when it stops; resolve LocalServerCore or the service interfaces only after start. Every index opens through the shared ILeanCorpusIndexFactory from LeanCorpus.DI. To take engine settings from configuration, add `AddLeanCorpusOptions(configuration.GetSection("LeanCorpus"))`: LeanCorpus:Defaults then applies to every index the server opens, or set ServerCoreOptions.EngineProfile in code. The server's own schema, analysers, sequence tracking and refresh interval always apply. See [Index handles, dependency injection and options](../getting-started/06-hosting.md).
 
+## Language packs
+
+LeanCorpus.Server.Local registers every language pack. Your own host carries only the ones you add. Install the pack, such as `LeanCorpus.Japanese`, and register it:
+
+~~~
+builder.Services.AddLeanCorpusLexicon(JapaneseLexiconPack.LanguageCode, JapaneseLexiconPack.Open, JapaneseLexiconPack.Identity);
+~~~
+
+The dictionary is inside the package, so there is no file to deploy. Without the pack, a schema that names `zh`, `ja`, `th`, `lo`, `my` or `km` is refused. If an existing index already uses one, the host stops at start-up and names the missing language, so add the pack before you move such an index to another host. `ko` works without its pack, but splits Korean into pairs of characters instead of words.
+
+## Ownership
+
 The host owns the Core instance and its physical index handles. Do not pass IndexWriter, SearcherManager, directory or merge objects through the embedding boundary.

@@ -4,7 +4,7 @@ title: "Language packs are optional data-only packages registered through the sh
 date: 2026-12-01
 status: Accepted
 version-added: v4.1.0
-last-updated: 2026-12-12
+last-updated: 2026-12-30
 summary: "Lexicon data for Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer ships in optional packages that reference nothing; applications register a pack explicitly, its identity becomes part of the analysis identity, and MeCab-format dictionaries compile deterministically into a version 2 lattice codec."
 areas: [analysis, packaging, compatibility]
 extends: [ADR021, ADR050]
@@ -51,6 +51,12 @@ per entry, which UniDic and mecab-ko-dic cannot use.
    happen outside the registry lock, with registration rechecked before publishing the candidate.
    Files stay supported, which is
    how UniDic is used.
+   From Core 5.0 and Text 3.0, `UseLexiconOnDemand` registers without loading. The data loads, and
+   is validated, when the language's first analyser is created. `AddLeanCorpusLexicon` in
+   `LeanCorpus.DI` registers this way before any index opens. Community Server's reference host
+   registers all four packs like this, because loading them all at start takes about 0.6 seconds and
+   100 MB of working set. The Server offers `zh`, `ja`, `th`, `lo`, `my` and `km` only when their
+   lexicon is registered. Server packages other than `Server.Local` do not reference a pack.
 3. **The lexicon is part of the identity.** With a lexicon, a language's pipeline is
    `rowles-analysis/<code>-lexicon/<version>+<lexicon identity>`. The `<code>-lexicon` entries live
    in `analysis-versions.json` (kind `lexicon`), fingerprinted over small test lexicons so the
@@ -133,3 +139,4 @@ while making every build reproducible.
 | 2026-12-01 | Proposed | Original proposal recorded. | `#142` |
 | 2026-12-04 | Accepted | Accepted for the LeanCorpus 4.1.0 and Rowles.Text 2.1.0 release, which ships the four packs at 1.0.0. | `#145` |
 | 2026-12-12 | Amended | Core 5.0 and Text 3.0 remove `ChineseLexicon`; Chinese factory analysis and default identity lookup require `UseLexicon` registration. | `535382d41` |
+| 2026-12-30 | Amended | Lexicons can load on first use, `LeanCorpus.DI` can register them, and `Server.Local` ships all four packs with their licences. | (LINK) |
