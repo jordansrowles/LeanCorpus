@@ -74,6 +74,44 @@ public sealed class ReferenceHostListenerTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARelativeDataRootLiesInTheContentRootWhereverTheHostIsStarted(bool configured)
+    {
+        string root = RepositoryTemporaryStorage.NewPath("server-tests", "reference-host-root-");
+        string content = Path.Combine(root, "content"), working = Path.Combine(root, "working");
+        Directory.CreateDirectory(content);
+        Directory.CreateDirectory(working);
+        // The host ships with "data", and reads its settings from the content root.
+        if (configured)
+            await File.WriteAllTextAsync(Path.Combine(content, "appsettings.json"), """
+                { "LeanCorpus": { "DataRoot": "data", "Security": { "SystemRoot": "private", "BootstrapUserName": "owner", "BootstrapPasswordFile": "password.txt" } } }
+                """, Ct);
+        await File.WriteAllTextAsync(Path.Combine(content, "password.txt"), "administrator password", Ct);
+        int port = FreePort();
+        using Process host = Start(working,
+            $"--contentRoot={content}",
+            $"--LeanCorpus:Listeners:0=http://127.0.0.1:{port}",
+            $"--LeanCorpus:GrpcListeners:0=http://127.0.0.1:{FreePort()}");
+        try
+        {
+            using HttpClient client = new() { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+            await WaitForHealthAsync(client, host);
+            Assert.True(Directory.Exists(Path.Combine(content, "data")));
+            string system = Path.Combine(content, configured ? "private" : Path.Combine("data", "system"));
+            Assert.True(Directory.Exists(system));
+            Assert.Equal(configured, File.Exists(Path.Combine(system, "security.json")) && (await File.ReadAllTextAsync(Path.Combine(system, "security.json"), Ct)).Contains("owner", StringComparison.Ordinal));
+            Assert.Empty(Directory.GetFileSystemEntries(working));
+        }
+        finally
+        {
+            Stop(host);
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task EveryLanguagePackWorksInTheShippedHost()
     {

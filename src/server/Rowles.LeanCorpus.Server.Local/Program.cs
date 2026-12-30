@@ -12,8 +12,9 @@ using Rowles.LeanCorpus.Server.Security.Hosting;
 using Rowles.LeanCorpus.Server.Studio;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
-string dataRoot = Path.GetFullPath(builder.Configuration["LeanCorpus:DataRoot"]
-    ?? Path.Combine(builder.Environment.ContentRootPath, "data"));
+// Relative paths in the settings start at the folder that holds the settings, wherever the host was started from.
+string FromContentRoot(string path) => string.IsNullOrWhiteSpace(path) ? path : Path.GetFullPath(path, builder.Environment.ContentRootPath);
+string dataRoot = FromContentRoot(builder.Configuration["LeanCorpus:DataRoot"] ?? "data");
 
 string[] configuredListeners = builder.Configuration.GetSection("LeanCorpus:Listeners").Get<string[]>()
     ?? ReferenceHostListeners.DefaultListeners;
@@ -40,11 +41,17 @@ builder.Services
         // Every ServerCoreOptions property binds from the LeanCorpus section; OpenAsync validates the result.
         builder.Configuration.GetSection("LeanCorpus").Bind(options);
         options.DataRoot = dataRoot;
+        options.BackupRoot = options.BackupRoot is { } backups ? FromContentRoot(backups) : null;
     })
     .AddLeanCorpusOptions(builder.Configuration.GetSection("LeanCorpus"))
     .AddLanguagePacks()
     .AddLeanCorpusServerAspNetCore()
-    .AddLeanCorpusServerSecurity(dataRoot, options => builder.Configuration.GetSection(LeanCorpusSecurityOptions.SectionName).Bind(options))
+    .AddLeanCorpusServerSecurity(dataRoot, options =>
+    {
+        builder.Configuration.GetSection(LeanCorpusSecurityOptions.SectionName).Bind(options);
+        options.SystemRoot = FromContentRoot(options.SystemRoot);
+        options.BootstrapPasswordFile = options.BootstrapPasswordFile is { } file ? FromContentRoot(file) : null;
+    })
     .AddLeanCorpusStudio();
 // Throw on malformed requests so the exception handler can answer them with the standard failure envelope.
 builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);

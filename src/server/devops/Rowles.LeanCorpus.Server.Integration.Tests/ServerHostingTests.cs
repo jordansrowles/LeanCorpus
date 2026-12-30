@@ -12,6 +12,19 @@ namespace Rowles.LeanCorpus.Server.Integration.Tests;
 [Area(TestArea.Server)]
 public sealed class ServerHostingTests
 {
+    [Theory]
+    [InlineData("null", null)]
+    [InlineData("\"\"", null)]
+    [InlineData("\"00:00:00.25\"", 250)]
+    public void TheSlowQueryLogCanBeTurnedOffInAConfigurationFile(string value, int? milliseconds)
+    {
+        using var file = new MemoryStream(System.Text.Encoding.UTF8.GetBytes($$"""{ "LeanCorpus": { "SlowQueryThreshold": {{value}} } }"""));
+        IConfiguration configuration = new ConfigurationBuilder().AddJsonStream(file).Build();
+        ServerCoreOptions options = new() { DataRoot = "unused" };
+        configuration.GetSection("LeanCorpus").Bind(options);
+        Assert.Equal(milliseconds is { } time ? TimeSpan.FromMilliseconds(time) : null, options.SlowQueryThreshold);
+    }
+
     [Fact]
     public async Task InvalidServerOptionsStopTheHostFromStarting()
     {

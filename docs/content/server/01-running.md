@@ -12,7 +12,7 @@ The dictionaries for Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer are
 
 Studio's scripts and styles are served from the static assets manifest that build and publish output carry. Run from a NuGet package cache, `LeanCorpus.Server.Local` has no manifest: REST and gRPC still start, the host logs a warning, and Studio needs a built or published host.
 
-The default listeners are http://127.0.0.1:5080 and http://[::1]:5080 for browsers, Studio and REST, and http://127.0.0.1:5081 and http://[::1]:5081 for gRPC. The gRPC listeners accept HTTP/2 only, because plain HTTP cannot negotiate HTTP/2 alongside HTTP/1.1; with HTTPS, both protocols share one listener. Indexes are stored below data/ in the host content root. Press Ctrl+C to stop the process. Set LeanCorpus:DataRoot in configuration, or pass an application argument, to select another data root.
+The default listeners are http://127.0.0.1:5080 and http://[::1]:5080 for browsers, Studio and REST, and http://127.0.0.1:5081 and http://[::1]:5081 for gRPC. The gRPC listeners accept HTTP/2 only, because plain HTTP cannot negotiate HTTP/2 alongside HTTP/1.1; with HTTPS, both protocols share one listener. Indexes are stored below data/ in the host content root. Press Ctrl+C to stop the process. Set LeanCorpus:DataRoot in configuration, or pass an application argument, to select another data root. A relative path in the settings starts at the content root, not at the folder the host was started from.
 
 For a trusted network only:
 
