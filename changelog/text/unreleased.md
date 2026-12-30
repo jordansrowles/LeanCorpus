@@ -2,7 +2,7 @@
 
 ## Added
 
-- `AnalyserFactory.UseLexiconOnDemand` registers a language's lexicon and loads its data when the language is first used. ((LINK))
+- `AnalyserFactory.UseLexiconOnDemand` registers a language's lexicon and loads its data when the language is first used. ([9314622be](https://github.com/jordansrowles/LeanCorpus/commit/9314622be2ff937a1087c73228cc381e56b62546))
 
 ## Changed
 

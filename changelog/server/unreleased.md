@@ -83,7 +83,7 @@ The Community Server and Studio packages remain unreleased. The Orchard search p
 - A `confirmation_required` failure carries the token that confirms the change in `details.confirmationToken`, so deleting an index or changing its schema or settings is a two-step request; the flow is documented. ([44e21eb51](https://github.com/jordansrowles/LeanCorpus/commit/44e21eb51fe6396dd1e833cae306d1ee84d46072))
 - Greek, Czech, Polish, Hungarian, Romanian, Swedish, Danish, Norwegian and Finnish text fields: name the analyser `el`, `cs`, `pl`, `hu`, `ro`, `sv`, `da`, `no` (or `nb`, `nn`) or `fi` in the schema. ([2eeab2149](https://github.com/jordansrowles/LeanCorpus/commit/2eeab21493382e3036a0bbc48cd08366fa266b5d))
 - `text_folding` token filter, and `text_folding` and `lowercase_text_folding` normalisers for keyword fields, which also fold letters such as `ł`, `ø` and `ß`: `lodz` finds `Łódź`. `accent_folding` still removes accents only. ([2eeab2149](https://github.com/jordansrowles/LeanCorpus/commit/2eeab21493382e3036a0bbc48cd08366fa266b5d))
-- Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer text fields work in `LeanCorpus.Server.Local` as installed: it includes the four language packs, and loads each dictionary when it is first used. Hosts of your own register a pack with `AddLeanCorpusLexicon`. ((LINK))
+- Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer text fields work in `LeanCorpus.Server.Local` as installed: it includes the four language packs, and loads each dictionary when it is first used. Hosts of your own register a pack with `AddLeanCorpusLexicon`. ([9314622be](https://github.com/jordansrowles/LeanCorpus/commit/9314622be2ff937a1087c73228cc381e56b62546))
 
 ## Changed
 
@@ -166,7 +166,7 @@ The Community Server and Studio packages remain unreleased. The Orchard search p
 - When a session has ended or a role has changed, Studio's failure messages say so instead of reporting only that the action failed. ([1a7b339a0](https://github.com/jordansrowles/LeanCorpus/commit/1a7b339a0135d6e14b99daa0eb4a1fe183e766b5))
 - Studio shows search facets as tables with their completeness as a word, aligns the API key form, and explains why a data-changing Run button is disabled. ([a661fe631](https://github.com/jordansrowles/LeanCorpus/commit/a661fe6319635cc26e9193d15dee7474fc10d29a))
 - Cancelling an explain request now stops it. Before, it could answer that the document does not exist. ([2da0fed4c](https://github.com/jordansrowles/LeanCorpus/commit/2da0fed4ccdb635e24116b2d29bb5cdb4dd8476b))
-- A schema or an analyse request that names `zh`, `ja`, `th`, `lo`, `my` or `km` on a host without that language's dictionary is refused with the reason, and the capabilities no longer list it. Before, `zh` and `ja` were offered and failed when used. ((LINK))
+- A schema or an analyse request that names `zh`, `ja`, `th`, `lo`, `my` or `km` on a host without that language's dictionary is refused with the reason, and the capabilities no longer list it. Before, `zh` and `ja` were offered and failed when used. ([9314622be](https://github.com/jordansrowles/LeanCorpus/commit/9314622be2ff937a1087c73228cc381e56b62546))
 
 ## Security
 
