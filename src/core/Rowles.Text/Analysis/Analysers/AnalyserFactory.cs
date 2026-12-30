@@ -5,7 +5,7 @@ namespace Rowles.LeanCorpus.Analysis.Analysers;
 /// <summary>
 /// Factory for creating language-specific analysers.
 /// </summary>
-public static class AnalyserFactory
+public static partial class AnalyserFactory
 {
     /// <summary>
     /// Creates an explicitly disposable Japanese analyser that owns a custom dictionary.
@@ -173,6 +173,8 @@ public static class AnalyserFactory
     /// <exception cref="NotSupportedException">Thrown for unsupported language codes.</exception>
     /// <exception cref="InvalidOperationException">Thrown for Chinese when no lexicon is registered.</exception>
     /// <remarks>
+    /// <para>This also creates an analyser of your own, by the name it was given with
+    /// <see cref="Register(string, string, Func{IAnalyser})"/>.</para>
     /// <para>Every pipeline tokenises, lower-cases and removes the language's stop words. Nineteen languages
     /// then stem: en, fr, de, es, it, pt, nl, ru, ar, el, cs, pl, hu, ro, sv, da, no and fi use the official Snowball 3.2.0 algorithms
     /// (English is Porter2), and sk uses <see cref="SlovakStemmer"/>. Chinese uses lexicon
@@ -192,6 +194,9 @@ public static class AnalyserFactory
     /// </remarks>
     public static IAnalyser Create(string languageCode)
     {
+        if (FindRegistered(languageCode) is { } registered)
+            return registered.CreateIdentified();
+
         var language = Resolve(languageCode);
         var lexicon = RegisteredLexicon(language.Tag);
         if (lexicon is not null)
@@ -236,7 +241,10 @@ public static class AnalyserFactory
     /// <c>rowles-analysis/de/3.2.0</c>.
     /// </summary>
     /// <param name="languageCode">A BCP 47 language tag, resolved as for <see cref="Create(string)"/>.</param>
-    /// <returns>The identity of the <see cref="Create(string)"/> pipeline for the language.</returns>
+    /// <returns>
+    /// The identity of the <see cref="Create(string)"/> pipeline for the language, or the one a registered analyser was
+    /// given.
+    /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="languageCode"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">Thrown for unsupported language codes.</exception>
     /// <exception cref="InvalidOperationException">Thrown for Chinese when no lexicon is registered.</exception>
@@ -254,6 +262,9 @@ public static class AnalyserFactory
     /// </remarks>
     public static string GetDefaultAnalysisId(string languageCode)
     {
+        if (FindRegistered(languageCode) is { } registered)
+            return registered.AnalysisId;
+
         var language = Resolve(languageCode);
         var lexicon = RegisteredLexicon(language.Tag);
         if (lexicon is null && language.Tag == "zh")
@@ -300,7 +311,17 @@ public static class AnalyserFactory
     private static LanguageDefinition Resolve(string languageCode)
     {
         ArgumentNullException.ThrowIfNull(languageCode);
+        if (FindLanguage(languageCode) is { } language)
+            return language;
 
+        throw new NotSupportedException(FindRegistered(languageCode) is null
+            ? $"Language '{languageCode}' is not supported. Supported: {string.Join(", ", SupportedLanguages)}. Register an analyser of your own with {nameof(AnalyserFactory)}.{nameof(Register)}."
+            : $"'{languageCode}' is a registered analyser, not a language, so its stemmer or lexicon cannot be chosen here. Use {nameof(AnalyserFactory)}.{nameof(Create)}(\"{languageCode}\").");
+    }
+
+    /// <summary>Returns the language a tag stands for, or <see langword="null"/> when no built-in language matches.</summary>
+    private static LanguageDefinition? FindLanguage(string languageCode)
+    {
         // Strip region and script subtags before selecting the analyser.
         var tag = languageCode.Split('-')[0].ToLowerInvariant();
 
@@ -329,8 +350,7 @@ public static class AnalyserFactory
             "fi" => new(tag, static () => new Tokeniser(), StopWords.Finnish, static () => new FinnishStemmer()),
             "sk" => new(tag, static () => new Tokeniser(), StopWords.Slovak, static () => new SlovakStemmer()),
             "th" or "lo" or "my" or "km" => new(tag, static () => new IcuTokeniser(), [], static () => null),
-            _ => throw new NotSupportedException(
-                $"Language '{languageCode}' is not supported. Supported: {string.Join(", ", SupportedLanguages)}.")
+            _ => null
         };
     }
 

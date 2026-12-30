@@ -2,7 +2,7 @@
 adr: ADR051
 title: "Index analysis identity enforcement"
 date: 2026-11-21
-last-updated: 2026-12-25
+last-updated: 2026-12-30
 status: Accepted
 version-added: v4.0.0
 summary: "Each commit records the analysis identity of every analysed field, and IndexWriter refuses to write a field under a different identity, including into indexes written before identities existed, unless the change is explicitly accepted."
@@ -69,6 +69,16 @@ migration move terms without reanalysing them. Commits are the only visibility b
    map (`null` for a pre-identity index), and `EnsureCompatible(directory, field, analyser)` throws
    the same exception for a mismatched query analyser. A field recorded as `unidentified` cannot
    be verified and passes.
+8. **Applications can register analysers by name.** `AnalyserFactory.Register(name, analysisId, create)`
+   makes `Create(name)` and `GetDefaultAnalysisId(name)` accept an analyser of the application, for the
+   life of the process.
+   - An identity is required, so a registered analyser is never `unidentified`.
+   - One name has one identity and one identity has one name. Otherwise an index could not tell two
+     analysers apart. Registering the same pair again does nothing, as with lexicons.
+   - Identities that start with `rowles-analysis/` are refused, and so is every name that `Create` already
+     reads as a language. The part before the first hyphen decides that, so `en-products` is refused.
+   - An analyser that declares another identity than the registered one is refused when it is created. This
+     also stops a built-in pipeline from getting a fixed identity that hides its later changes.
 
 ## Rationale
 
@@ -98,3 +108,4 @@ the output is fully determined, because a wrong identity is worse than none.
 | --- | --- | --- | --- |
 | 2026-11-21 | Accepted | Original decision accepted. | `#131` |
 | 2026-12-25 | Amended | Decision 6: `AddIndexes` checks and records the identities of the index it imports. | 4.4.0 |
+| 2026-12-30 | Amended | Decision 8: applications register analysers by name, with an identity of their own. | `9bae883b1` |
