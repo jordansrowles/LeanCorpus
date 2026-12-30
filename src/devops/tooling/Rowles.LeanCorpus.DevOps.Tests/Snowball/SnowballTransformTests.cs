@@ -56,7 +56,7 @@ public sealed class SnowballTransformTests
             findAmong += first.Counts.FindAmongCalls;
         }
 
-        // Every find_among call in the pinned algorithms passes a null condition callback.
+        // Counted in the pinned files.
         Assert.Equal(160, findAmong);
     }
 
@@ -80,9 +80,30 @@ public sealed class SnowballTransformTests
         Assert.Contains("// Source: german.sbl (Snowball v3.2.0), SHA-256 abc.", result.Source, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ConditionsAndSavedSlices_UseTheProductionRuntime()
+    {
+        string source = Minimal
+            .Replace("new Among(\"a\", -1, 1, 0)", "new Among(\"a\", -1, 1, 0),\n            new Among(\"b\", -1, 1, 2)", StringComparison.Ordinal)
+            .Replace("find_among_b(a_0, null);", "slice_to(S_x); eq_s_b(S_x); find_among_b(a_0, af_0);", StringComparison.Ordinal)
+            .Replace("        protected override bool stem()", "        private StringBuilder S_x = new StringBuilder();\n\n        protected override bool stem()", StringComparison.Ordinal);
+
+        var result = SnowballTransform.Transform("german", source, "abc", Licence);
+
+        Assert.Equal(1, result.Counts.Conditions);
+        Assert.Contains("new SnowballAmong(\"a\", -1, 1),", result.Source, StringComparison.Ordinal);
+        Assert.Contains("new SnowballAmong(\"b\", -1, 1, 2)", result.Source, StringComparison.Ordinal);
+        Assert.Contains("protected override bool among_condition() => af_0();", result.Source, StringComparison.Ordinal);
+        Assert.Contains("find_among_b(a_0);", result.Source, StringComparison.Ordinal);
+        Assert.Contains("private readonly SnowballSlice S_x = new();", result.Source, StringComparison.Ordinal);
+        Assert.Contains("S_x.Clear();", result.Source, StringComparison.Ordinal);
+    }
+
     [Theory]
-    [InlineData("new Among(\"a\", -1, 1, 0)", "new Among(\"a\", -1, 1, 2)", "condition routine")]
+    [InlineData("new Among(\"a\", -1, 1, 0)", "new Among(\"a\", -1, 1, 2)", "do not match the callback 'null'")]
     [InlineData("find_among_b(a_0, null);", "find_among_b(a_0, () => true);", "find_among")]
+    [InlineData("find_among_b(a_0, null);", "find_among_b(a_0, r_R1);", "do not match the callback 'r_R1'")]
+    [InlineData("find_among_b(a_0, null);", "find_among_b(a_0, r_R1); find_among_b(a_1, r_R2);", "more than one condition callback")]
     [InlineData("return true;", "var b = new StringBuilder(); return true;", "StringBuilder")]
     [InlineData("return true;", "assign_to(null); return true;", "assign_to")]
     [InlineData("protected override bool stem()", "public bool stem()", "public member")]

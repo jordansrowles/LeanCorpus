@@ -72,6 +72,9 @@ internal abstract class SnowballRuntime
     /// <summary>End of the current slice.</summary>
     protected int ket;
 
+    /// <summary>The number of the condition that <see cref="among_condition"/> tests.</summary>
+    protected int af;
+
     /// <summary>The length of the word being stemmed (the reference runtime's <c>current.Length</c>).</summary>
     protected int CurrentLength => _length;
 
@@ -111,6 +114,12 @@ internal abstract class SnowballRuntime
     protected virtual void ResetState()
     {
     }
+
+    /// <summary>
+    /// Tests the condition of a matched table entry. Takes the place of the callback that the reference runtime passes
+    /// to <c>find_among</c>, which would allocate for every word.
+    /// </summary>
+    protected virtual bool among_condition() => throw new InvalidOperationException("The algorithm has no conditions.");
 
     /// <summary>The generated algorithm.</summary>
     protected abstract bool stem();
@@ -232,7 +241,12 @@ internal abstract class SnowballRuntime
     }
 
     /// <summary>Matches <paramref name="s"/> before the cursor and moves back over it.</summary>
-    protected bool eq_s_b(string s)
+    protected bool eq_s_b(string s) => eq_s_b(s.AsSpan());
+
+    /// <summary>Matches the contents of <paramref name="s"/> before the cursor and moves back over it.</summary>
+    protected bool eq_s_b(SnowballSlice s) => eq_s_b(s.Span);
+
+    private bool eq_s_b(ReadOnlySpan<char> s)
     {
         if (cursor - limit_backward < s.Length)
             return false;
@@ -317,9 +331,16 @@ internal abstract class SnowballRuntime
 
             if (common_i >= w.SearchString.Length)
             {
-                // The pinned algorithms have no among conditions (the transform rejects them).
                 cursor = c + w.SearchString.Length;
-                return w.Result;
+                if (w.Condition == 0)
+                    return w.Result;
+
+                af = w.Condition;
+                if (among_condition())
+                {
+                    cursor = c + w.SearchString.Length;
+                    return w.Result;
+                }
             }
 
             i = w.MatchIndex;
@@ -399,7 +420,15 @@ internal abstract class SnowballRuntime
             if (common_i >= w.SearchString.Length)
             {
                 cursor = c - w.SearchString.Length;
-                return w.Result;
+                if (w.Condition == 0)
+                    return w.Result;
+
+                af = w.Condition;
+                if (among_condition())
+                {
+                    cursor = c - w.SearchString.Length;
+                    return w.Result;
+                }
             }
 
             i = w.MatchIndex;
@@ -489,7 +518,7 @@ internal abstract class SnowballRuntime
 }
 
 /// <summary>An entry of a Snowball <c>among</c> table. Immutable and shared by all instances.</summary>
-internal sealed class SnowballAmong(string searchString, int matchIndex, int result)
+internal sealed class SnowballAmong(string searchString, int matchIndex, int result, int condition = 0)
 {
     /// <summary>The string to match.</summary>
     public string SearchString { get; } = searchString;
@@ -499,6 +528,9 @@ internal sealed class SnowballAmong(string searchString, int matchIndex, int res
 
     /// <summary>The value returned when this entry matches.</summary>
     public int Result { get; } = result;
+
+    /// <summary>The number of the condition that must hold as well, or 0 for none.</summary>
+    public int Condition { get; } = condition;
 }
 
 /// <summary>
