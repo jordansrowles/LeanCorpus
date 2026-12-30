@@ -330,7 +330,7 @@ internal sealed partial class DevOpsWorkbench(
 
     private void RunCoverage()
     {
-        string suite = Select("Coverage suite", ["Back", "core", "sourcegen", "all"]);
+        string suite = Select("Coverage suite", ["Back", "core", "text", "sourcegen", "all"]);
         if (suite == "Back")
             return;
         string framework = Select("Target framework", ["Back", "net10.0", "net11.0"]);

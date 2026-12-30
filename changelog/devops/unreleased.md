@@ -13,6 +13,8 @@
 
 - Build a 500,000-document Wikipedia reference with `./devops dataforge reference build -Tier 500k`. Its first records are identical to the existing 20k reference.
 
+- The complete coverage report includes the Rowles.Text tests. Analysis source is compiled into both Rowles.Text and LeanCorpus, so the report lists it once, under Rowles.Text, with the tests of both. ((LINK))
+
 - Collect Orchard provider coverage with `./devops coverage --suite server-orchard`. Select `server-orchard-functional` separately for Chromium coverage.
 
 - Run the DI and Options tests with `./devops test hosting`. Package validation now exercises both packages as external consumers.

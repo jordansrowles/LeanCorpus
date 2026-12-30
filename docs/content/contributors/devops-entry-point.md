@@ -521,12 +521,14 @@ See [the lab runner guide](lab-runner.md) for playlist/workload contracts and re
 Run `./devops coverage --framework net10.0 --by-technique --generate-report` to
 retain the complete coverage report and collect independent reports for each
 technique declared in the selected suites' `CoverageTechniques` registry entries.
-The complete report covers Core, hosting, the Orchard provider and SourceGen. The
-Orchard browser suite is collected only when selected explicitly. Core declares
-PropertyBased, StateMachine and Metamorphic. The complete report retains all
+The complete report covers Core, Rowles.Text, hosting, the Orchard provider and
+SourceGen. Analysis source is compiled into both Rowles.Text and
+Rowles.LeanCorpus, so the report lists it once, under Rowles.Text, with the tests
+of both. The Orchard browser suite is collected only when selected explicitly.
+Core declares PropertyBased, StateMachine and Metamorphic. The complete report retains all
 eligible tests, including tests without technique tags. Explicit tests and
-`Coverage=Skip` tests remain excluded by default. Standalone Text, Server and
-other ineligible suites are outside this report's scope.
+`Coverage=Skip` tests remain excluded by default. Server and other
+ineligible suites are outside this report's scope.
 
 Each technique runs separately with its recorded trait filter. Technique tags
 can overlap, so their percentages must not be added together. They show code

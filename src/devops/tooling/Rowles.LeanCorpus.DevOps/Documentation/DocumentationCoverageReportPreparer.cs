@@ -86,11 +86,13 @@ internal sealed class DocumentationCoverageReportPreparer(IProcessRunner process
         foreach (var report in reports)
         {
             var destination = Path.Combine(outputRoot, report.RelativeDirectory.Replace('/', Path.DirectorySeparatorChar));
+            var files = SharedSourceCoverage.Attribute(report.Run.Files,
+                Path.Combine(runDirectory, $"coverage-{report.Title.Replace(' ', '-')}"));
             var result = await processRunner.RunAsync(new ProcessRequest
             {
                 ExecutablePath = "dotnet",
                 Arguments = ["tool", "run", "reportgenerator", "--",
-                    $"-reports:{string.Join(';', report.Run.Files)}", $"-targetdir:{destination}",
+                    $"-reports:{string.Join(';', files)}", $"-targetdir:{destination}",
                     "-reporttypes:Html;JsonSummary", $"-title:LeanCorpus Coverage - {report.Title}",
                     $"-sourcedirs:{repoRoot}", "-assemblyfilters:+Rowles.*;+leancorpus-cli", "-filefilters:-**/obj/**/*.cs"],
                 WorkingDirectory = repoRoot,
