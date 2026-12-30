@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- `AnalysingQueryParser` accepts wildcards and text ranges on fields with any built-in analyser. Before, only `StandardAnalyser` and `KeywordAnalyser` worked, and every language analyser gave an error. The typed text gets the letters of the index, so `Universit*`, `Corazón*` and `Häus*` find what they should. A field with a stemmer still holds stems only, so `universities*` finds nothing there. `QueryParser` uses the text as typed, as before. ([7fd9fb65f](https://github.com/jordansrowles/LeanCorpus/commit/7fd9fb65f91fbf4ccc76a067f4978d8486285167))
 - `SearchStreaming`, and `Search` with `StreamResults`, prepare vector, fuzzy, prefix and wildcard queries once per search. Before, that work was repeated for every segment when results were read from different async methods, or when two streams were read in turns. The results were right, only slower. ([82b8892a8](https://github.com/jordansrowles/LeanCorpus/commit/82b8892a86d6110c1b8c459ce4642b31b255fa05))
 - Errors for a wrong ranking weight, a missing similarity or a missing codec catalogue name the setting that is wrong. ([e9bba863e](https://github.com/jordansrowles/LeanCorpus/commit/e9bba863e3fcec2c034645b02eb35a8454f6bce7))
 - `IndexInspector` no longer counts documents as live when they were deleted in a later commit. Its overview, field counts and `IsLive` were wrong for such an index. Searches were not affected. ([18687ac6e](https://github.com/jordansrowles/LeanCorpus/commit/18687ac6ee2159b0b489e72878995cf28a9afdd2))
