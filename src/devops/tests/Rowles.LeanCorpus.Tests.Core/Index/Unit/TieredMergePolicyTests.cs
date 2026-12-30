@@ -48,6 +48,21 @@ public sealed class TieredMergePolicyTests
         Assert.DoesNotContain(large, merge);
     }
 
+    [Fact(DisplayName = "TieredMergePolicy: a segment of 100 GB with 100 million documents is not taken for a small one")]
+    public void VeryLargeSegment_IsNotMergedWithSmallOnes()
+    {
+        var policy = new TieredMergePolicy();
+        var large = Segment(100 * 1024 * MB, docs: 100_000_000);
+        var segments = new List<SegmentInfo> { large };
+        segments.AddRange(Enumerable.Range(0, 9).Select(_ => Segment(MB)));
+        Assert.Empty(policy.FindMerges(segments, None));
+
+        segments.Add(Segment(MB));
+        var merge = policy.FindMerges(segments, None);
+        Assert.Equal(10, merge.Count);
+        Assert.DoesNotContain(large, merge);
+    }
+
     [Fact(DisplayName = "TieredMergePolicy: ten segments of different sizes are not merged together")]
     public void TenSegmentsAcrossTiers_AreNotMerged()
     {
