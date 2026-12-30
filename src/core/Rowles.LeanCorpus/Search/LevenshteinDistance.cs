@@ -1,18 +1,26 @@
 using System.Runtime.CompilerServices;
+using System.Text;
+
 namespace Rowles.LeanCorpus.Search;
 
 /// <summary>
 /// Computes Levenshtein edit distance between two strings or UTF-8 byte spans.
-/// Uses a single-row DP approach with stackalloc for short strings.
+/// Uses a single-row DP approach with stackalloc for short strings. In strings a letter is a Unicode character (a scalar
+/// value), so one that takes two UTF-16 characters, such as an emoji, counts once.
 /// </summary>
 public static class LevenshteinDistance
 {
     /// <summary>Computes the Levenshtein edit distance between two character spans.</summary>
     /// <param name="a">The first string as a span.</param>
     /// <param name="b">The second string as a span.</param>
-    /// <returns>The minimum number of single-character edits (insertions, deletions, substitutions) to transform <paramref name="a"/> into <paramref name="b"/>.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    /// <returns>The minimum number of single-letter edits (insertions, deletions, substitutions) to transform <paramref name="a"/> into <paramref name="b"/>.</returns>
     public static int Compute(ReadOnlySpan<char> a, ReadOnlySpan<char> b)
+        => HasSurrogates(a) || HasSurrogates(b)
+            ? Compute<int>(ReadLetters(a), ReadLetters(b))
+            : Compute<char>(a, b);
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static int Compute<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) where T : unmanaged, IEquatable<T>
     {
         if (a.IsEmpty) return b.Length;
         if (b.IsEmpty) return a.Length;
@@ -42,7 +50,7 @@ public static class LevenshteinDistance
 
             for (int i = 1; i <= aLen; i++)
             {
-                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                int cost = a[i - 1].Equals(b[j - 1]) ? 0 : 1;
                 int current = Math.Min(
                     Math.Min(row[i] + 1, row[i - 1] + 1),
                     prev + cost);
@@ -58,8 +66,25 @@ public static class LevenshteinDistance
     /// Bounded Levenshtein: returns the edit distance if ≤ maxEdits, otherwise returns maxEdits + 1.
     /// Early-terminates rows where the minimum value exceeds the threshold.
     /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static int ComputeBounded(ReadOnlySpan<char> a, ReadOnlySpan<char> b, int maxEdits)
+        => HasSurrogates(a) || HasSurrogates(b)
+            ? ComputeBounded<int>(ReadLetters(a), ReadLetters(b), maxEdits)
+            : ComputeBounded<char>(a, b, maxEdits);
+
+    /// <summary>Whether a string may hold a letter that takes two characters.</summary>
+    internal static bool HasSurrogates(ReadOnlySpan<char> text) => text.ContainsAnyInRange('\uD800', '\uDFFF');
+
+    private static int[] ReadLetters(ReadOnlySpan<char> text)
+    {
+        var letters = new int[text.Length];
+        int count = 0;
+        foreach (Rune letter in text.EnumerateRunes())
+            letters[count++] = letter.Value;
+        return letters[..count];
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static int ComputeBounded<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b, int maxEdits) where T : unmanaged, IEquatable<T>
     {
         if (a.IsEmpty) return b.Length <= maxEdits ? b.Length : maxEdits + 1;
         if (b.IsEmpty) return a.Length <= maxEdits ? a.Length : maxEdits + 1;
@@ -90,7 +115,7 @@ public static class LevenshteinDistance
 
             for (int i = 1; i <= aLen; i++)
             {
-                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                int cost = a[i - 1].Equals(b[j - 1]) ? 0 : 1;
                 int current = Math.Min(
                     Math.Min(row[i] + 1, row[i - 1] + 1),
                     prev + cost);

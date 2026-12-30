@@ -74,6 +74,9 @@ public sealed class QueryLanguageTests
         Assert.Equal(["b"], await library.IdsAsync(new TermsQueryDefinition("_id", ["b"])));
         Assert.Equal(["a", "b", "c", "d"], await library.IdsAsync(new ExistsQueryDefinition("price")));
         Assert.Equal(["c", "d"], await library.IdsAsync(new FuzzyQueryDefinition("category", "teck", 1)));
+        // Four letters allow one edit, and two letters none.
+        Assert.Equal(["c", "d"], await library.IdsAsync(new FuzzyQueryDefinition("category", "teck")));
+        Assert.Empty(await library.IdsAsync(new FuzzyQueryDefinition("category", "te")));
 
         Assert.Equal("query_too_complex", await library.FailureAsync(new TermsQueryDefinition("category", ["a", "b", "c", "d", "e"])));
         Assert.Equal("invalid_range", await library.FailureAsync(new TermsQueryDefinition("year", ["not a year"])));

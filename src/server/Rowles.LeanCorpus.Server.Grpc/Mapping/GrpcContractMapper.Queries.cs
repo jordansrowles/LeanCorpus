@@ -62,7 +62,7 @@ internal static partial class GrpcContractMapper
                 !query.Range.HasIncludeTo || query.Range.IncludeTo),
             V1.Query.KindOneofCase.Terms => new TermsQueryDefinition(query.Terms.Field, query.Terms.Values.ToArray()),
             V1.Query.KindOneofCase.Exists => new ExistsQueryDefinition(query.Exists.Field),
-            V1.Query.KindOneofCase.Fuzzy => new FuzzyQueryDefinition(query.Fuzzy.Field, query.Fuzzy.Value, query.Fuzzy.HasMaxEdits ? query.Fuzzy.MaxEdits : 2),
+            V1.Query.KindOneofCase.Fuzzy => new FuzzyQueryDefinition(query.Fuzzy.Field, query.Fuzzy.Value, query.Fuzzy.HasMaxEdits ? query.Fuzzy.MaxEdits : null),
             V1.Query.KindOneofCase.DisMax => new DisMaxQueryDefinition(query.DisMax.Queries.Select(clause => ToContract(clause)).ToArray(), query.DisMax.TieBreaker),
             V1.Query.KindOneofCase.ConstantScore => new ConstantScoreQueryDefinition(
                 ToContract(query.ConstantScore.Filter, "A constant-score query requires a filter."),

@@ -37,6 +37,25 @@ public sealed class LevenshteinReferenceTests
         }
     }
 
+    [Theory(DisplayName = "Levenshtein: A letter of two UTF-16 characters is one letter")]
+    [InlineData("", "😀", 1)]
+    [InlineData("a", "😀", 1)]
+    [InlineData("😀", "😁", 1)]
+    [InlineData("a😀b", "ab", 1)]
+    [InlineData("😀😀", "ab", 2)]
+    [InlineData("😀a", "a😀", 2)]
+    [InlineData("𠀀中", "𠀀国", 1)]
+    [InlineData("\ud83d", "\ud83e", 0)]
+    public void ALetterOfTwoCharacters_IsOneLetter(string a, string b, int expected)
+    {
+        foreach (var (left, right) in new[] { (a, b), (b, a) })
+        {
+            Assert.Equal(expected, LevenshteinDistance.Compute(left, right));
+            for (int maximum = 0; maximum < 4; maximum++)
+                Assert.Equal(Math.Min(expected, maximum + 1), LevenshteinDistance.ComputeBounded(left, right, maximum));
+        }
+    }
+
     [Fact(DisplayName = "Levenshtein: The byte methods refuse text that is not ASCII")]
     public void ByteMethods_RefuseTextThatIsNotAscii()
     {

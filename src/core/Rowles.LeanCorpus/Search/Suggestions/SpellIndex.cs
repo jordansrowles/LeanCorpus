@@ -17,12 +17,17 @@ public sealed class SpellIndex
     private readonly int[] _docFreqs;
     private readonly int _longestTerm;
 
+    // Terms with a letter that takes two characters, such as an emoji. The pass over all terms compares characters, so
+    // these few are compared on their own.
+    private readonly int[] _termsWithSurrogates;
+
     private SpellIndex(string[] terms, int[] docFreqs)
     {
         Array.Sort(terms, docFreqs, StringComparer.Ordinal);
         _terms = terms;
         _docFreqs = docFreqs;
         _longestTerm = terms.Length == 0 ? 0 : terms.Max(static term => term.Length);
+        _termsWithSurrogates = [.. Enumerable.Range(0, terms.Length).Where(i => LevenshteinDistance.HasSurrogates(terms[i]))];
     }
 
     /// <summary>
@@ -77,10 +82,18 @@ public sealed class SpellIndex
         });
 
         int rows = Math.Min(_longestTerm, queryTerm.Length + maxEdits) + 1;
-        if ((long)rows * (queryTerm.Length + 1) <= MaximumTableSize)
+        if ((long)rows * (queryTerm.Length + 1) <= MaximumTableSize && !LevenshteinDistance.HasSurrogates(queryTerm))
+        {
             FindBySharedStarts(queryTerm, maxEdits, rows, best);
+            foreach (int index in _termsWithSurrogates)
+                Compare(index, queryTerm, maxEdits, best);
+        }
         else
-            FindOneByOne(queryTerm, maxEdits, best);
+        {
+            for (int index = 0; index < _terms.Length; index++)
+                Compare(index, queryTerm, maxEdits, best);
+        }
+
         return best.ToSortedList();
     }
 
@@ -131,7 +144,7 @@ public sealed class SpellIndex
                 }
 
                 int distance = table[(length * width) + queryTerm.Length];
-                if (distance <= maxEdits && Math.Abs(term.Length - queryTerm.Length) <= maxEdits)
+                if (distance <= maxEdits && Math.Abs(term.Length - queryTerm.Length) <= maxEdits && !LevenshteinDistance.HasSurrogates(term))
                     AddCandidate(index, queryTerm, distance, best);
                 index++;
             }
@@ -188,7 +201,7 @@ public sealed class SpellIndex
                     high = middle;
             }
 
-            if (low < end && _terms[low].AsSpan(length).SequenceEqual(rest))
+            if (low < end && _terms[low].AsSpan(length).SequenceEqual(rest) && !LevenshteinDistance.HasSurrogates(_terms[low]))
                 AddCandidate(low, queryTerm, maxEdits, best);
         }
     }
@@ -216,16 +229,14 @@ public sealed class SpellIndex
         return end;
     }
 
-    private void FindOneByOne(string queryTerm, int maxEdits, BestList<Suggestion> best)
+    private void Compare(int index, string queryTerm, int maxEdits, BestList<Suggestion> best)
     {
-        for (int i = 0; i < _terms.Length; i++)
-        {
-            if (Math.Abs(_terms[i].Length - queryTerm.Length) > maxEdits)
-                continue;
-            int distance = LevenshteinDistance.ComputeBounded(queryTerm, _terms[i], maxEdits);
-            if (distance <= maxEdits)
-                AddCandidate(i, queryTerm, distance, best);
-        }
+        // A letter takes one or two characters.
+        if (Math.Abs(_terms[index].Length - queryTerm.Length) > 2L * maxEdits)
+            return;
+        int distance = LevenshteinDistance.ComputeBounded(queryTerm, _terms[index], maxEdits);
+        if (distance <= maxEdits)
+            AddCandidate(index, queryTerm, distance, best);
     }
 
     private void AddCandidate(int index, string queryTerm, int distance, BestList<Suggestion> best)

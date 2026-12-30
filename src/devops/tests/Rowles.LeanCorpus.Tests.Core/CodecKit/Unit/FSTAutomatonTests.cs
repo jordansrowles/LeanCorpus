@@ -132,29 +132,24 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal(["hello"], Terms(reader, new LevenshteinAutomaton("hello", 0)));
     }
 
-    [Theory(DisplayName = "Levenshtein Automaton: The compact compiler takes up to 64 states")]
-    [InlineData(0, 2, true)]
-    [InlineData(20, 2, true)]
-    [InlineData(21, 2, false)]
-    [InlineData(31, 1, true)]
-    [InlineData(32, 1, false)]
-    [InlineData(63, 0, true)]
-    [InlineData(64, 0, false)]
-    public void LevenshteinAutomaton_CompactCompiler_SelectsAt64NfaStates(int termLength, int maxEdits, bool compact)
+    [Theory(DisplayName = "Levenshtein Automaton: Added letters are counted for terms of every length")]
+    [InlineData(0, 2)]
+    [InlineData(20, 2)]
+    [InlineData(21, 2)]
+    [InlineData(32, 1)]
+    [InlineData(64, 0)]
+    [InlineData(500, 2)]
+    public void LevenshteinAutomaton_AddedLetters_AreCounted(int termLength, int maxEdits)
     {
-        // The number of states is (length + 1) * (edits + 1).
         string term = new('a', termLength);
-        var automaton = new LevenshteinAutomaton(term, maxEdits);
-        Assert.Equal(compact, automaton.UsesCompactCompiler);
-
         using var reader = BuildDictionary($"lev_states_{termLength}_{maxEdits}", term, term + new string('b', maxEdits), term + new string('b', maxEdits + 1));
         Assert.Equal(
             new[] { term, term + new string('b', maxEdits) }.Distinct().Order(StringComparer.Ordinal),
-            Terms(reader, automaton).Distinct());
+            Terms(reader, new LevenshteinAutomaton(term, maxEdits)).Distinct());
     }
 
-    [Fact(DisplayName = "Levenshtein Automaton: Compact Compiler FST Intersection Matches UTF-8 Byte Distance")]
-    public void LevenshteinAutomaton_CompactCompiler_FstIntersectionMatchesUtf8ByteDistance()
+    [Fact(DisplayName = "Levenshtein Automaton: The words of a dictionary match a plain calculation")]
+    public void LevenshteinAutomaton_DictionaryWords_MatchAPlainCalculation()
     {
         string[] queries = ["", new string('a', 20), new string('a', 21)];
 
@@ -179,60 +174,26 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
             if (query.Length > 1)
                 bareTerms.Add("!!" + query[2..]);
 
-            using var reader = BuildDictionary($"lev_compact_{queryIndex}", bareTerms.ToArray());
+            using var reader = BuildDictionary($"lev_plain_{queryIndex}", bareTerms.ToArray());
             var automaton = new LevenshteinAutomaton(query, 2);
             var actual = FSTAutomaton.Intersect(reader, "body\0", automaton)
                 .Select(result => result.Term.Replace("body\0", "", StringComparison.Ordinal))
                 .ToHashSet(StringComparer.Ordinal);
             var expected = bareTerms
-                .Where(term => Utf8ByteLevenshteinDistance(query, term) <= 2)
+                .Where(term => Rowles.LeanCorpus.Search.LevenshteinDistance.Compute(query, term) <= 2)
                 .ToHashSet(StringComparer.Ordinal);
 
             Assert.Equal(expected, actual);
         }
     }
 
-    [Fact(DisplayName = "Levenshtein Automaton: Compact Compiler Preserves UTF-8 Byte Semantics")]
-    public void LevenshteinAutomaton_CompactCompiler_PreservesUtf8ByteSemantics()
+    [Fact(DisplayName = "Levenshtein Automaton: A letter counts once, however many bytes it takes")]
+    public void LevenshteinAutomaton_ALetter_CountsOnce()
     {
-        const string query = "é";
-        var bareTerms = new[] { "é", "ê", "è", "ø", "e" };
-        using var reader = BuildDictionary("lev_compact_unicode", bareTerms);
-        var automaton = new LevenshteinAutomaton(query, 1);
+        using var reader = BuildDictionary("lev_unicode", "", "e", "ef", "é", "ê", "ø", "中", "中国", "😀");
 
-        var actual = FSTAutomaton.Intersect(reader, "body\0", automaton)
-            .Select(result => result.Term.Replace("body\0", "", StringComparison.Ordinal))
-            .ToHashSet(StringComparer.Ordinal);
-        var expected = bareTerms
-            .Where(term => Utf8ByteLevenshteinDistance(query, term) <= 1)
-            .ToHashSet(StringComparer.Ordinal);
-
-        Assert.Equal(expected, actual);
-        Assert.DoesNotContain("e", actual);
-    }
-
-    private static int Utf8ByteLevenshteinDistance(string left, string right)
-    {
-        byte[] leftBytes = System.Text.Encoding.UTF8.GetBytes(left);
-        byte[] rightBytes = System.Text.Encoding.UTF8.GetBytes(right);
-        var distances = new int[leftBytes.Length + 1, rightBytes.Length + 1];
-
-        for (int i = 0; i <= leftBytes.Length; i++)
-            distances[i, 0] = i;
-        for (int j = 0; j <= rightBytes.Length; j++)
-            distances[0, j] = j;
-
-        for (int i = 1; i <= leftBytes.Length; i++)
-        {
-            for (int j = 1; j <= rightBytes.Length; j++)
-            {
-                distances[i, j] = Math.Min(
-                    Math.Min(distances[i - 1, j] + 1, distances[i, j - 1] + 1),
-                    distances[i - 1, j - 1] + (leftBytes[i - 1] == rightBytes[j - 1] ? 0 : 1));
-            }
-        }
-
-        return distances[leftBytes.Length, rightBytes.Length];
+        Assert.Equal(["", "e", "é", "ê", "ø", "中", "😀"], Terms(reader, new LevenshteinAutomaton("é", 1)));
+        Assert.Equal(["中", "中国"], Terms(reader, new LevenshteinAutomaton("中国", 1)));
     }
 
     #endregion

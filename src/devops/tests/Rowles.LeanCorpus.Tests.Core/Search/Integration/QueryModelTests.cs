@@ -530,12 +530,12 @@ public sealed class QueryModelTests
     public void QueryBuilder_Prefix_CreatesPrefixQuery()
         => AssertEqual(new PrefixQuery("body", "hel"), QueryBuilder.Prefix("body", "hel"));
 
-    [Fact(DisplayName = "Query Builder: Fuzzy Creates Fuzzy Query With Default Max Edits")]
-    public void QueryBuilder_Fuzzy_CreatesFuzzyQueryWithDefaultMaxEdits()
+    [Fact(DisplayName = "Query Builder: Fuzzy takes the edits from the length of the word")]
+    public void QueryBuilder_Fuzzy_TakesTheEditsFromTheLengthOfTheWord()
     {
-        var q = QueryBuilder.Fuzzy("body", "hello");
-        Assert.IsType<FuzzyQuery>(q);
-        Assert.Equal(2, q.MaxEdits);
+        AssertEqual(new FuzzyQuery("body", "hello", 1), QueryBuilder.Fuzzy("body", "hello"));
+        AssertEqual(new FuzzyQuery("body", "welcome", 2), QueryBuilder.Fuzzy("body", "welcome"));
+        AssertEqual(new FuzzyQuery("body", "hello", 2), QueryBuilder.Fuzzy("body", "hello", 2));
     }
 
     [Fact(DisplayName = "Query Builder: Fuzzy Rejects Unsupported Edit Distance")]

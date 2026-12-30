@@ -129,7 +129,7 @@ var topDocs = searcher.Search(query, topN: 10);
 | `BooleanQuery` | `BooleanQuery` (same builder API) |
 | `PhraseQuery` with `Slop` | `PhraseQuery` with `Slop` |
 | `PrefixQuery` | `PrefixQuery` |
-| `FuzzyQuery` | `FuzzyQuery` (uses Myers bit-parallel SWAR, not Levenshtein) |
+| `FuzzyQuery` | `FuzzyQuery` (two swapped letters are two edits, and the length of the term decides the edits if you give no number) |
 | `WildcardQuery` | `WildcardQuery` |
 | `NumericRangeQuery` | `RangeQuery` (BKD-backed) |
 

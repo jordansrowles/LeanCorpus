@@ -13,6 +13,8 @@ vector, hybrid, geoDistance, geoBoundingBox, geoShape
 
 Each kind has a budget in `ServerCoreOptions`, for example `MaximumTermsQueryValues`, `MaximumMultiMatchFields`, `MaximumFuzzyExpansions`, `MaximumMoreLikeThisTerms` and `MaximumHybridQueries`, as well as the shared clause and depth limits. A query that exceeds one returns `query_too_complex`. `GET /v1/capabilities` lists the query kinds, field types, analysis components and limits the server accepts.
 
+A `fuzzy` query without `maxEdits` takes the number of edits from the length of the term, up to `MaximumFuzzyEdits`: see [Fuzzy queries](../searching/01-query-types.md#fuzzy-queries).
+
 For example:
 
 ~~~json

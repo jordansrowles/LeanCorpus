@@ -108,9 +108,17 @@ public static class Queries
     /// <summary>Matches documents that have a value in <paramref name="field"/>.</summary>
     public static Query Exists(string field) => new() { Exists = new ExistsQuery { Field = field } };
 
-    /// <summary>Matches terms within <paramref name="maxEdits"/> edits of <paramref name="value"/>.</summary>
-    public static Query Fuzzy(string field, string value, int maxEdits = 2) =>
-        new() { Fuzzy = new FuzzyQuery { Field = field, Value = value, MaxEdits = maxEdits } };
+    /// <summary>
+    /// Matches terms within <paramref name="maxEdits"/> edits of <paramref name="value"/>. Without a number of edits, the length
+    /// of the value decides.
+    /// </summary>
+    public static Query Fuzzy(string field, string value, int? maxEdits = null)
+    {
+        FuzzyQuery query = new() { Field = field, Value = value };
+        if (maxEdits is int edits)
+            query.MaxEdits = edits;
+        return new Query { Fuzzy = query };
+    }
 
     /// <summary>Scores each document by its best-matching clause, plus a tie-breaker share of the others.</summary>
     public static Query DisMax(IEnumerable<Query> queries, float tieBreaker = 0f)

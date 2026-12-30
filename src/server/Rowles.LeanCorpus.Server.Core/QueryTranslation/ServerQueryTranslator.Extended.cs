@@ -54,7 +54,8 @@ internal static partial class ServerQueryTranslator
 
                 case FuzzyQueryDefinition fuzzy:
                     ValidateField(fuzzy.Field);
-                    ValidateFuzziness(fuzzy.MaxEdits);
+                    if (fuzzy.MaxEdits is int maxEdits)
+                        ValidateFuzziness(maxEdits);
                     if (string.IsNullOrEmpty(fuzzy.Value))
                         throw new QueryTranslationException(InvalidQuery, "Fuzzy queries require a non-empty value.");
                     return true;
@@ -113,7 +114,7 @@ internal static partial class ServerQueryTranslator
             RangeQueryDefinition range => CompileRange(range),
             TermsQueryDefinition terms => CompileTerms(terms),
             ExistsQueryDefinition exists => new FieldExistsQuery(exists.Field),
-            FuzzyQueryDefinition fuzzy => new FuzzyQuery(fuzzy.Field, NormaliseTerm(fuzzy.Field, fuzzy.Value), fuzzy.MaxEdits, options.MaximumFuzzyExpansions),
+            FuzzyQueryDefinition fuzzy => CompileFuzzy(fuzzy),
             DisMaxQueryDefinition disMax => CompileDisMax(disMax),
             ConstantScoreQueryDefinition constant => new ConstantScoreQuery(Compile(constant.Filter), constant.Score),
             FunctionScoreQueryDefinition function => new FunctionScoreQuery(Compile(function.Query), ResolveNumericSource(function.Field), ToScoreMode(function.Mode)),
@@ -155,6 +156,13 @@ internal static partial class ServerQueryTranslator
 
             foreach (string field in definition.Fields)
                 _budget.CountGeneratedClauses(AnalyseFor(definition, field, definition.Text).Length);
+        }
+
+        private FuzzyQuery CompileFuzzy(FuzzyQueryDefinition fuzzy)
+        {
+            string term = NormaliseTerm(fuzzy.Field, fuzzy.Value);
+            int maxEdits = fuzzy.MaxEdits ?? Math.Min(FuzzyQuery.DefaultMaxEdits(term), options.MaximumFuzzyEdits);
+            return new FuzzyQuery(fuzzy.Field, term, maxEdits, options.MaximumFuzzyExpansions);
         }
 
         private Query CompileMatch(object owner, string field, MatchOperator matchOperator, int? minimumShouldMatch, int fuzziness)

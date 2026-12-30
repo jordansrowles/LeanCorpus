@@ -433,97 +433,21 @@ internal sealed class TermDictionaryReader : IDisposable
             ? new LevenshteinAutomaton(queryTerm.ToString(), maxEdits)
             : automatonFactory();
 
-        var bestMatches = new PriorityQueue<FuzzyCandidate, FuzzyCandidatePriority>(FuzzyCandidatePriorityComparer.WorstFirst);
-        int matchingTermCount = 0;
+        var nearest = new NearestTerms(maxEdits, maxExpansions);
         try
         {
             beforeFstIntersection?.Invoke();
-            foreach (var (k, output, finalState) in _fst.IntersectAutomaton(lev, qualifier))
-            {
-                int distance = lev.MinDistance(finalState);
-                if (distance > maxEdits) continue;
-
-                matchingTermCount++;
-                if (maxExpansions <= 0)
-                    continue;
-
-                var candidate = new FuzzyCandidate(k, output, distance);
-                var priority = new FuzzyCandidatePriority(distance, k);
-                if (bestMatches.Count < maxExpansions)
-                {
-                    bestMatches.Enqueue(candidate, priority);
-                    continue;
-                }
-
-                bestMatches.TryPeek(out _, out FuzzyCandidatePriority worstPriority);
-                if (FuzzyCandidatePriorityComparer.BestFirst.Compare(priority, worstPriority) < 0)
-                {
-                    bestMatches.Dequeue();
-                    bestMatches.Enqueue(candidate, priority);
-                }
-            }
+            _fst.CollectNearest(lev, qualifier, nearest);
         }
         finally
         {
             if (rented is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rented);
         }
 
-        var candidates = bestMatches.UnorderedItems.Select(static item => item.Element).ToList();
-        candidates.Sort(matchingTermCount > maxExpansions
-            ? FuzzyCandidateComparer.BestFirst
-            : FuzzyCandidateComparer.TermOrder);
-
-        var results = new List<(string Term, long Offset, int Distance)>(candidates.Count);
-        foreach (FuzzyCandidate candidate in candidates)
-            results.Add((Encoding.UTF8.GetString(candidate.QualifiedTermUtf8), candidate.Offset, candidate.Distance));
-
+        var results = nearest.ToList();
         if (useCache)
             StoreFuzzyCache(key, results);
         return results;
-    }
-
-    private readonly record struct FuzzyCandidate(byte[] QualifiedTermUtf8, long Offset, int Distance);
-
-    private readonly record struct FuzzyCandidatePriority(int Distance, byte[] QualifiedTermUtf8);
-
-    private sealed class FuzzyCandidatePriorityComparer : IComparer<FuzzyCandidatePriority>
-    {
-        public static readonly FuzzyCandidatePriorityComparer WorstFirst = new();
-        public static readonly FuzzyCandidatePriorityComparer BestFirst = new(reverse: false);
-
-        private readonly bool _reverse;
-
-        private FuzzyCandidatePriorityComparer(bool reverse = true) => _reverse = reverse;
-
-        public int Compare(FuzzyCandidatePriority left, FuzzyCandidatePriority right)
-        {
-            int comparison = left.Distance.CompareTo(right.Distance);
-            if (comparison == 0)
-                comparison = left.QualifiedTermUtf8.AsSpan().SequenceCompareTo(right.QualifiedTermUtf8);
-            return _reverse ? -comparison : comparison;
-        }
-    }
-
-    private sealed class FuzzyCandidateComparer : IComparer<FuzzyCandidate>
-    {
-        public static readonly FuzzyCandidateComparer BestFirst = new();
-        public static readonly FuzzyCandidateComparer TermOrder = new(termOnly: true);
-
-        private readonly bool _termOnly;
-
-        private FuzzyCandidateComparer(bool termOnly = false) => _termOnly = termOnly;
-
-        public int Compare(FuzzyCandidate left, FuzzyCandidate right)
-        {
-            if (!_termOnly)
-            {
-                int distanceComparison = left.Distance.CompareTo(right.Distance);
-                if (distanceComparison != 0)
-                    return distanceComparison;
-            }
-
-            return left.QualifiedTermUtf8.AsSpan().SequenceCompareTo(right.QualifiedTermUtf8);
-        }
     }
 
     private bool TryGetFuzzyCache(FuzzyCacheKey key, out List<(string Term, long Offset, int Distance)> results)

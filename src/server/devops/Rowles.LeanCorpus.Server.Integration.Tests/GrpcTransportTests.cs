@@ -542,6 +542,8 @@ public sealed class GrpcTransportTests
         Assert.Equal(20, (await Ids(Queries.Exists("serial"))).Length);
         Assert.Equal(["book-0012"], await Ids(Queries.Intervals("title", IntervalRules.Match("book 12"))));
         Assert.Equal(["book-0012"], await Ids(Queries.ConstantScore(Queries.Fuzzy("isbn", "isbm-12", 1), 3f)));
+        Assert.Contains("book-0012", await Ids(Queries.Fuzzy("isbn", "isbm-12")));
+        Assert.Empty(await Ids(Queries.Fuzzy("isbn", "isbm-12", 0)));
 
         string[] hybrid = await Ids(Queries.Hybrid([Queries.Term("isbn", "isbn-2"), Queries.Range("serial", 2L, 2L)]));
         Assert.Equal(["book-0002"], hybrid);

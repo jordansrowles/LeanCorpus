@@ -65,8 +65,34 @@ See [Phrase and proximity](03-phrase-and-proximity.md) and [Intervals](10-interv
 | `PrefixQuery` | Terms beginning with a fixed prefix | Longer fixed prefixes reduce dictionary expansion. |
 | `WildcardQuery` | `*` and `?` patterns | Avoid leading wildcards on large term dictionaries. |
 | `RegexpQuery` | Regular-expression matching of whole terms | Bound user patterns and test worst cases. |
-| `FuzzyQuery` | Terms within edit distance 0 to 2 | `MaxExpansions` limits candidate terms. The distance counts UTF-8 bytes: a letter outside ASCII counts as two to four, so `cafe` is two edits from `café`. |
+| `FuzzyQuery` | Terms within edit distance 0 to 2 | `MaxExpansions` limits candidate terms, and the closest ones are kept. See [Fuzzy queries](#fuzzy-queries). |
 | `TermRangeQuery` | Lexicographic term range | Bounds may be inclusive, exclusive, or `null` for unbounded. |
+
+### Fuzzy queries
+
+An edit adds, removes or changes one letter. A letter is a Unicode character, in every language, so `cafe` is
+one edit from `café`, and `图书` is one edit from `图书馆`. Two swapped letters are two edits.
+
+Without a number of edits, the length of the term decides:
+
+| Letters in the term | Edits |
+|---|---:|
+| 1 or 2 | 0 |
+| 3 to 5 | 1 |
+| 6 or more | 2 |
+
+In a short word, one other letter usually makes a different word. That is above all so in Chinese, where most words have
+two characters. A number that you give is used as it is, for a short term too:
+
+~~~csharp
+new FuzzyQuery("title", "libary");              // two edits
+new FuzzyQuery("title", "tea", maxEdits: 2);    // two edits, on a short word
+FuzzyQuery.DefaultMaxEdits("tea");              // 1
+~~~
+
+Two edits cost more than one, and most of all in a field with many different characters, such as Chinese.
+
+### Whole terms in patterns
 
 `WildcardQuery` also matches whole terms. `*` matches any sequence of
 characters and `?` matches exactly one Unicode character (a scalar value, so a

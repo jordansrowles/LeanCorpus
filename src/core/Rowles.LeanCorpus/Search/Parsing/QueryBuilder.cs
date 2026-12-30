@@ -21,8 +21,11 @@ public static class QueryBuilder
     /// <summary>Creates a <see cref="PrefixQuery"/>.</summary>
     public static PrefixQuery Prefix(string field, string prefix) => new(field, prefix);
 
-    /// <summary>Creates a <see cref="FuzzyQuery"/>.</summary>
-    public static FuzzyQuery Fuzzy(string field, string term, int maxEdits = 2) => new(field, term, maxEdits);
+    /// <summary>Creates a <see cref="FuzzyQuery"/> with the number of edits that suits the length of the term.</summary>
+    public static FuzzyQuery Fuzzy(string field, string term) => new(field, term);
+
+    /// <summary>Creates a <see cref="FuzzyQuery"/> with a number of edits.</summary>
+    public static FuzzyQuery Fuzzy(string field, string term, int maxEdits) => new(field, term, maxEdits);
 
     /// <summary>Creates a <see cref="WildcardQuery"/>.</summary>
     public static WildcardQuery Wildcard(string field, string pattern) => new(field, pattern);

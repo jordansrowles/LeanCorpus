@@ -16,6 +16,19 @@ Core keeps the `LeanCorpusTelemetry` scope names. Meters and activity sources no
 Remove filters and grouping on `index.legacy_segment_count` from `leancorpus.index.position_contract.legacy_segments`. The counter still adds the number of segments and the inspection span retains the tag.
 Subscribe separately to `Rowles.LeanCorpus.OrchardCore.Search` for the Orchard shared-close and ownership spans.
 
+## Fuzzy search in 5.0
+
+Fuzzy search counts letters. In 4.x it counted the bytes of UTF-8, where a letter outside ASCII takes two to four, so
+`cafe~1` did not find `café`. No reindexing is needed, but results change:
+
+- Words with letters outside ASCII match with fewer edits, so searches for them can find more. For English words nothing
+  changes, except that they can also find words with an accent or another letter outside ASCII.
+- `new FuzzyQuery(field, term)` and `QueryBuilder.Fuzzy(field, term)` always allowed two edits. Now a term of one or two
+  letters allows none, and one of three to five letters allows one. Pass `maxEdits: 2` to keep two. The parser syntax
+  `term~2` is unchanged.
+- `LevenshteinAutomaton` accepts words by letters too, and so do `LevenshteinDistance.Compute` and `ComputeBounded` for
+  letters that take two UTF-16 characters.
+
 ## Upgrading 4.x indexes to 5.0
 
 LeanCorpus 5.0 writes postings version 5, a smaller layout for the `.pos`

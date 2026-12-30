@@ -302,7 +302,7 @@ Span-based analysis pipeline with tokenisers, 27 token filters, 3 character filt
 
 <div class="lc-card-body" markdown="1">
 
-More than 50 query types, including term, boolean, phrase, fuzzy (Myers bit-parallel), regexp (FST automaton), span, intervals, block-join, geo, and vector.
+More than 50 query types, including term, boolean, phrase, fuzzy (Levenshtein automaton), regexp (FST automaton), span, intervals, block-join, geo, and vector.
 
 <p class="lc-card-action"><a class="lc-button" href="searching/01-query-types.md">Browse search docs</a></p>
 
