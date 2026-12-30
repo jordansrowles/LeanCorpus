@@ -258,15 +258,29 @@ public sealed class IndexWriterTests : IClassFixture<TestDirectoryFixture>
             MergePolicy = new TieredMergePolicy(2),
         });
 
-        for (int i = 0; i < 40; i++)
+        // Without a limit no merge may finish, so indexing gets to the end only if it does not wait for one.
+        using var mergesMayRun = new ManualResetEventSlim(limit > 0);
+        using var registration = writer.RegisterSyncSink((in WriterSyncContext context) =>
         {
-            var doc = new LeanDocument();
-            doc.Add(new StringField("id", $"{i:D2}"));
-            writer.AddDocument(doc);
+            if (context.Point == WriterSyncPoint.MergeStarting)
+                Assert.True(mergesMayRun.Wait(TimeSpan.FromSeconds(60)), "Indexing waited for a merge.");
+        });
+        try
+        {
+            for (int i = 0; i < 40; i++)
+            {
+                var doc = new LeanDocument();
+                doc.Add(new StringField("id", $"{i:D2}"));
+                writer.AddDocument(doc);
+            }
+
+            Assert.InRange(writer.GetNrtSegments().Count, limit == 0 ? 20 : 1, limit == 0 ? 20 : limit + 1);
+        }
+        finally
+        {
+            mergesMayRun.Set();
         }
 
-        // Nothing was committed yet, so only the limit can have started a merge.
-        Assert.InRange(writer.GetNrtSegments().Count, limit == 0 ? 20 : 1, limit == 0 ? 20 : limit + 1);
         writer.Commit();
         using var searcher = new IndexSearcher(dir);
         Assert.Equal(Enumerable.Range(0, 40).Select(static i => $"{i:D2}"), searcher.Stored(new MatchAllDocsQuery(), "id"));
