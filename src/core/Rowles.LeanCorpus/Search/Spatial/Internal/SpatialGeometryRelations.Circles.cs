@@ -133,6 +133,14 @@ internal static partial class SpatialGeometryRelations
             }
         }
 
+        return GeoCircleUnionCoversLatitudeBands(polygon, relevantCircles, criticalLatitudes);
+    }
+
+    private static bool GeoCircleUnionCoversLatitudeBands(
+        IReadOnlyList<ShapeVertex> polygon,
+        GeoCircle[] relevantCircles,
+        List<double> criticalLatitudes)
+    {
         criticalLatitudes.Sort();
         var uniqueLatitudes = new List<double>(criticalLatitudes.Count);
         foreach (double latitude in criticalLatitudes)
@@ -351,6 +359,8 @@ internal static partial class SpatialGeometryRelations
                 }
                 extrema.Add((low + high) / 2);
             }
+            else if (currentDerivative == 0 && currentT < 1)
+                extrema.Add(currentT);
             previousT = currentT;
             previousDerivative = currentDerivative;
         }

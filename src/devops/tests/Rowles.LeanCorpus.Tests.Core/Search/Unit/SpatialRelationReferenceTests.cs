@@ -398,6 +398,20 @@ public sealed class SpatialRelationReferenceTests
         Assert.True(held > 100 && refused > 100, $"{held} held, {refused} refused.");
     }
 
+    [Fact(DisplayName = "A circle can cover both ends of a meridian and miss the equator")]
+    public void GlobeCircle_MissesEquatorBetweenCoveredVertices()
+    {
+        var circle = new GeoCircle(0, 0, 123.5 * Math.PI / 180 * 6_371_000);
+        var query = PreparedShapeQuery.Prepare(new GeoShapeQuery("field", SpatialRelation.Within, circle));
+        var polygon = new GeoPolygon(
+        [
+            new GeoPoint(-18, 123.75), new GeoPoint(54, 123.75), new GeoPoint(54, 101.25),
+        ]);
+
+        // The eastern side crosses the equator a quarter of the way up, 123.75 degrees from the centre.
+        Assert.False(query.Covers(Assert.Single(ShapeTessellator.PrepareGeo(polygon, 0))));
+    }
+
     [Theory(DisplayName = "Spatial relations: A small hole between three circles on the globe is noticed")]
     [InlineData(0.05, false)]
     [InlineData(-0.05, true)]
