@@ -14,7 +14,7 @@ internal static class ServerCapabilitiesBuilder
         Enum.GetValues<IndexFieldType>(),
         Enum.GetValues<QueryKind>(),
         Enum.GetValues<FacetKind>(),
-        IndexSchemaValidator.BuiltInAnalysers.Order(StringComparer.Ordinal).ToArray(),
+        IndexSchemaValidator.HostAnalysers.Order(StringComparer.Ordinal).ToArray(),
         AnalysisComponentRegistry.TokeniserNames.Order(StringComparer.Ordinal).ToArray(),
         AnalysisComponentRegistry.CharacterFilterNames.Order(StringComparer.Ordinal).ToArray(),
         AnalysisComponentRegistry.TokenFilterNames.Order(StringComparer.Ordinal).ToArray(),

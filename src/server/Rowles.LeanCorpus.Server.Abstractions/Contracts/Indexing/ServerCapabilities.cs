@@ -6,7 +6,7 @@ namespace Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 /// <param name="FieldTypes">Supported field types.</param>
 /// <param name="QueryKinds">Supported query kinds.</param>
 /// <param name="FacetKinds">Supported facet kinds.</param>
-/// <param name="Analysers">Built-in analyser names.</param>
+/// <param name="Analysers">The analysers a schema can name: the built-in ones and those the host registered.</param>
 /// <param name="Tokenisers">Tokenisers a schema analysis chain can use.</param>
 /// <param name="CharacterFilters">Character filters a schema analysis chain can use.</param>
 /// <param name="TokenFilters">Token filters a schema analysis chain can use.</param>

@@ -95,8 +95,8 @@ internal sealed class CompiledIndexSchema
             return new StandardAnalyser();
         if (string.Equals(name, "keyword", StringComparison.OrdinalIgnoreCase))
             return new KeywordAnalyser();
-        // An index made on another host can name a language this one has no lexicon for.
-        return IndexSchemaValidator.MissingLexicon(name) is { } missing ? throw new InvalidOperationException(missing) : AnalyserFactory.Create(name);
+        // An index made on another host can name an analyser this one does not have.
+        return IndexSchemaValidator.IsHostAnalyser(name) ? AnalyserFactory.Create(name) : throw new InvalidOperationException(IndexSchemaValidator.MissingAnalyser(name));
     }
 }
 

@@ -37,6 +37,17 @@ builder.Services.AddLeanCorpusLexicon(JapaneseLexiconPack.LanguageCode, Japanese
 
 The dictionary is inside the package, so there is no file to deploy. Without the pack, a schema that names `zh`, `ja`, `th`, `lo`, `my` or `km` is refused. If an existing index already uses one, the host stops at start-up and names the missing language, so add the pack before you move such an index to another host. `ko` works without its pack, but splits Korean into pairs of characters instead of words.
 
+## Your own analysers
+
+A schema can build a chain from the Server's own parts. For an analyser written in code, register it before the host starts, and give it a version of its own:
+
+~~~
+AnalyserFactory.Register("products", "myapp/products/1", () => new Analyser(
+    new Tokeniser(), new LowercaseFilter(), new TextFoldingFilter(TextFolding.General)));
+~~~
+
+Schemas can then name `products`, and the capabilities list it. A chain with the same name in an index's schema wins for that index. When the output changes, change the version too: the Server then refuses to write to an index with the old terms, instead of mixing them. A host that has an index with `products`, but does not register it, stops at start-up and names the index and the analyser. See [Registering your own analyser](../analysis/01-analysers.md#registering-your-own-analyser).
+
 ## Ownership
 
 The host owns the Core instance and its physical index handles. Do not pass IndexWriter, SearcherManager, directory or merge objects through the embedding boundary.

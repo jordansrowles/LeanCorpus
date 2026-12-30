@@ -26,14 +26,18 @@ Successful writes return a versioned local write token. A search can request Rea
 
 The reference host enables request decompression and response compression. On .NET 10 it offers Brotli and gzip response compression; on .NET 11 it offers zstd where negotiated. Compression does not bypass body, bulk or document limits.
 
+Every interval and wait is positive and at most 24 days: `CommitInterval`, `RefreshInterval`, `MaximumConsistencyWait`, `ShutdownTimeout`, `MaximumScanDuration` and `TelemetryInterval`. In configuration a number alone means days, so write `00:00:05` for five seconds.
+
+A structured phrase has at most `MaximumPhraseTokens` terms, as a phrase in a query string does.
+
 ## Wildcard and regular-expression admission
 
 | Setting | Default | Meaning |
 | --- | ---: | --- |
-| `MaximumWildcardPatternChars` | 4,096 | UTF-16 characters admitted in a wildcard pattern |
+| `MaximumWildcardPatternChars` | 4,096 | UTF-16 characters admitted in a wildcard pattern or a structured prefix |
 | `MaximumRegexpPatternChars` | 4,096 | UTF-16 characters admitted in a regular-expression pattern |
 | `MaximumRegexpComplexity` | 4,096 | Existing regular-expression parser/complexity admission limit |
-| `MaximumWildcardExpansions` | 1,024 | Distinct matching dictionary terms admitted for one wildcard clause |
+| `MaximumWildcardExpansions` | 1,024 | Distinct matching dictionary terms admitted for one wildcard or prefix clause |
 | `MaximumRegexpExpansions` | 1,024 | Distinct matching dictionary terms admitted for one regular-expression clause |
 
 All pattern and expansion settings must be positive. Both structured queries and
@@ -114,7 +118,7 @@ request.
 A running server removes records older than `AuditRetention` at start-up and
 every hour. Writing a trimmed file again needs free space for the part that is
 kept, at most `MaximumAuditFileBytes`. If a file cannot be changed, the server
-logs a warning and tries again an hour later.
+logs a warning and tries again a minute later.
 
 ## Admin UI over code-registered indexes
 

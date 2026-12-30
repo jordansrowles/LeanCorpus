@@ -3,6 +3,7 @@ using Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing;
 using System.Collections.Frozen;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Server.Core.Analysis;
+using Rowles.LeanCorpus.Server.Core.Configuration;
 using Rowles.LeanCorpus.Server.Core.Relevance;
 
 namespace Rowles.LeanCorpus.Server.Core.Schema;
@@ -19,16 +20,22 @@ internal static class IndexSchemaValidator
     private static readonly FrozenSet<string> s_lexiconAnalysers =
         new[] { "zh", "ja", "th", "lo", "my", "km" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The built-in analysers this host can use. The languages that need a lexicon count once theirs is registered.</summary>
-    internal static IEnumerable<string> BuiltInAnalysers => s_builtInAnalysers.Concat(s_lexiconAnalysers.Where(HasLexicon));
+    /// <summary>
+    /// The analysers this host can use: the built-in ones, and those it registered with <see cref="AnalyserFactory.Register"/>.
+    /// The languages that need a lexicon count once theirs is registered.
+    /// </summary>
+    internal static IEnumerable<string> HostAnalysers =>
+        s_builtInAnalysers.Concat(s_lexiconAnalysers.Where(HasLexicon)).Concat(AnalyserFactory.RegisteredAnalysers);
 
-    internal static bool IsBuiltInAnalyser(string name) =>
-        s_builtInAnalysers.Contains(name) || (s_lexiconAnalysers.Contains(name) && HasLexicon(name));
+    internal static bool IsHostAnalyser(string name) =>
+        s_builtInAnalysers.Contains(name)
+        || (s_lexiconAnalysers.Contains(name) && HasLexicon(name))
+        || AnalyserFactory.RegisteredAnalysers.Contains(name, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Explains why an analyser name cannot be used, when the reason is a language without its lexicon.</summary>
-    internal static string? MissingLexicon(string name) => s_lexiconAnalysers.Contains(name) && !HasLexicon(name)
+    /// <summary>Explains why this host cannot use an analyser that is not in the schema either.</summary>
+    internal static string MissingAnalyser(string name) => s_lexiconAnalysers.Contains(name)
         ? $"Analyser '{name}' needs a lexicon, and this host has none for it. Add the LeanCorpus language pack and register it with AddLeanCorpusLexicon."
-        : null;
+        : $"Analyser '{name}' is neither defined by the index schema nor known to this host. The host adds its own with AnalyserFactory.Register before it starts.";
 
     private static bool HasLexicon(string code) => AnalyserFactory.GetLexicon(code) is not null;
 
@@ -98,8 +105,8 @@ internal static class IndexSchemaValidator
             throw new ArgumentException($"Only indexed text field '{field.Name}' may keep term vectors.", nameof(schema));
         if (field.Type != IndexFieldType.Text && field.Analyser is not null)
             throw new ArgumentException($"Only text field '{field.Name}' may define an analyser.", nameof(schema));
-        if (field.Analyser is not null && !IsBuiltInAnalyser(field.Analyser) && !schema.Analysis.ContainsKey(field.Analyser))
-            throw new ArgumentException(MissingLexicon(field.Analyser) ?? $"Analyser '{field.Analyser}' for field '{field.Name}' is not defined.", nameof(schema));
+        if (field.Analyser is not null && !IsHostAnalyser(field.Analyser) && !schema.Analysis.ContainsKey(field.Analyser))
+            throw new ArgumentException($"Field '{field.Name}': {MissingAnalyser(field.Analyser)}", nameof(schema));
     }
 
     private static void ValidateAnalysis(IndexSchema schema)
@@ -127,10 +134,10 @@ internal static class IndexSchemaValidator
         }
         if (settings?.MaximumQueryClauses is <= 0)
             throw new ArgumentOutOfRangeException(nameof(settings), "Maximum query clauses must be positive.");
-        if (settings?.CommitInterval is { } commit && commit <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(settings), "Commit interval must be positive.");
-        if (settings?.RefreshInterval is { } refresh && refresh <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(settings), "Refresh interval must be positive.");
+        if (settings?.CommitInterval is { } commit && ServerCoreOptions.IntervalProblem(commit) is { } commitProblem)
+            throw new ArgumentOutOfRangeException(nameof(settings), $"Commit interval {commitProblem}");
+        if (settings?.RefreshInterval is { } refresh && ServerCoreOptions.IntervalProblem(refresh) is { } refreshProblem)
+            throw new ArgumentOutOfRangeException(nameof(settings), $"Refresh interval {refreshProblem}");
     }
 
     private static void ValidateNormaliser(IndexFieldDefinition field, IndexSchema schema)

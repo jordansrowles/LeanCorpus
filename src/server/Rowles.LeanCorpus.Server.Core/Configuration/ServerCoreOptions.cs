@@ -174,7 +174,10 @@ public sealed class ServerCoreOptions
     /// <summary>Gets or sets the number of pending operations that triggers an early commit.</summary>
     public int MaximumUncommittedOperations { get; set; } = 1_000;
 
-    /// <summary>Gets or sets the default visibility refresh interval.</summary>
+    /// <summary>
+    /// Gets or sets how often committed writes are made visible to searches. A background commit does this too, so a write
+    /// never waits longer than <see cref="CommitInterval"/> plus the commit itself.
+    /// </summary>
     public TimeSpan RefreshInterval { get; set; } = TimeSpan.FromSeconds(1);
 
     /// <summary>Gets or sets the maximum number of idempotency records retained per index.</summary>
@@ -235,8 +238,7 @@ public sealed class ServerCoreOptions
         ValidatePositive(MaximumSearchResults, nameof(MaximumSearchResults));
         ValidatePositive(MaximumScanBatchSize, nameof(MaximumScanBatchSize));
         ValidatePositive(MaximumConcurrentScans, nameof(MaximumConcurrentScans));
-        if (MaximumScanDuration <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(MaximumScanDuration), "The maximum scan duration must be positive.");
+        ValidateInterval(MaximumScanDuration, nameof(MaximumScanDuration));
         ValidatePositive(MaximumDocumentBytes, nameof(MaximumDocumentBytes));
         ValidatePositive(MaximumQueryDepth, nameof(MaximumQueryDepth));
         ValidatePositive(MaximumQueryInputChars, nameof(MaximumQueryInputChars));
@@ -276,7 +278,7 @@ public sealed class ServerCoreOptions
         ValidatePositive(MaximumRescoreWindow, nameof(MaximumRescoreWindow));
         ValidatePositive(MaximumSlowQueries, nameof(MaximumSlowQueries));
         if (SlowQueryThreshold is { } slow && slow < TimeSpan.Zero)
-            throw new InvalidOperationException($"{nameof(SlowQueryThreshold)} cannot be negative.");
+            throw new ArgumentOutOfRangeException(nameof(SlowQueryThreshold), "The slow query threshold cannot be negative.");
         ValidatePositive(MaximumSuggestions, nameof(MaximumSuggestions));
         ValidatePositive(MaximumRankEvaluationQueries, nameof(MaximumRankEvaluationQueries));
         ValidatePositive(MaximumAggregations, nameof(MaximumAggregations));
@@ -291,14 +293,10 @@ public sealed class ServerCoreOptions
         ValidatePositive(MaximumInspectionValueLength, nameof(MaximumInspectionValueLength));
         ValidatePositive(MaximumIdempotencyEntries, nameof(MaximumIdempotencyEntries));
         ValidatePositive(MaximumUncommittedOperations, nameof(MaximumUncommittedOperations));
-        if (CommitInterval <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(CommitInterval));
-        if (RefreshInterval <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(RefreshInterval));
-        if (MaximumConsistencyWait <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(MaximumConsistencyWait));
-        if (ShutdownTimeout <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(ShutdownTimeout));
+        ValidateInterval(CommitInterval, nameof(CommitInterval));
+        ValidateInterval(RefreshInterval, nameof(RefreshInterval));
+        ValidateInterval(MaximumConsistencyWait, nameof(MaximumConsistencyWait));
+        ValidateInterval(ShutdownTimeout, nameof(ShutdownTimeout));
         if (AdditionalTelemetryMeterNames.Count > 16 || AdditionalTelemetryMeterNames.Any(static name =>
             string.IsNullOrWhiteSpace(name) || name.Length > 255 || name.Contains('*') || name.Contains('?')
             || name == Diagnostics.Telemetry.ServerTelemetry.SessionMeterName))
@@ -306,6 +304,7 @@ public sealed class ServerCoreOptions
 
         if (TelemetryInterval < TimeSpan.FromSeconds(1))
             throw new ArgumentOutOfRangeException(nameof(TelemetryInterval), "The telemetry interval must be at least one second.");
+        ValidateInterval(TelemetryInterval, nameof(TelemetryInterval));
         if (TelemetryRetention < TelemetryInterval || TelemetryRetention / TelemetryInterval > MaximumTelemetryIntervals)
             throw new ArgumentOutOfRangeException(nameof(TelemetryRetention), $"The telemetry retention must cover between one and {MaximumTelemetryIntervals} intervals.");
         ValidatePositive(MaximumTelemetrySeries, nameof(MaximumTelemetrySeries));
@@ -314,6 +313,21 @@ public sealed class ServerCoreOptions
 
     /// <summary>The most telemetry intervals the retention may cover: a day at ten-second intervals.</summary>
     private const int MaximumTelemetryIntervals = 8_640;
+
+    /// <summary>The longest interval or wait. .NET timers and waits refuse not much more than this.</summary>
+    internal static readonly TimeSpan MaximumInterval = TimeSpan.FromDays(24);
+
+    /// <summary>Explains why a time cannot be an interval or a wait, or returns <see langword="null"/> when it can.</summary>
+    internal static string? IntervalProblem(TimeSpan value) =>
+        value > TimeSpan.Zero && value <= MaximumInterval
+            ? null
+            : $"must be positive and at most {MaximumInterval.Days} days, and is {value:c}. In configuration a number alone means days, so write 00:00:05 for five seconds.";
+
+    private static void ValidateInterval(TimeSpan value, string name)
+    {
+        if (IntervalProblem(value) is { } problem)
+            throw new ArgumentOutOfRangeException(name, $"{name} {problem}");
+    }
 
     private static void ValidatePositive(long value, string name)
     {

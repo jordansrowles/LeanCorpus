@@ -71,10 +71,9 @@ internal static class ServerAnalysis
         }
         if (request.Analyser is { } analyserName)
         {
-            if (!source.Analysis.ContainsKey(analyserName) && !IndexSchemaValidator.IsBuiltInAnalyser(analyserName))
-                throw Invalid(IndexSchemaValidator.MissingLexicon(analyserName) ?? (schema is null
-                    ? $"Analyser '{analyserName}' is not built in. Analyse a custom chain through its index, or send it inline."
-                    : $"Analyser '{analyserName}' is neither built in nor defined by the index schema."));
+            if (!source.Analysis.ContainsKey(analyserName) && !IndexSchemaValidator.IsHostAnalyser(analyserName))
+                throw Invalid(IndexSchemaValidator.MissingAnalyser(analyserName)
+                    + (schema is null ? " Analyse a chain of an index through that index, or send it inline." : string.Empty));
             return ResolveNamed(analyserName, source);
         }
         if (request.Definition is { } inline)

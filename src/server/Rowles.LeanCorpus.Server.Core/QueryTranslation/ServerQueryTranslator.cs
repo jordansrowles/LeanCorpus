@@ -92,6 +92,8 @@ internal static partial class ServerQueryTranslator
                     ValidateField(prefix.Field);
                     if (string.IsNullOrEmpty(prefix.Prefix))
                         throw new QueryTranslationException(InvalidQuery, "Prefix queries require a non-empty prefix.");
+                    if (prefix.Prefix.Length > options.MaximumWildcardPatternChars)
+                        throw new QueryTranslationException(QueryTooComplex, "The prefix exceeds the configured limit for wildcard patterns.");
                     break;
 
                 case WildcardQueryDefinition wildcard:
@@ -130,7 +132,7 @@ internal static partial class ServerQueryTranslator
             QueryStringDefinition queryString => CompileQueryString(queryString),
             TermQueryDefinition term => new TermQuery(term.Field, NormaliseTerm(term.Field, term.Value)),
             PhraseQueryDefinition phrase => new PhraseQuery(phrase.Field, phrase.Slop, phrase.Terms.ToArray()),
-            PrefixQueryDefinition prefix => new PrefixQuery(prefix.Field, NormaliseTerm(prefix.Field, prefix.Prefix)),
+            PrefixQueryDefinition prefix => new PrefixQuery(prefix.Field, NormaliseTerm(prefix.Field, prefix.Prefix), options.MaximumWildcardExpansions),
             WildcardQueryDefinition wildcard => new WildcardQuery(wildcard.Field, NormaliseTerm(wildcard.Field, wildcard.Pattern), options.MaximumWildcardExpansions),
             RegexpQueryDefinition regexp => new RegexpQuery(regexp.Field, regexp.Pattern, System.Text.RegularExpressions.RegexOptions.None, options.MaximumRegexpExpansions),
             BooleanQueryDefinition boolean => CompileBoolean(boolean),
@@ -286,6 +288,8 @@ internal static partial class ServerQueryTranslator
             ValidateTextField(phrase.Field);
             if (phrase.Terms is null || phrase.Terms.Count == 0)
                 throw new QueryTranslationException(InvalidQuery, "Phrase queries require at least one term.");
+            if (phrase.Terms.Count > options.MaximumPhraseTokens)
+                throw new QueryTranslationException(QueryTooComplex, $"The phrase has more terms than the configured maximum of {options.MaximumPhraseTokens}.");
             if (phrase.Slop is < 0 or > PhraseQuery.MaximumSlop)
                 throw new QueryTranslationException(InvalidQuery, $"Phrase slop must be between 0 and {PhraseQuery.MaximumSlop}.");
             if (phrase.Slop > options.MaximumPhraseSlop)
