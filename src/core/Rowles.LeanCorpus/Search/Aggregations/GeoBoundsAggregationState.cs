@@ -95,21 +95,7 @@ internal sealed class GeoBoundsAggregationState(GeoBoundsAggregationRequest requ
 
     private static (double West, double East) GetCircularEnvelope(List<LongitudeInterval> intervals)
     {
-        intervals.Sort(static (left, right) =>
-        {
-            int westComparison = left.West.CompareTo(right.West);
-            return westComparison != 0 ? westComparison : left.East.CompareTo(right.East);
-        });
-
-        var merged = new List<LongitudeInterval>(intervals.Count);
-        foreach (LongitudeInterval interval in intervals)
-        {
-            if (merged.Count == 0 || interval.West > merged[^1].East)
-                merged.Add(interval);
-            else if (interval.East > merged[^1].East)
-                merged[^1] = merged[^1] with { East = interval.East };
-        }
-
+        var merged = MergeLongitudeIntervals(intervals);
         double largestGap = 0;
         double westCoordinate = 0;
         double eastCoordinate = 0;
@@ -140,6 +126,26 @@ internal sealed class GeoBoundsAggregationState(GeoBoundsAggregationRequest requ
         double west = NormaliseLongitude(westCoordinate - 180d);
         double east = NormaliseLongitude(eastCoordinate - 180d);
         return (west, east);
+    }
+
+    private static List<LongitudeInterval> MergeLongitudeIntervals(List<LongitudeInterval> intervals)
+    {
+        intervals.Sort(static (left, right) =>
+        {
+            int westComparison = left.West.CompareTo(right.West);
+            return westComparison != 0 ? westComparison : left.East.CompareTo(right.East);
+        });
+
+        var merged = new List<LongitudeInterval>(intervals.Count);
+        foreach (LongitudeInterval interval in intervals)
+        {
+            if (merged.Count == 0 || interval.West > merged[^1].East)
+                merged.Add(interval);
+            else if (interval.East > merged[^1].East)
+                merged[^1] = merged[^1] with { East = interval.East };
+        }
+
+        return merged;
     }
 
     private static double NormaliseLongitude(double longitude)
