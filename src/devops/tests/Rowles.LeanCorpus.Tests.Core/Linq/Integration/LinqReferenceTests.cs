@@ -233,7 +233,7 @@ public sealed class LinqReferenceTests : IClassFixture<LinqReferenceTests.Shelf>
     }
 
     /// <summary>Every order ends with the unique number, so that the answer is fixed.</summary>
-    private static (string, Func<IQueryable<Book>, IQueryable<Book>>) Order(Random random) => random.Next(9) switch
+    private static (string, Func<IQueryable<Book>, IQueryable<Book>>) Order(Random random) => random.Next(13) switch
     {
         0 => ("OrderBy(Id)", source => source.OrderBy(book => book.Id)),
         1 => ("OrderByDescending(Id)", source => source.OrderByDescending(book => book.Id)),
@@ -242,6 +242,10 @@ public sealed class LinqReferenceTests : IClassFixture<LinqReferenceTests.Shelf>
         5 => ("OrderBy(Discount).ThenBy(Id)", source => source.OrderBy(book => book.Discount).ThenBy(book => book.Id)),
         6 => ("OrderByDescending(Discount).ThenBy(Id)", source => source.OrderByDescending(book => book.Discount).ThenBy(book => book.Id)),
         7 => ("OrderByDescending(Copies).ThenByDescending(Day).ThenBy(Id)", source => source.OrderByDescending(book => book.Copies).ThenByDescending(book => book.Day).ThenBy(book => book.Id)),
+        8 => ("OrderBy(Loans).ThenBy(Id)", source => source.OrderBy(book => book.Loans).ThenBy(book => book.Id)),
+        9 => ("OrderByDescending(Loans).ThenBy(Id)", source => source.OrderByDescending(book => book.Loans).ThenBy(book => book.Id)),
+        10 => ("OrderBy(Borrower).ThenBy(Id)", source => source.OrderBy(book => book.Borrower, StringComparer.Ordinal).ThenBy(book => book.Id)),
+        11 => ("OrderByDescending(Borrower).ThenByDescending(Loans).ThenBy(Id)", source => source.OrderByDescending(book => book.Borrower, StringComparer.Ordinal).ThenByDescending(book => book.Loans).ThenBy(book => book.Id)),
         4 => ("OrderBy(Id).OrderBy(Year)", source => source.OrderBy(book => book.Id).OrderBy(book => book.Year)),
         _ => ("OrderBy(Status).OrderByDescending(Year).ThenBy(Id)", source => source.OrderBy(book => book.Status, StringComparer.Ordinal).OrderByDescending(book => book.Year).ThenBy(book => book.Id)),
     };
@@ -297,7 +301,7 @@ public sealed class LinqReferenceTests : IClassFixture<LinqReferenceTests.Shelf>
             Index.OrderBy(book => book.Id).AsEnumerable().Select(Describe));
 
     private static string Describe(Book book)
-        => FormattableString.Invariant($"{book.Id} {book.Status} {book.Code} {book.Year} {book.Price} {book.Discount} {book.Copies} {book.Day} {book.Opens} {book.Added:O} {Convert.ToHexString(book.Cover)}");
+        => FormattableString.Invariant($"{book.Id} {book.Status} {book.Code} {book.Year} {book.Price} {book.Discount} {book.Copies} {book.Loans} {book.Borrower ?? "nobody"} {book.Day} {book.Opens} {book.Added:O} {Convert.ToHexString(book.Cover)}");
 
     [Fact(DisplayName = "LINQ reference: A value captured in an outer scope can be used")]
     public void OuterScopeValue_CanBeUsed()
@@ -499,6 +503,8 @@ public sealed class LinqReferenceTests : IClassFixture<LinqReferenceTests.Shelf>
         public double Price { get; set; }
         public double? Discount { get; set; }
         public int Copies { get; set; }
+        public long? Loans { get; set; }
+        public string? Borrower { get; set; }
         public DateOnly Day { get; set; }
         public TimeOnly Opens { get; set; }
         public DateTimeOffset Added { get; set; }
@@ -525,6 +531,8 @@ public sealed class LinqReferenceTests : IClassFixture<LinqReferenceTests.Shelf>
             new("price", FieldType.Numeric, true, true, true),
             new("discount", FieldType.Numeric, true, true, false),
             new("copies", FieldType.Int64, true, true, true),
+            new("loans", FieldType.Int64, true, true, false),
+            new("borrower", FieldType.String, true, true, false),
             new("day", FieldType.Numeric, true, true, true),
             new("opens", FieldType.Numeric, true, true, true),
             new("added", FieldType.Numeric, true, true, true),
@@ -546,6 +554,10 @@ public sealed class LinqReferenceTests : IClassFixture<LinqReferenceTests.Shelf>
             if (value.Discount is { } discount)
                 document.Add(new NumericField("discount", discount, stored: true));
             document.Add(new Int64Field("copies", value.Copies, stored: true));
+            if (value.Loans is { } loans)
+                document.Add(new Int64Field("loans", loans, stored: true));
+            if (value.Borrower is { } borrower)
+                document.Add(new StringField("borrower", borrower, stored: true));
             document.Add(new NumericField("day", LeanNumericEncoders.ToDayNumber(value.Day), stored: true));
             document.Add(new NumericField("opens", LeanNumericEncoders.ToTimeOnlyTicks(value.Opens), stored: true));
             document.Add(new NumericField("added", LeanNumericEncoders.ToUnixSeconds(value.Added), stored: true));
@@ -568,6 +580,8 @@ public sealed class LinqReferenceTests : IClassFixture<LinqReferenceTests.Shelf>
             Price = Number(document, "price")!.Value,
             Discount = Number(document, "discount"),
             Copies = (int)Number(document, "copies")!.Value,
+            Loans = document.GetFirst("loans") is { } loans ? long.Parse(loans, CultureInfo.InvariantCulture) : null,
+            Borrower = document.GetFirst("borrower"),
             Day = LeanNumericEncoders.FromDayNumber(Number(document, "day")!.Value),
             Opens = LeanNumericEncoders.FromTimeOnlyTicks(Number(document, "opens")!.Value),
             Added = LeanNumericEncoders.FromUnixSeconds(Number(document, "added")!.Value),
@@ -623,6 +637,8 @@ public sealed class LinqReferenceTests : IClassFixture<LinqReferenceTests.Shelf>
             "Price" => new Field("price", FieldType.Numeric),
             "Discount" => new Field("discount", FieldType.Numeric),
             "Copies" => new Field("copies", FieldType.Int64),
+            "Loans" => new Field("loans", FieldType.Int64),
+            "Borrower" => new Field("borrower", FieldType.String),
             "Day" => new Field("day", FieldType.Numeric),
             "Opens" => new Field("opens", FieldType.Numeric),
             "Added" => new Field("added", FieldType.Numeric, NumericEncoding: LeanNumericEncoding.UnixSeconds),
@@ -652,6 +668,9 @@ public sealed class LinqReferenceTests : IClassFixture<LinqReferenceTests.Shelf>
                     Price = prices[i * 3 % prices.Length],
                     Discount = i % 5 == 0 ? null : i % 5 - 2,
                     Copies = i % 9 - 3,
+                    // Numbers and texts next to the ones that stand for a missing value elsewhere.
+                    Loans = (i % 6) switch { 0 => null, 1 => long.MinValue, 2 => long.MaxValue, var other => other - 4 },
+                    Borrower = (i % 5) switch { 0 => null, 1 => "", 2 => "Asha", 3 => "asha", _ => "Rhys" },
                     Day = new DateOnly(2026, 3, 1 + i % 6),
                     Opens = new TimeOnly(9, i % 7),
                     Added = new DateTimeOffset(2026, 3, 1, 12, 0, i % 11, TimeSpan.Zero),
