@@ -252,6 +252,7 @@ internal static class DwptManager
                 Monitor.Exit(dwpt);
             }
             EvaluateAutomaticFlush(writer, dwpt, observedDwptBytes, observedDocCount);
+            writer.ThrottleForCut();
         }
         catch (Exception ex)
         {
