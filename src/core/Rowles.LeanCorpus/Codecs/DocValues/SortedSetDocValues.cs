@@ -36,7 +36,7 @@ internal static class SortedSetDocValuesWriter
         });
     }
 
-    private static void WriteFieldBlock(IBufferWriter<byte> bw, string fieldName, MultiValueColumn<string> column)
+    internal static void WriteFieldBlock(IBufferWriter<byte> bw, string fieldName, MultiValueColumn<string> column)
     {
         bw.WriteString(fieldName);
         bw.WriteInt32(column.DocumentCount);
