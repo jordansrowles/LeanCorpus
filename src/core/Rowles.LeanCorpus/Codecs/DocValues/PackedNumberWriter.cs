@@ -20,7 +20,8 @@ internal static class PackedNumberWriter
 
     internal static void Write(IBufferWriter<byte> writer, ReadOnlySpan<long> values)
     {
-        long min = values.IsEmpty ? 0 : long.MaxValue, max = values.IsEmpty ? 0 : long.MinValue;
+        long min = values.IsEmpty ? 0 : values[0];
+        long max = min;
         foreach (long value in values)
         {
             min = Math.Min(min, value);
@@ -28,7 +29,8 @@ internal static class PackedNumberWriter
         }
 
         writer.WriteInt64(min);
-        int bitsPerValue = 64 - BitOperations.LeadingZeroCount((ulong)max - (ulong)min);
+        // The difference can be too large for a long, but not for a ulong, however far apart the two are.
+        int bitsPerValue = 64 - BitOperations.LeadingZeroCount(unchecked((ulong)(max - min)));
         writer.WriteByte((byte)bitsPerValue);
         if (bitsPerValue > 0)
             WriteDifferences(writer, values, (ulong)min, bitsPerValue);

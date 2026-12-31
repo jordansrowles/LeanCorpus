@@ -57,9 +57,9 @@ internal sealed class BlockMaxWandScorer
             if (CannotExceed(limit, threshold))
             {
                 _blocksSkipped++;
-                int next = pivot + 1 < order.Length ? order[pivot + 1].CurrentDoc : BlockPostingsEnum.NoMoreDocs;
-                if (limitEnd < next)
-                    next = limitEnd + 1;
+                int next = limitEnd < BlockPostingsEnum.NoMoreDocs ? limitEnd + 1 : BlockPostingsEnum.NoMoreDocs;
+                if (pivot + 1 < order.Length)
+                    next = Math.Min(next, order[pivot + 1].CurrentDoc);
                 if (next == BlockPostingsEnum.NoMoreDocs)
                     break;
                 MoveTo(order.AsSpan(0, pivot + 1), next);
@@ -91,14 +91,18 @@ internal sealed class BlockMaxWandScorer
     private static int FindPivot(TermScorer[] order, float threshold)
     {
         double limit = 0;
-        for (int i = 0; i < order.Length && order[i].CurrentDoc != BlockPostingsEnum.NoMoreDocs; i++)
+        int pivot = 0;
+        while (pivot < order.Length && order[pivot].CurrentDoc != BlockPostingsEnum.NoMoreDocs)
         {
-            limit += order[i].MaxScore;
-            if (CannotExceed(limit, threshold))
-                continue;
-            while (i + 1 < order.Length && order[i + 1].CurrentDoc == order[i].CurrentDoc)
-                i++;
-            return i;
+            limit += order[pivot].MaxScore;
+            if (!CannotExceed(limit, threshold))
+            {
+                while (pivot + 1 < order.Length && order[pivot + 1].CurrentDoc == order[pivot].CurrentDoc)
+                    pivot++;
+                return pivot;
+            }
+
+            pivot++;
         }
 
         return -1;
