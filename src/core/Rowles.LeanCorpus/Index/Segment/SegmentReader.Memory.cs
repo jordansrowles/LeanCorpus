@@ -33,15 +33,7 @@ internal sealed partial class SegmentReaderState
             postingsAndTermsBytes += _termOffsetCache.Count * 192L;
 
             if (_normState is { } norms)
-            {
-                normsAndLengthsBytes += FileBytes(".nrm") + FileBytes(".fln");
-                foreach (byte[] values in norms.Norms.Values)
-                    normsAndLengthsBytes += RetainedSize.OfArray(values.LongLength, sizeof(byte));
-                foreach (float[] values in norms.Boosts.Values)
-                    normsAndLengthsBytes += RetainedSize.OfArray(values.LongLength, sizeof(float));
-                foreach (int[] values in norms.FieldLengths.Values)
-                    normsAndLengthsBytes += RetainedSize.OfArray(values.LongLength, sizeof(int));
-            }
+                normsAndLengthsBytes += FileBytes(".nrm") + FileBytes(".fln") + norms.HeldBytes;
 
             if (_storedReader is { } storedReader)
             {
@@ -146,17 +138,15 @@ internal sealed partial class SegmentReaderState
 
     private long FileBytes(string extension)
     {
-        lock (_fileLengthCacheLock)
-        {
-            if (_fileLengthCache.TryGetValue(extension, out long cachedLength))
-                return cachedLength;
+        if (_fileLengthCache.TryGetValue(extension, out long cachedLength))
+            return cachedLength;
 
-            long length = _files.Exists(extension)
-                ? Math.Max(0, _files.GetFileLength(extension))
-                : 0;
-            _fileLengthCache.Add(extension, length);
-            return length;
-        }
+        // The files of a segment do not change, so two threads that get here together find the same length.
+        long length = _files.Exists(extension)
+            ? Math.Max(0, _files.GetFileLength(extension))
+            : 0;
+        _fileLengthCache[extension] = length;
+        return length;
     }
 
     /// <summary>
