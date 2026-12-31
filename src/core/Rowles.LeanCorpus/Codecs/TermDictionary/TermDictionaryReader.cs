@@ -14,7 +14,7 @@ namespace Rowles.LeanCorpus.Codecs.TermDictionary;
 /// FST × automaton intersections. Legacy dictionaries are not accepted in the live read
 /// path; the migrator must upgrade them first.
 /// </summary>
-internal sealed class TermDictionaryReader : IDisposable
+internal sealed partial class TermDictionaryReader : IDisposable
 {
     private readonly FstReader _fst;
     private readonly IndexInput _input;
@@ -131,26 +131,24 @@ internal sealed class TermDictionaryReader : IDisposable
         if (wildcardPattern is not null)
         {
             byte[] qualifier = Encoding.UTF8.GetBytes(fieldPrefix);
-            var automaton = GetOrAddWildcardAutomaton(wildcardPattern);
-            var matches = automaton is null
-                ? ScanMatching(qualifier, wildcardPattern, checkResources)
-                : _fst.IntersectAutomaton(automaton, qualifier).Select(static hit => (hit.Key, hit.Output));
-            foreach (var (key, output) in matches)
+            if (GetOrAddWildcardAutomaton(wildcardPattern) is { } automaton)
             {
-                checkResources?.Invoke();
-                admit(Encoding.UTF8.GetString(key), output);
+                var matches = new TermFilter(qualifier.Length, accepts: null, admit, checkResources);
+                _fst.Visit(new WildcardSteps(automaton), qualifier, ref matches);
+            }
+            else
+            {
+                VisitTerms(qualifier, qualifier.Length, PatternTest(wildcardPattern), admit, checkResources);
             }
             return;
         }
 
-        string prefix = string.Concat(fieldPrefix, literalPrefix);
-        foreach (var (key, output) in _fst.EnumerateWithPrefix(Encoding.UTF8.GetBytes(prefix)))
-        {
-            checkResources?.Invoke();
-            string term = Encoding.UTF8.GetString(key);
-            if (regex is null || regex.IsMatch(term.AsSpan(fieldPrefix.Length)))
-                admit(term, output);
-        }
+        VisitTerms(
+            Encoding.UTF8.GetBytes(string.Concat(fieldPrefix, literalPrefix)),
+            Encoding.UTF8.GetByteCount(fieldPrefix),
+            regex is null ? null : RegexTest(regex),
+            admit,
+            checkResources);
     }
 
     public List<(string Term, long Offset)> GetTermsWithPrefix(ReadOnlySpan<char> qualifiedPrefix)
@@ -160,8 +158,8 @@ internal sealed class TermDictionaryReader : IDisposable
         var results = new List<(string, long)>();
         try
         {
-            foreach (var (key, output) in _fst.EnumerateWithPrefix(prefixUtf8))
-                results.Add((Encoding.UTF8.GetString(key), output));
+            var collector = new TermCollector(results);
+            _fst.Visit(default(AnyKeyAutomaton), prefixUtf8, ref collector);
         }
         finally
         {
@@ -298,13 +296,12 @@ internal sealed class TermDictionaryReader : IDisposable
     {
         if (wildcard is null)
         {
-            foreach (var (key, output) in ScanMatching(qualifier.ToArray(), pattern.ToString(), checkResources: null))
-                results.Add((Encoding.UTF8.GetString(key), output));
+            VisitTerms(qualifier, qualifier.Length, PatternTest(pattern.ToString()), (term, output) => results.Add((term, output)), checkResources: null);
             return;
         }
 
-        foreach (var (key, output, _) in _fst.IntersectAutomaton(wildcard, qualifier))
-            results.Add((Encoding.UTF8.GetString(key), output));
+        var collector = new TermCollector(results);
+        _fst.Visit(new WildcardSteps(wildcard), qualifier, ref collector);
     }
 
     private void AddOffsetsMatching(WildcardAutomaton? wildcard, ReadOnlySpan<byte> qualifier, ReadOnlySpan<char> pattern, List<long> results)
@@ -315,19 +312,7 @@ internal sealed class TermDictionaryReader : IDisposable
             return;
         }
 
-        foreach (var (_, output) in ScanMatching(qualifier.ToArray(), pattern.ToString(), checkResources: null))
-            results.Add(output);
-    }
-
-    /// <summary>Matches the text after <paramref name="qualifier"/> of every key that starts with it.</summary>
-    private IEnumerable<(byte[] Key, long Output)> ScanMatching(byte[] qualifier, string pattern, Action? checkResources)
-    {
-        foreach (var (key, output) in _fst.EnumerateWithPrefix(qualifier))
-        {
-            checkResources?.Invoke();
-            if (WildcardPattern.Matches(Encoding.UTF8.GetString(key.AsSpan(qualifier.Length)), pattern))
-                yield return (key, output);
-        }
+        VisitTerms(qualifier, qualifier.Length, PatternTest(pattern.ToString()), (_, output) => results.Add(output), checkResources: null);
     }
 
     /// <summary>Returns the pattern's automaton, or null when it would need too many states.</summary>
@@ -496,21 +481,9 @@ internal sealed class TermDictionaryReader : IDisposable
         var results = new List<(string, long)>();
         try
         {
-            foreach (var (key, output) in _fst.EnumerateWithPrefix(qualifier))
-            {
-                var bare = Encoding.UTF8.GetString(key.AsSpan(qualifier.Length));
-                if (lower is not null)
-                {
-                    int cmp = string.CompareOrdinal(bare, lower);
-                    if (cmp < 0 || (cmp == 0 && !includeLower)) continue;
-                }
-                if (upper is not null)
-                {
-                    int cmp = string.CompareOrdinal(bare, upper);
-                    if (cmp > 0 || (cmp == 0 && !includeUpper)) continue;
-                }
-                results.Add((Encoding.UTF8.GetString(key), output));
-            }
+            VisitTerms(
+                qualifier, qualifier.Length, RangeTest(lower, upper, includeLower, includeUpper),
+                (term, output) => results.Add((term, output)), checkResources: null);
         }
         finally
         {
@@ -526,12 +499,7 @@ internal sealed class TermDictionaryReader : IDisposable
         var results = new List<(string, long)>();
         try
         {
-            foreach (var (key, output) in _fst.EnumerateWithPrefix(qualifier))
-            {
-                var bare = Encoding.UTF8.GetString(key.AsSpan(qualifier.Length));
-                if (regex.IsMatch(bare))
-                    results.Add((Encoding.UTF8.GetString(key), output));
-            }
+            VisitTerms(qualifier, qualifier.Length, RegexTest(regex), (term, output) => results.Add((term, output)), checkResources: null);
         }
         finally
         {
@@ -581,7 +549,7 @@ internal sealed class TermDictionaryReader : IDisposable
 
     /// <summary>
     /// Intersects the term dictionary with an automaton operating on the bare term bytes
-    /// (after <paramref name="fieldPrefix"/>). Driven by <see cref="FstReader.IntersectAutomaton(IAutomaton, ReadOnlySpan{byte})"/>.
+    /// (after <paramref name="fieldPrefix"/>). Driven by <see cref="FstReader.Visit"/>.
     /// </summary>
     public List<(string Term, long Offset)> IntersectAutomaton(string fieldPrefix, IAutomaton automaton)
     {
@@ -590,8 +558,8 @@ internal sealed class TermDictionaryReader : IDisposable
         var results = new List<(string, long)>();
         try
         {
-            foreach (var (key, output, _) in _fst.IntersectAutomaton(automaton, qualifier))
-                results.Add((Encoding.UTF8.GetString(key), output));
+            var collector = new TermCollector(results);
+            _fst.Visit(automaton, qualifier, ref collector);
         }
         finally
         {

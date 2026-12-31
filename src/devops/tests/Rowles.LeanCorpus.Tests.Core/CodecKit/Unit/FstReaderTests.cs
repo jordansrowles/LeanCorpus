@@ -585,6 +585,37 @@ public sealed class FstReaderTests
             Assert.Equal(expectedOutput, got);
         }
     }
+
+    [Theory(DisplayName = "FST: A walk finds keys that end on an arc without a next node")]
+    [InlineData("", "ab=13|ac=14")]
+    [InlineData("a", "ab=13|ac=14")]
+    [InlineData("ab", "ab=13")]
+    [InlineData("abc", "")]
+    [InlineData("b", "")]
+    public void Visit_ArcWithoutNextNode(string qualifier, string expected)
+    {
+        // The writer always adds a node, but a reader accepts a dictionary without it.
+        var blob = MakeBlob(rootAddress: 6, count: 2, nodes:
+        [
+            FstBuilder.FlagHasOutput, (byte)'b', 3,
+            FstBuilder.FlagHasOutput | FstBuilder.FlagIsLastArc, (byte)'c', 4,
+            FstBuilder.FlagHasTarget | FstBuilder.FlagHasOutput | FstBuilder.FlagIsLastArc, (byte)'a', 0, 10,
+        ]);
+        var reader = FstReader.Open(blob);
+        var visitor = new ListVisitor([]);
+        reader.Visit(default(AnyKeyAutomaton), Encoding.UTF8.GetBytes(qualifier), ref visitor);
+
+        Assert.Equal(expected, string.Join('|', visitor.Found));
+        Assert.Equal(expected, string.Join('|', reader.EnumerateWithPrefix(Encoding.UTF8.GetBytes(qualifier))
+            .Select(static hit => $"{Encoding.UTF8.GetString(hit.Key)}={hit.Output}")));
+    }
+
+    private readonly struct ListVisitor(List<string> found) : IFstVisitor
+    {
+        internal List<string> Found => found;
+        public void Visit(ReadOnlySpan<byte> key, long output, int finalState) => found.Add($"{Encoding.UTF8.GetString(key)}={output}");
+    }
+
     private static byte[] MakeBlob(long rootAddress, long count, byte[] nodes)
     {
         // Build a minimal FST1 blob: [magic 4B][rootAddress VarInt][count VarInt][nodes...]

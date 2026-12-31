@@ -65,7 +65,7 @@ public sealed partial class FstReader
                     if (arc.HasTarget)
                     {
                         long childAddr = EarlierNode(arc.Target, nodeAddr);
-                        if (TryGetFinalOutput(nodes, childAddr, out long childFinal) && automaton.IsAccept(nextState))
+                        if (automaton.IsAccept(nextState) && TryGetFinalOutput(nodes, childAddr, out long childFinal))
                             sink.Add(childOutput + childFinal);
                         if (automaton.IsSink(nextState))
                         {
