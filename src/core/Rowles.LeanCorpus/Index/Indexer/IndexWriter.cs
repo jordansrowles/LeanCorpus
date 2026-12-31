@@ -413,19 +413,9 @@ public sealed partial class IndexWriter : IDisposable
 
     public void Commit()
     {
-        if (Volatile.Read(ref _indexingFailed) != 0)
-        {
-            // A background physical flush may have failed before this barrier
-            // entered. Terminalise its coordinator state first, so Dispose does
-            // not encounter the same already-observed failure a second time.
-            if (_flushCoordinator.HasPendingFlush)
-            {
-                DwptManager.ReconcileFatalFailure(this);
-                lock (_writeLock)
-                    DwptManager.WaitForPendingFlushes(this);
-            }
-        }
-        ThrowIfIndexingFailedWithCause();
+        if (HasIndexingFailed && _flushCoordinator.HasPendingFlush)
+            DwptManager.ReconcileFatalFailure(this);
+        ThrowIfFlushFailed();
         EnterIndexingOperation();
         try
         {
@@ -452,7 +442,7 @@ public sealed partial class IndexWriter : IDisposable
     /// </summary>
     public void PrepareCommit()
     {
-        ThrowIfIndexingFailedWithCause();
+        ThrowIfFlushFailed();
         EnterIndexingOperation();
         try
         {
@@ -563,7 +553,7 @@ public sealed partial class IndexWriter : IDisposable
     public IReadOnlyList<SegmentInfo> GetNrtSegments()
     {
         ThrowIfClosingOrDisposed();
-        ThrowIfIndexingFailedWithCause();
+        ThrowIfFlushFailed();
         // Applying deletes writes files, so closing must wait for this before another writer may open.
         EnterIndexingOperation();
         try
@@ -581,7 +571,7 @@ public sealed partial class IndexWriter : IDisposable
     public IndexSnapshot CreateSnapshot()
     {
         ThrowIfClosingOrDisposed();
-        ThrowIfIndexingFailedWithCause();
+        ThrowIfFlushFailed();
         EnterIndexingOperation();
         try
         {

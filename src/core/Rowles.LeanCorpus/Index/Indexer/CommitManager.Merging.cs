@@ -11,7 +11,7 @@ internal static partial class CommitManager
         lock (writer.CommitLock)
         lock (writer.WriteLock)
         {
-            writer.ThrowIfIndexingFailedWithCause();
+            writer.ThrowIfFlushFailed();
             if (writer.PreparedGeneration >= 0)
                 throw new InvalidOperationException(
                     "Cannot compact while a prepared commit is pending. Call Commit() or Rollback() first.");
@@ -114,7 +114,7 @@ internal static partial class CommitManager
         lock (writer.CommitLock)
         lock (writer.WriteLock)
         {
-            writer.ThrowIfIndexingFailedWithCause();
+            writer.ThrowIfFlushFailed();
             if (writer.PreparedGeneration >= 0)
                 throw new InvalidOperationException(
                     "Cannot force-merge while a prepared commit is pending. Call Commit() or Rollback() first.");

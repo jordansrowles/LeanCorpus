@@ -951,6 +951,45 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         Assert.Throws<InvalidOperationException>(() => writer.AddDocument(Document("after", "failure")));
     }
 
+    [Theory(DisplayName = "Flush Failure: The first call after the failure reports it, and Dispose does not again")]
+    [InlineData("commit")]
+    [InlineData("commit async")]
+    [InlineData("commit inside")]
+    [InlineData("prepare")]
+    [InlineData("prepare inside")]
+    [InlineData("refresh")]
+    [InlineData("snapshot")]
+    public async Task FlushFailure_IsReportedOnce(string call)
+    {
+        var writer = new IndexWriter(new MMapDirectory(SubDir($"{nameof(FlushFailure_IsReportedOnce)}_{call}")),
+            new IndexWriterConfig { MaxBufferedDocs = 1 });
+        using var hooks = new WriterTestHooks(writer)
+        {
+            PhysicalFlushStarted = () => throw new IOException("injected flush failure")
+        };
+
+        writer.AddDocument(Document("one", "failure"));
+        Assert.True(SpinWait.SpinUntil(() => writer.HasIndexingFailed, TimeSpan.FromSeconds(30)));
+
+        var failure = await Assert.ThrowsAsync<IOException>(async () =>
+        {
+            switch (call)
+            {
+                case "commit": writer.Commit(); break;
+                case "commit async": await writer.CommitAsync(TestContext.Current.CancellationToken); break;
+                // As when the flush fails just after the call has begun.
+                case "commit inside": CommitManager.CommitWithLocks(writer); break;
+                case "prepare": writer.PrepareCommit(); break;
+                case "prepare inside": CommitManager.PrepareCommit(writer); break;
+                case "refresh": writer.GetNrtSegments(); break;
+                default: writer.CreateSnapshot(); break;
+            }
+        });
+        Assert.Equal("injected flush failure", failure.Message);
+        Assert.Equal(0, Volatile.Read(ref writer.PendingFlushBytes));
+        writer.Dispose();
+    }
+
     [Fact]
     public void CommitPhysicalFlushFailure_PoisonsWriter()
     {

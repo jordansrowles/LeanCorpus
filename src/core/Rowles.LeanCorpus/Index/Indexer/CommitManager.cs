@@ -312,7 +312,7 @@ internal static partial class CommitManager
             (List<SegmentInfo> Segments, long ContentToken) published;
             lock (writer.WriteLock)
             {
-                writer.ThrowIfIndexingFailedWithCause();
+                writer.ThrowIfFlushFailed();
                 published = CapturePublishedState(writer);
             }
 
