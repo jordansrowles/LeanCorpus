@@ -18,6 +18,7 @@
 
 - The default Korean analyser (`ko`) has a new version, `0.4.0`, because it splits text differently (see Fixed). Index Korean text again. The `LeanCorpus.Korean` pack is not affected. ([35817f894](https://github.com/jordansrowles/LeanCorpus/commit/35817f894a7f4f53d47902aada5c7c148b046831))
 - `Create("ja")` and `new JapaneseTokeniser()` without a dictionary say which package to install. ([7919e1246](https://github.com/jordansrowles/LeanCorpus/commit/7919e1246d5674f2ce3ca514476c4c3d55907726))
+- Stemming is much faster, with the same stems, so an index stays usable. The `en`, `de`, `fr`, `es` and `ru` analysers take 38% to 55% less time per word on Wikipedia abstracts. A thread that stems more than 256 words keeps the stems of recent words, in 256 KB for each language it uses. ((LINK))
 
 ### Deprecated
 

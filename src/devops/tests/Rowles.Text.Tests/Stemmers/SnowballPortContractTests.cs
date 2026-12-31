@@ -66,6 +66,76 @@ public sealed class SnowballPortContractTests
 
     [Theory]
     [MemberData(nameof(Algorithms))]
+    public void WordsThatComeBack_KeepTheirStem(string algorithm)
+    {
+        // More different words than are remembered, so they push each other out, and each one three times.
+        string[] words =
+        [
+            .. Enumerable.Range(1, 40).Select(static length => new string('ß', length))
+                .Concat(FuzzCorpus(algorithm)).Distinct().Take(3 * SnowballRecentStems.Slots)
+        ];
+        var reference = SnowballReference.Create(algorithm);
+        var expected = words.ToDictionary(static word => word, reference.Stem, StringComparer.Ordinal);
+        string[] order = [.. words, .. words, .. words];
+        new Random(219).Shuffle(order); // NOSONAR: deterministic test order, not security.
+
+        var stemmer = ProductionStemmers.Create(algorithm);
+        foreach (string word in order)
+        {
+            Assert.Equal((word, expected[word]), (word, Stem(stemmer, word)));
+            // Straight away again, when it is certain to be remembered.
+            Assert.Equal((word, expected[word]), (word, Stem(stemmer, word)));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Algorithms))]
+    public void RememberedStem_RespectsAShortBuffer(string algorithm)
+    {
+        var stemmer = ProductionStemmers.Create(algorithm);
+        var pairs = SnowballFixtures.Vectors(algorithm).Where(static pair => pair.Expected.Length > 1).ToArray();
+        for (int i = 0; i <= SnowballRecentStems.WordsBeforeUse; i++)
+            Stem(stemmer, pairs[i % pairs.Length].Input);
+
+        foreach (var (input, expected) in pairs.Take(300))
+        {
+            Assert.Equal(expected, Stem(stemmer, input));
+            var small = new char[expected.Length - 1];
+            Assert.Equal(-1, stemmer.Stem(input, small));
+            Assert.All(small, static ch => Assert.Equal('\0', ch));
+        }
+    }
+
+    [Fact]
+    public void AFewWords_DoNotReserveMemory()
+    {
+        var words = SnowballFixtures.Vectors("english").Select(static pair => pair.Input).Take(100).ToArray();
+        long few = 0, many = 0;
+        var thread = new Thread(() =>
+        {
+            var stemmer = new EnglishStemmer();
+            var buffer = new char[256];
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            foreach (string word in words)
+                stemmer.Stem(word, buffer);
+            few = GC.GetAllocatedBytesForCurrentThread() - start;
+            for (int i = 0; i < 10; i++)
+            {
+                foreach (string word in words)
+                    stemmer.Stem(word, buffer);
+            }
+
+            many = GC.GetAllocatedBytesForCurrentThread() - start;
+        });
+        thread.Start();
+        thread.Join();
+
+        Assert.InRange(few, 0, 16_384);
+        Assert.InRange(many, SnowballRecentStems.Slots * 2L * SnowballRecentStems.MaxLength, 1_000_000);
+    }
+
+    [Theory]
+    [MemberData(nameof(Algorithms))]
     public void SharedStemmer_IsSafeAcrossThreads(string algorithm)
     {
         var stemmer = ProductionStemmers.Create(algorithm);

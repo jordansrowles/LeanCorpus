@@ -24,6 +24,7 @@
 - The default Korean analyser (`ko`) has a new version, `0.4.0`, because it splits text differently (see Fixed). The writer refuses to add documents to an index with `ko` fields from an earlier version. Rebuild that index, or set `AcceptAnalysisIdentityChanges` to keep its terms. The `LeanCorpus.Korean` pack is not affected. ([35817f894](https://github.com/jordansrowles/LeanCorpus/commit/35817f894a7f4f53d47902aada5c7c148b046831))
 - `SearchStreaming`, `SearchAsync` and `Search` with `SearchOptions` check their arguments and the query when they are called. Before, a mistake only showed when the first result was read. ([82b8892a8](https://github.com/jordansrowles/LeanCorpus/commit/82b8892a86d6110c1b8c459ce4642b31b255fa05))
 - `Create("ja")` and `new JapaneseTokeniser()` without a dictionary say which package to install. ([7919e1246](https://github.com/jordansrowles/LeanCorpus/commit/7919e1246d5674f2ce3ca514476c4c3d55907726))
+- Stemming is much faster, with the same stems, so an index stays usable. The `en`, `de`, `fr`, `es` and `ru` analysers take 38% to 55% less time per word on Wikipedia abstracts. A thread that stems more than 256 words keeps the stems of recent words, in 256 KB for each language it uses. ((LINK))
 
 ### Deprecated
 
