@@ -95,8 +95,8 @@ public sealed partial class LevenshteinAutomaton
 
         /// <summary>
         /// Finds the letters that lead somewhere else from this state than other letters do, in order. They are among the
-        /// next two letters of the starts that are still within the edits. The second of them can begin a swap. The letter that
-        /// completes one is a next letter as well: the start before the two swapped letters is still within the edits.
+        /// next letters of the starts that are still within the edits. That covers both letters of a swap: the start before
+        /// them is within the edits, and so is the one after the first of them, because leaving it out costs as much.
         /// </summary>
         private void FindSpecialLetters(int state, int other)
         {
@@ -105,23 +105,18 @@ public sealed partial class LevenshteinAutomaton
             int first = _states[row];
             for (int i = 0; i < _width; i++)
             {
-                if (_states[row + 1 + i] == _tooMany)
+                if (first + i >= _term.Length)
+                    break;
+                int letter = _term[first + i];
+                if (_states[row + 1 + i] == _tooMany || IsSpecial(letter))
                     continue;
-                AddIfSpecial(state, first + i, other);
-                AddIfSpecial(state, first + i + 1, other);
+                int target = Step(state, letter);
+                if (target != other)
+                    _special.Add((letter, target));
             }
 
             // The bytes of UTF-8 have the same order as the letters.
             _special.Sort(static (a, b) => a.Letter.CompareTo(b.Letter));
-        }
-
-        private void AddIfSpecial(int state, int position, int other)
-        {
-            if (position >= _term.Length || IsSpecial(_term[position]))
-                return;
-            int target = Step(state, _term[position]);
-            if (target != other)
-                _special.Add((_term[position], target));
         }
 
         private bool IsSpecial(int letter)
@@ -216,7 +211,7 @@ public sealed partial class LevenshteinAutomaton
                 return Dead;
 
             // The letter can be the second of the next two in the term, which are then swapped if the first one follows.
-            // That takes one edit more than now, and no more than changing the letter, so it is within the edits there.
+            // That takes one edit more than now. Two equal letters are left out: swapping them would only add states.
             for (int i = 0; i < _width; i++)
             {
                 int second = first + i + 1;
