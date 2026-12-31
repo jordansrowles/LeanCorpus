@@ -96,8 +96,8 @@ A field boost must be finite and greater than zero. Use an unindexed stored fiel
 
 ## Block-Max WAND
 
-Leave this off unless you have measured a gain. Since 4.5 the normal path scores whole blocks at once and is two to six
-times as fast on our Wikipedia texts.
+Leave this off unless you have measured a gain. Since 4.5 the normal path scores whole blocks at once and is two and a
+half to five times as fast on our Wikipedia texts.
 
 Block-Max WAND can skip postings blocks whose score upper bound cannot enter the current top-N:
 
