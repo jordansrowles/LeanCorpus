@@ -221,10 +221,17 @@ public static class DataForgeManifestCodec
         ValidateSha256(manifest.ContentSha256, "contentSha256");
         ValidateSha256(manifest.ArtefactSha256, "artefactSha256");
 
-        if (manifest.SourceKind == DataForgeSourceKind.Generated)
-            ValidateGeneratedSource(manifest);
-        else
-            ValidateImportedSource(manifest);
+        switch (manifest.SourceKind)
+        {
+            case DataForgeSourceKind.Generated:
+                ValidateGeneratedSource(manifest);
+                break;
+            case DataForgeSourceKind.Imported:
+                ValidateImportedSource(manifest);
+                break;
+            default:
+                throw new InvalidDataException($"Unknown manifest source kind {(int)manifest.SourceKind}.");
+        }
         ValidateParameters(manifest);
     }
 

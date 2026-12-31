@@ -514,10 +514,11 @@ internal static class Program
                 continue;
             }
 
-            if (string.Equals(argument, "--doccount", StringComparison.OrdinalIgnoreCase) && i < args.Length)
+            if (string.Equals(argument, "--doccount", StringComparison.OrdinalIgnoreCase))
             {
-                if (int.TryParse(args[i++], NumberStyles.Integer, CultureInfo.InvariantCulture, out var dc))
-                    docCount = dc;
+                if (i >= args.Length || !int.TryParse(args[i++], NumberStyles.Integer, CultureInfo.InvariantCulture, out var dc) || dc < 1)
+                    throw new ArgumentException("--doccount requires a whole number of at least 1.");
+                docCount = dc;
                 continue;
             }
 
