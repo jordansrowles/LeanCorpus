@@ -545,6 +545,7 @@ public sealed partial class SegmentReader : IDisposable
     internal int TermOffsetCacheCount { get { using var lease = AcquireReadLease(); return lease.State.TermOffsetCacheCount; } }
     internal long TermOffsetCacheHits { get { using var lease = AcquireReadLease(); return lease.State.TermOffsetCacheHits; } }
 
+    internal DocumentPresence FindDocumentsWithTerms(string field) { using var lease = AcquireReadLease(); return lease.State.FindDocumentsWithTerms(field); }
     public PostingsEnum GetPostingsEnum(string qualifiedTerm)
     {
         if (TryGetFastState(out var state)) return state.GetPostingsEnum(qualifiedTerm);

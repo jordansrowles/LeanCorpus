@@ -21,6 +21,8 @@ internal sealed class DocumentPresence(int documentCount) : IReadOnlyCollection<
         Count++;
     }
 
+    internal bool Contains(int documentId) => (_words[documentId >> 6] & (1UL << (documentId & 63))) != 0;
+
     public IEnumerator<int> GetEnumerator()
     {
         for (int i = 0; i < _words.Length; i++)
