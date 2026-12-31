@@ -12,7 +12,7 @@ using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 namespace Rowles.LeanCorpus.Tests.Core.Search.Integration;
 
 /// <summary>
-/// Searches for one word and for any of several words score whole blocks of postings at once. The test knows what each
+/// Searches for one word, for any of several words and for all of them score whole blocks of postings at once. The test knows what each
 /// document contains, so it works out every score one document at a time and expects the same to the last bit.
 /// </summary>
 [Category(TestCategory.Integration)]
@@ -23,9 +23,11 @@ public sealed class TermScoreOracleTests(TestDirectoryFixture fixture) : IClassF
     /// <summary>A segment has more documents than are scored in one go (4,096), and an uneven rest.</summary>
     private const int DocumentsPerSegment = 5_003;
 
-    private static readonly string[] s_words = ["oak", "ash", "elm", "yew", "fir", "holly", "edge", .. Enumerable.Range(0, 90).Select(static i => "rare" + i)];
+    private static readonly string[] s_words = ["oak", "ash", "elm", "beech", "yew", "fir", "holly", "edge", .. Enumerable.Range(0, 90).Select(static i => "rare" + i)];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private sealed record Clause(string Field, string Word, float Boost, bool Required);
 
     private sealed record Entry(Dictionary<string, int> Body, int BodyLength, Dictionary<string, int> Title, int TitleLength, float Boost, int Year)
     {
@@ -35,7 +37,7 @@ public sealed class TermScoreOracleTests(TestDirectoryFixture fixture) : IClassF
             => field == "body" ? (Body.GetValueOrDefault(word), BodyLength) : (Title.GetValueOrDefault(word), TitleLength);
     }
 
-    [Theory(DisplayName = "Term Scores: One word and any of several words give the scores worked out document by document")]
+    [Theory(DisplayName = "Term Scores: Words that are required or optional give the scores worked out document by document")]
     [InlineData(1, false, false)]
     [InlineData(2, true, false)]
     [InlineData(3, false, true)]
@@ -45,7 +47,7 @@ public sealed class TermScoreOracleTests(TestDirectoryFixture fixture) : IClassF
         var random = new Random(seed); // NOSONAR: S2245, repeatable test data.
         using var directory = new MMapDirectory(System.IO.Path.Combine(fixture.Path, "term_scores_" + seed));
         var entries = Build(directory, random, deletions, fieldBoosts);
-        for (int round = 0; round < 60; round++)
+        for (int round = 0; round < 120; round++)
         {
             Ct.ThrowIfCancellationRequested();
             var similarity = Similarity(random);
@@ -62,7 +64,7 @@ public sealed class TermScoreOracleTests(TestDirectoryFixture fixture) : IClassF
             var (query, clauses, minimum, excluded, years) = Query(random, round);
             var expected = Expected(searcher.Stats, config, entries, clauses, minimum, excluded, years, query is TermQuery);
             int limit = random.Next(3) switch { 0 => 1, 1 => 10, _ => entries.Count };
-            string description = $"seed {seed}, round {round}, {similarity.GetType().Name}, {query}, first {limit}";
+            string description = $"seed {seed}, round {round}, {similarity.GetType().Name}, first {limit}, {string.Join(", ", clauses)}";
 
             Assert.True(expected.Count == searcher.Count(query), description);
             var found = searcher.Search(query, limit, Ct);
@@ -75,10 +77,15 @@ public sealed class TermScoreOracleTests(TestDirectoryFixture fixture) : IClassF
     #region What to expect
 
     private static List<(int Document, float Score)> Expected(IndexStats stats, IndexSearcherConfig config, List<Entry> entries,
-        List<(string Field, string Word, float Boost)> clauses, int minimum, string? excluded, (int From, int To)? years, bool alone)
+        List<Clause> clauses, int minimum, string? excluded, (int From, int To)? years, bool alone)
     {
         var factors = new List<(ISimilarity Similarity, float F1, float F2, float F3)>();
-        foreach (var (field, word, _) in clauses)
+        // Required words are added first, and both kinds in the order of the query.
+        clauses = [.. clauses.Where(static clause => clause.Required), .. clauses.Where(static clause => !clause.Required)];
+        int required = clauses.Count(static clause => clause.Required);
+        if (required == 0)
+            minimum = Math.Max(minimum, 1);
+        foreach (var (field, word, _, _) in clauses)
         {
             var similarity = config.PerFieldSimilarities?.GetValueOrDefault(field) ?? config.Similarity;
             int documents = entries.Count(entry => entry.Find(field, word).Frequency > 0);
@@ -96,21 +103,24 @@ public sealed class TermScoreOracleTests(TestDirectoryFixture fixture) : IClassF
                 || years is { } range && entry.Year >= range.From && entry.Year <= range.To)
                 continue;
             float score = 0f;
-            int matches = 0;
+            int matches = 0, requiredMatches = 0;
             for (int i = 0; i < clauses.Count; i++)
             {
-                var (field, word, boost) = clauses[i];
+                var (field, word, boost, isRequired) = clauses[i];
                 var (frequency, length) = entry.Find(field, word);
                 if (frequency == 0)
                     continue;
-                matches++;
+                if (isRequired)
+                    requiredMatches++;
+                else
+                    matches++;
                 var (similarity, f1, f2, f3) = factors[i];
                 float one = similarity.ScoreLmPrecomputed(f1, f2, f3, frequency, length);
                 // The order of multiplying decides the last bit.
                 score += alone ? one * boost * entry.Boost : boost * (one * entry.Boost);
             }
 
-            if (matches >= Math.Max(minimum, 1))
+            if (requiredMatches == required && matches >= minimum)
                 expected.Add((document, score));
         }
 
@@ -121,15 +131,19 @@ public sealed class TermScoreOracleTests(TestDirectoryFixture fixture) : IClassF
 
     #region Random queries and documents
 
-    private static (Query Query, List<(string Field, string Word, float Boost)> Clauses, int Minimum, string? Excluded, (int From, int To)? Years)
+    private static (Query Query, List<Clause> Clauses, int Minimum, string? Excluded, (int From, int To)? Years)
         Query(Random random, int round)
     {
         int count = (round % 6) switch { 0 => 1, 1 => 2, 2 => 3, 3 => random.Next(4, 12), 4 => 2, _ => random.Next(65, 97) };
-        var clauses = new List<(string Field, string Word, float Boost)>();
+        var clauses = new List<Clause>();
+        // Half of the queries require one, two or three of their words, not always the first ones.
+        int required = count > 1 && random.Next(2) == 0 ? random.Next(1, 4) : 0;
         for (int i = 0; i < count; i++)
         {
             string word = count > 12 ? s_words[i] : s_words[random.Next(random.Next(2) == 0 ? 3 : 12)];
-            clauses.Add((random.Next(4) == 0 ? "title" : "body", word, random.Next(3) == 0 ? 0.3f + random.NextSingle() : 1f));
+            clauses.Add(new Clause(random.Next(4) == 0 ? "title" : "body", word, random.Next(3) == 0 ? 0.3f + random.NextSingle() : 1f, random.Next(count - i) < required));
+            if (clauses[^1].Required)
+                required--;
         }
 
         if (count == 1)
@@ -137,7 +151,7 @@ public sealed class TermScoreOracleTests(TestDirectoryFixture fixture) : IClassF
 
         var builder = new BooleanQuery.Builder();
         foreach (var clause in clauses)
-            builder.Add(Term(clause), Occur.Should);
+            builder.Add(Term(clause), clause.Required ? Occur.Must : Occur.Should);
         int minimum = random.Next(3) == 0 ? random.Next(2, 4) : 0;
         if (minimum > 0)
             builder.SetMinimumNumberShouldMatch(minimum);
@@ -152,7 +166,7 @@ public sealed class TermScoreOracleTests(TestDirectoryFixture fixture) : IClassF
             builder.Add(new PrefixQuery("body", "zzz"), Occur.Should);
         return (builder.Build(), clauses, minimum, excluded, years);
 
-        static TermQuery Term((string Field, string Word, float Boost) clause) => new(clause.Field, clause.Word) { Boost = clause.Boost };
+        static TermQuery Term(Clause clause) => new(clause.Field, clause.Word) { Boost = clause.Boost };
     }
 
     private static ISimilarity Similarity(Random random) => random.Next(8) switch
@@ -220,6 +234,8 @@ public sealed class TermScoreOracleTests(TestDirectoryFixture fixture) : IClassF
                 "oak" => random.Next(2) == 0,
                 "ash" => random.Next(4) == 0,
                 "elm" => random.Next(15) == 0,
+                // Common, but not in the last documents.
+                "beech" => position < 3_000,
                 "yew" => random.Next(100) == 0,
                 "fir" => position < 200,
                 "holly" => position % 640 == 639,

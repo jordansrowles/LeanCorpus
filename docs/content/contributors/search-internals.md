@@ -87,6 +87,10 @@ block with `TermScoring`, four documents at once for BM25. For several terms, `E
 windows of 4,096 documents. Each term adds its scores to the window, and a bit for each document marks a match. The window
 is then read once, for excluded documents, deletions and the collector.
 
+For required terms, `ExecuteRequiredTerms` takes a block of the rarest term as candidates. Each other term removes the
+candidates that it does not have, by walking through both lists, or by looking each candidate up if the term has at least
+16 times as many documents. Only the documents that are left are scored.
+
 Three rules keep the results the same as scoring one document at a time:
 
 - The clauses add their scores in the order of the query, because the sum of floats depends on it.
