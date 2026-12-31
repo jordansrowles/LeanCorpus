@@ -674,6 +674,19 @@ public sealed class DocsSiteAcceptanceTests
         }
     }
 
+    /// <summary>
+    /// Waits for the colours of the first diagram and returns them. They are read once, because a diagram has none for a
+    /// moment while it is drawn again for another theme.
+    /// </summary>
+    private static async Task<string> WaitForPaletteAsync(IPage page, string theme, string condition)
+    {
+        var palette = await page.WaitForFunctionAsync(
+            $"() => {{ const palette = {MermaidPaletteExpression}; return document.documentElement.dataset.bsTheme === '{theme}' && {condition} && palette; }}",
+            null,
+            new PageWaitForFunctionOptions { Timeout = 10_000 });
+        return await palette.JsonValueAsync<string>();
+    }
+
     [Fact(DisplayName = "Docs Site: Mermaid Diagram Updates Across Theme Changes")]
     public async Task MermaidDiagram_UpdatesAcrossThemeChanges()
     {
@@ -685,32 +698,20 @@ public sealed class DocsSiteAcceptanceTests
             await page.GotoAsync(site.Url("tips/02-query-cache.html"));
             var diagram = page.Locator("article .mermaid svg").First;
             await diagram.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
-            await page.WaitForFunctionAsync(
-                $"() => document.documentElement.dataset.bsTheme === 'light' && {MermaidPaletteExpression} !== null",
-                null,
-                new PageWaitForFunctionOptions { Timeout = 10_000 });
-            var lightPalette = await page.EvaluateAsync<string>(MermaidPaletteExpression);
+            string lightPalette = await WaitForPaletteAsync(page, "light", "palette !== null");
 
             var themeControl = page.GetByTitle("Change theme");
             await themeControl.ClickAsync();
             await page.GetByText("Dark", new PageGetByTextOptions { Exact = true }).ClickAsync();
-            await page.WaitForFunctionAsync(
-                $"() => document.documentElement.dataset.bsTheme === 'dark' && {MermaidPaletteExpression} !== {System.Text.Json.JsonSerializer.Serialize(lightPalette)}",
-                null,
-                new PageWaitForFunctionOptions { Timeout = 10_000 });
-            var darkPalette = await page.EvaluateAsync<string>(MermaidPaletteExpression);
+            string lightAsJson = System.Text.Json.JsonSerializer.Serialize(lightPalette);
+            string darkPalette = await WaitForPaletteAsync(page, "dark", $"palette !== null && palette !== {lightAsJson}");
             string[] light = lightPalette.Split('\n'), dark = darkPalette.Split('\n');
             Assert.Equal(light.Length, dark.Length);
             Assert.Empty(light.Where((palette, node) => palette == dark[node]));
 
             await themeControl.ClickAsync();
             await page.GetByText("Light", new PageGetByTextOptions { Exact = true }).ClickAsync();
-            await page.WaitForFunctionAsync(
-                $"() => document.documentElement.dataset.bsTheme === 'light' && {MermaidPaletteExpression} === {System.Text.Json.JsonSerializer.Serialize(lightPalette)}",
-                null,
-                new PageWaitForFunctionOptions { Timeout = 10_000 });
-            var restoredPalette = await page.EvaluateAsync<string>(MermaidPaletteExpression);
-            Assert.Equal(lightPalette, restoredPalette);
+            Assert.Equal(lightPalette, await WaitForPaletteAsync(page, "light", $"palette === {lightAsJson}"));
         }
         catch
         {
