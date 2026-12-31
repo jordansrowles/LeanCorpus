@@ -44,12 +44,22 @@ internal static partial class CommitManager
 
         if (writer.Config.DurableCommits)
         {
-            SyncChangedFiles(writer, gen, context);
-            context?.BeginPhase(CommitPhase.PrePublicationDirectoryPersistence);
-            var directoryResult = DirectoryFsync.Sync(dirPath, strict: true);
-            context?.RecordPrePublicationDirectory(directoryResult);
-            context?.EndPhase(CommitPhase.PrePublicationDirectoryPersistence);
-            IndexAtomicFileWriter.WriteText(commitFile, fileContent, durable: true, syncDirectory: true, context);
+            try
+            {
+                SyncChangedFiles(writer, gen, context);
+                context?.BeginPhase(CommitPhase.PrePublicationDirectoryPersistence);
+                var directoryResult = DirectoryFsync.Sync(dirPath, strict: true);
+                context?.RecordPrePublicationDirectory(directoryResult);
+                context?.EndPhase(CommitPhase.PrePublicationDirectoryPersistence);
+                IndexAtomicFileWriter.WriteText(commitFile, fileContent, durable: true, syncDirectory: true, context);
+            }
+            catch (DiskSyncException exception)
+            {
+                // Trying again could report success for data that never reached the disk, so the writer stops here.
+                writer.MarkIndexingFailed(exception);
+                throw;
+            }
+
             if (!pending)
                 DirtyFileTracker.MarkDurableGeneration(dirPath, gen);
         }
