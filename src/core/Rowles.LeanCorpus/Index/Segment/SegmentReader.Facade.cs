@@ -396,9 +396,14 @@ public sealed partial class SegmentReader : IDisposable
     {
         using var fileAccess = SegmentFileAccess.Open(directory, info);
         SegmentStructureValidator.ValidateRequiredFiles(info, fileAccess.LogicalFiles);
-        if (fileAccess.Exists(".fln"))
+        if (fileAccess.Exists(".fln") && !IsCheckedAndUnchanged(directory, info.SegmentId + (fileAccess.IsCompound ? ".cfs" : ".fln")))
             FieldLengthReader.Validate(fileAccess.OpenInput(".fln"), info.DocCount);
     }
+
+    // Reading the lengths checks them again, so a file that was found valid needs no other look when it is opened.
+    private static bool IsCheckedAndUnchanged(MMapDirectory directory, string fileName)
+        => directory.CheckedFiles.TryGet(fileName, FileStamp.Of(Path.Combine(directory.DirectoryPath, fileName)), out string? damage)
+            && damage is null;
 
     /// <summary>Returns whether the document has not been deleted.</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]

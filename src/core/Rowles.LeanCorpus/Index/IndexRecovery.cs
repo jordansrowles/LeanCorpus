@@ -362,6 +362,9 @@ public static partial class IndexRecovery
                 validSegments.Add(segId);
                 resolvedSegments.Add(segmentInfo);
             }
+            // Merged segments that another process deleted would otherwise be remembered for good.
+            if (structureOnly && directory.CheckedFiles.SegmentCount > 2 * validSegments.Count)
+                directory.CheckedFiles.PruneSegments(directory.ListAll().ToHashSet(StringComparer.Ordinal));
 
             return new RecoveryResult
             {

@@ -21,6 +21,10 @@ internal sealed class CheckedFileRecord(StringComparer comparer)
 {
     private readonly ConcurrentDictionary<string, (FileStamp Stamp, string? Damage)> _files = new(comparer);
 
+    // The files whose structure passed the check of a searcher that opened the index, and which of them make up a segment.
+    private readonly ConcurrentDictionary<string, FileStamp> _structures = new(comparer);
+    private readonly ConcurrentDictionary<string, (uint MetadataChecksum, string[] FileNames)> _segments = new(StringComparer.Ordinal);
+
     /// <summary>Held while files are read, so only one background check reads a directory at a time.</summary>
     internal SemaphoreSlim ReadGate { get; } = new(1, 1);
 
@@ -36,7 +40,47 @@ internal sealed class CheckedFileRecord(StringComparer comparer)
 
     internal void RecordDamaged(string fileName, FileStamp stamp, string damage) => _files[fileName] = (stamp, damage);
 
-    internal void Forget(string fileName) => _files.TryRemove(fileName, out _);
+    /// <summary>
+    /// Remembers that a segment passed the check at opening, so that a refresh does not open its files again. Deletions
+    /// are left out, because they change without the segment.
+    /// </summary>
+    /// <param name="segmentId">The segment.</param>
+    /// <param name="metadataChecksum">The checksum of its metadata, which the files were compared with.</param>
+    /// <param name="files">Its files, with the stamps they had before they were checked.</param>
+    internal void RecordSegment(string segmentId, uint metadataChecksum, List<(string FileName, FileStamp Stamp)> files)
+    {
+        foreach (var (fileName, stamp) in files)
+            _structures[fileName] = stamp;
+        _segments[segmentId] = (metadataChecksum, files.ConvertAll(static file => file.FileName).ToArray());
+    }
+
+    /// <summary>Returns whether a segment passed the check at opening before, and still has the same files.</summary>
+    internal bool IsSegmentUnchanged(string directoryPath, string segmentId, uint metadataChecksum)
+    {
+        if (!_segments.TryGetValue(segmentId, out var segment) || segment.MetadataChecksum != metadataChecksum)
+            return false;
+
+        try
+        {
+            foreach (string fileName in segment.FileNames)
+            {
+                if (!_structures.TryGetValue(fileName, out var stamp) || stamp != FileStamp.Of(Path.Combine(directoryPath, fileName)))
+                    return false;
+            }
+        }
+        catch (IOException)
+        {
+            // The full check says which file is missing or cannot be read.
+            return false;
+        }
+        return true;
+    }
+
+    internal void Forget(string fileName)
+    {
+        _files.TryRemove(fileName, out _);
+        _structures.TryRemove(fileName, out _);
+    }
 
     /// <summary>Drops entries for files that no longer exist.</summary>
     internal void Prune(IEnumerable<string> existingFiles)
@@ -46,6 +90,25 @@ internal sealed class CheckedFileRecord(StringComparer comparer)
         {
             if (!existing.Contains(fileName))
                 _files.TryRemove(fileName, out _);
+        }
+        PruneSegments(existing);
+    }
+
+    /// <summary>How many segments are remembered.</summary>
+    internal int SegmentCount => _segments.Count;
+
+    /// <summary>Drops what is remembered about segments that no longer exist.</summary>
+    internal void PruneSegments(IReadOnlySet<string> existing)
+    {
+        foreach (string fileName in _structures.Keys)
+        {
+            if (!existing.Contains(fileName))
+                _structures.TryRemove(fileName, out _);
+        }
+        foreach (string segmentId in _segments.Keys)
+        {
+            if (!existing.Contains(segmentId + ".seg"))
+                _segments.TryRemove(segmentId, out _);
         }
     }
 }

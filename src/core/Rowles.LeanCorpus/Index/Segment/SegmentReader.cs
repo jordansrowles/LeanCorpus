@@ -118,17 +118,6 @@ internal sealed partial class SegmentReaderState : IDisposable
         _basePath = Path.Combine(directory.DirectoryPath, info.SegmentId);
         _files = SegmentFileAccess.Open(directory, info);
 
-        try
-        {
-            if (_files.Exists(".fln"))
-                FieldLengthReader.Validate(_files.OpenInput(".fln"), info.DocCount);
-        }
-        catch
-        {
-            _files.Dispose();
-            throw;
-        }
-
         // Vector fields: record paths only. Opening the mmap-backed readers is deferred
         // until a VectorQuery or explicit vector read actually needs them.
         if (info.VectorFields.Count > 0)

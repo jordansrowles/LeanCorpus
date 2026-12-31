@@ -5,7 +5,7 @@ date: 2026-12-23
 status: Accepted
 version-added: v4.3.0
 summary: "Opening an index to search checks the structure of its files at once and their contents in the background, while opening a writer still checks everything first."
-last-updated: 2026-12-25
+last-updated: 2026-12-31
 areas: [index, recovery, search, store]
 relates-to: [ADR026, ADR036, ADR053, ADR054]
 ---
@@ -31,6 +31,7 @@ Backup has the opposite problem. It works out a checksum of the file it copies, 
 
 - Opening a **writer** keeps the full check. A writer deletes files that the selected commit does not reference, so it must not select a commit on less evidence.
 - Opening a **searcher** checks the commit, the segment metadata, the required files, every file that the segment metadata records, and each file's header, footer and lengths. Files of up to 64 KB are read in full. Missing, empty and cut-off files still fail at once, with the fallback and the rejection reasons of ADR054.
+- A directory also remembers which segments passed this check. When a searcher is refreshed, or another one is opened, the files of such a segment are not opened again as long as its metadata and the length and last write time of each file are the same. A missing, replaced or shortened file is still found at once. Deletions change without the segment, so they are always checked.
 - Files without a canonical frame have no checksum. They are validated at opening, as now.
 - The contents of the remaining files are checked in the background.
 
@@ -98,3 +99,4 @@ One 8-core Linux server, 500,000 Wikipedia articles, 2.2 GB in 50 segments, 23 D
 | 2026-12-23 | Accepted | Accepted as proposed. Searches continue by default when damage is found, and a structural check is enough for a searcher after a crash. | 4.3.0 |
 | 2026-12-23 | Clarified | Damage is reported through a callback, each searcher owns its check, written files are recorded at commit, and backups check every file. | 4.3.0 |
 | 2026-12-25 | Amended | Merges check source files that changed, written files are recorded as they were when closed, and a missing file that the segment metadata records rejects the commit, except point trees that can be rebuilt. | 4.4.0 |
+| 2026-12-31 | Amended | A refresh does not open the files of segments that passed the check before and have not changed since. | 4.5.0 |
