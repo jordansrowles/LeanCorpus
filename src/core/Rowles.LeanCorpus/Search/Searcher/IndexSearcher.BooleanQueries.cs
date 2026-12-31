@@ -156,6 +156,15 @@ public sealed partial class IndexSearcher
         }
     }
 
+    private TermScoring[] TermScorings(string[] fields, (float, float, float)[] factors, float[] boosts,
+        ReadOnlyMemory<int>?[] fieldLengths, float[]?[] fieldBoosts, int count)
+    {
+        var scoring = new TermScoring[count];
+        for (int i = 0; i < count; i++)
+            scoring[i] = new TermScoring(GetSimilarity(fields[i]), factors[i], boosts[i], fieldLengths[i], fieldBoosts[i]);
+        return scoring;
+    }
+
     /// <summary>
     /// Streaming BooleanQuery execution when all clauses are terms, apart from the number ranges in
     /// <paramref name="ranges"/>, which are not in the clause counts. Uses PostingsEnum merge instead of
@@ -265,85 +274,10 @@ public sealed partial class IndexSearcher
 
             if (mustCount > 0)
             {
-                // Sort Must enums by DocFreq ascending, so the rarest term leads.
-                int leaderIdx = 0;
-                for (int i = 1; i < mustCount; i++)
-                {
-                    if (mustEnums![i].DocFreq < mustEnums[leaderIdx].DocFreq)
-                        leaderIdx = i;
-                }
-                if (leaderIdx != 0)
-                {
-                    (mustEnums![0], mustEnums[leaderIdx]) = (mustEnums[leaderIdx], mustEnums[0]);
-                    (mustFactors![0], mustFactors[leaderIdx]) = (mustFactors[leaderIdx], mustFactors[0]);
-                    (mustFields![0], mustFields[leaderIdx]) = (mustFields[leaderIdx], mustFields[0]);
-                    (mustFieldLens![0], mustFieldLens[leaderIdx]) = (mustFieldLens[leaderIdx], mustFieldLens[0]);
-                    (mustFieldBoosts![0], mustFieldBoosts[leaderIdx]) = (mustFieldBoosts[leaderIdx], mustFieldBoosts[0]);
-                    (mustBoosts![0], mustBoosts[leaderIdx]) = (mustBoosts[leaderIdx], mustBoosts[0]);
-                }
-
-                // Stream through leader, advance followers. Every cursor here is owned by
-                // this method and the caller's segment query lease pins its backing state,
-                // so the unchecked cursor steps are safe (ADR011, ADR027). Each step
-                // returns the current document and frequency, so no guarded getter is read.
-                Span<int> mustFreqs = stackalloc int[mustCount];
-                while (mustEnums![0].MoveNextUnchecked(out int docId, out mustFreqs[0]))
-                {
-                    if (hasDeletions && !reader.IsLive(docId)) continue;
-
-                    // Check all followers match this doc
-                    bool allMatch = true;
-                    for (int i = 1; i < mustCount; i++)
-                    {
-                        if (!mustEnums[i].AdvanceUnchecked(docId, out int followerDoc, out mustFreqs[i]) || followerDoc != docId)
-                        {
-                            allMatch = false;
-                            break;
-                        }
-                    }
-                    if (!allMatch) continue;
-
-                    // Check MustNot exclusions
-                    bool excluded = false;
-                    for (int i = 0; i < mustNotCount; i++)
-                    {
-                        if (mustNotEnums![i].AdvanceUnchecked(docId, out int excludedDoc, out _) && excludedDoc == docId)
-                        {
-                            excluded = true;
-                            break;
-                        }
-                    }
-                    if (excluded || ranges.Exclude(docId)) continue;
-
-                    // Compute BM25 score summed across Must terms (using per-field lengths)
-                    float score = 0f;
-                    for (int i = 0; i < mustCount; i++)
-                    {
-                        int docLength = mustFieldLens![i] is { } mfl && (uint)docId < (uint)mfl.Length ? mfl.Span[docId] : 1;
-                        score += mustBoosts![i] * ApplyFieldBoost(mustFieldBoosts![i], docId, ScoreTerm(
-                            mustFactors![i].Idf, mustFactors[i].K1BOverAvgDL, mustFactors[i].CollectionProb,
-                            mustFreqs[i], docLength, mustFields![i]));
-                    }
-
-                    ranges.AddScore(docId, ref score);
-
-                    // Add Should bonus
-                    int shouldMatches = 0;
-                    for (int i = 0; i < shouldCount; i++)
-                    {
-                        if (shouldEnums![i].AdvanceUnchecked(docId, out int shouldDoc, out int shouldFreq) && shouldDoc == docId)
-                        {
-                            shouldMatches++;
-                            int docLength = shouldFieldLens![i] is { } sfl && (uint)docId < (uint)sfl.Length ? sfl.Span[docId] : 1;
-                            score += shouldBoosts![i] * ApplyFieldBoost(shouldFieldBoosts![i], docId, ScoreTerm(
-                                shouldFactors![i].Idf, shouldFactors[i].K1BOverAvgDL, shouldFactors[i].CollectionProb,
-                                shouldFreq, docLength, shouldFields![i]));
-                        }
-                    }
-
-                    if (shouldMatches >= minimumShouldMatch)
-                        collector.Collect(docBase + docId, score);
-                }
+                ExecuteRequiredTerms(mustEnums!, TermScorings(mustFields!, mustFactors!, mustBoosts!, mustFieldLens!, mustFieldBoosts!, mustCount),
+                    mustCount, shouldEnums,
+                    shouldCount > 0 ? TermScorings(shouldFields!, shouldFactors!, shouldBoosts!, shouldFieldLens!, shouldFieldBoosts!, shouldCount) : null,
+                    shouldCount, mustNotEnums, mustNotCount, reader, ref collector, minimumShouldMatch, ranges);
             }
             else
             {
@@ -374,13 +308,7 @@ public sealed partial class IndexSearcher
                 }
                 else
                 {
-                    var orClauses = new TermScoring[shouldCount];
-                    for (int i = 0; i < shouldCount; i++)
-                    {
-                        orClauses[i] = new TermScoring(GetSimilarity(shouldFields![i]), shouldFactors![i], shouldBoosts![i],
-                            shouldFieldLens![i], shouldFieldBoosts![i]);
-                    }
-
+                    var orClauses = TermScorings(shouldFields!, shouldFactors!, shouldBoosts!, shouldFieldLens!, shouldFieldBoosts!, shouldCount);
                     ExecuteShouldOnlyWindows(localShouldEnums, orClauses, shouldCount, mustNotEnums, mustNotCount,
                         reader, ref collector, minimumShouldMatch, ranges);
                 }
