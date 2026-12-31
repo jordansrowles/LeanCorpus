@@ -445,32 +445,58 @@ internal sealed class SnowballAmongTree
     public SnowballAmongTree(SnowballAmong[] table, bool backward)
     {
         Backward = backward;
-        var nodes = new List<Node> { new(0, 0, None) };
-        var letters = new List<char> { '\0' };
-        var strings = table.Select((entry, index) => (Text: Ordered(entry.SearchString, backward), Index: index)).ToList();
-        var waiting = new Queue<(int Node, int Depth, List<(string Text, int Index)> Strings)>();
-        waiting.Enqueue((0, 0, strings));
-        while (waiting.TryDequeue(out var current))
+        int size = 1;
+        foreach (SnowballAmong entry in table)
+            size += entry.SearchString.Length;
+
+        // First a tree in which each node points to a child and to a sibling, where 0 means there is none.
+        var letters = new char[size];
+        var child = new int[size];
+        var sibling = new int[size];
+        var entries = new int[size];
+        Array.Fill(entries, None);
+        int count = 1;
+        for (int index = 0; index < table.Length; index++)
         {
-            int entry = None;
-            foreach (var (text, index) in current.Strings)
+            string text = table[index].SearchString;
+            int node = 0;
+            for (int read = 0; read < text.Length; read++)
             {
-                if (text.Length == current.Depth)
-                    entry = index;
+                char letter = text[backward ? text.Length - 1 - read : read];
+                int found = child[node];
+                while (found != 0 && letters[found] != letter)
+                    found = sibling[found];
+                if (found == 0)
+                {
+                    found = count++;
+                    letters[found] = letter;
+                    sibling[found] = child[node];
+                    child[node] = found;
+                }
+
+                node = found;
             }
 
-            var children = current.Strings.Where(item => item.Text.Length > current.Depth).GroupBy(item => item.Text[current.Depth]).ToList();
-            nodes[current.Node] = new Node(nodes.Count, children.Count, entry);
-            foreach (var child in children)
-            {
-                waiting.Enqueue((nodes.Count, current.Depth + 1, child.ToList()));
-                nodes.Add(default);
-                letters.Add(child.Key);
-            }
+            entries[node] = index;
         }
 
-        _nodes = [.. nodes];
-        _letters = [.. letters];
+        // Then the same nodes in an order that puts children next to each other.
+        _nodes = new Node[count];
+        _letters = new char[count];
+        var order = new int[count];
+        int next = 1;
+        for (int i = 0; i < count; i++)
+        {
+            int children = next;
+            for (int found = child[order[i]]; found != 0; found = sibling[found])
+            {
+                _letters[next] = letters[found];
+                order[next++] = found;
+            }
+
+            _nodes[i] = new Node(children, next - children, entries[order[i]]);
+        }
+
         ReadOnlySpan<char> starts = _letters.AsSpan(_nodes[0].Children, _nodes[0].Count);
         _first = [];
         if (starts.IsEmpty)
@@ -533,15 +559,6 @@ internal sealed class SnowballAmongTree
     {
         int index = _letters.AsSpan(node.Children, node.Count).IndexOf(letter);
         return index < 0 ? 0 : node.Children + index;
-    }
-
-    private static string Ordered(string text, bool backward)
-    {
-        if (!backward)
-            return text;
-        char[] letters = text.ToCharArray();
-        Array.Reverse(letters);
-        return new string(letters);
     }
 
     /// <summary>A letter of the tree.</summary>
