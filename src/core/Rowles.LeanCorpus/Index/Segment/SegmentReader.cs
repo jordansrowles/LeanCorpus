@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
 using Rowles.LeanCorpus.Diagnostics;
@@ -30,8 +31,7 @@ internal sealed partial class SegmentReaderState : IDisposable
     private readonly Dictionary<string, VectorQuantisation> _vectorQuantisation = new(StringComparer.Ordinal);
     private readonly Dictionary<string, VectorFieldState> _vectorFieldStates = new(StringComparer.Ordinal);
     private readonly List<IndexInput> _docValuesInputs = [];
-    private readonly Dictionary<string, long> _fileLengthCache = new(StringComparer.Ordinal);
-    private readonly Lock _fileLengthCacheLock = new();
+    private readonly ConcurrentDictionary<string, long> _fileLengthCache = new(StringComparer.Ordinal);
 
     private const int MaxTermOffsetCacheSize = 1024;
     private readonly TermOffsetCache _termOffsetCache = new(MaxTermOffsetCacheSize);
@@ -514,8 +514,7 @@ internal sealed partial class SegmentReaderState : IDisposable
         for (int inputIndex = _docValuesInputs.Count - 1; inputIndex >= 0; inputIndex--)
             _docValuesInputs[inputIndex].Dispose();
         _docValuesInputs.Clear();
-        lock (_fileLengthCacheLock)
-            _fileLengthCache.Clear();
+        _fileLengthCache.Clear();
         foreach (VectorFieldState fieldState in _vectorFieldStates.Values)
             fieldState.Dispose();
         _vectorFieldStates.Clear();
@@ -585,7 +584,14 @@ internal sealed partial class SegmentReaderState : IDisposable
     private sealed record NormState(
         FrozenDictionary<string, byte[]> Norms,
         FrozenDictionary<string, float[]> Boosts,
-        FrozenDictionary<string, int[]> FieldLengths);
+        FrozenDictionary<string, int[]> FieldLengths)
+    {
+        /// <summary>The memory of the arrays, which never change.</summary>
+        internal long HeldBytes { get; } =
+            Norms.Values.Sum(static values => RetainedSize.OfArray(values.LongLength, sizeof(byte)))
+            + Boosts.Values.Sum(static values => RetainedSize.OfArray(values.LongLength, sizeof(float)))
+            + FieldLengths.Values.Sum(static values => RetainedSize.OfArray(values.LongLength, sizeof(int)));
+    }
 
     private sealed class TermOffsetCache
     {
@@ -638,6 +644,7 @@ internal sealed partial class SegmentReaderState : IDisposable
         private readonly LinkedList<(string Key, (long Offset, bool Found) Value)> _lru = new();
         private readonly Lock _lock = new();
         internal long _hits;
+        private int _count;
 
         internal TermOffsetShard(int capacity)
         {
@@ -645,7 +652,8 @@ internal sealed partial class SegmentReaderState : IDisposable
             _entries = new Dictionary<string, LinkedListNode<(string, (long, bool))>>(capacity, StringComparer.Ordinal);
         }
 
-        internal int Count { get { lock (_lock) return _entries.Count; } }
+        // Read for every search, so without the lock.
+        internal int Count => Volatile.Read(ref _count);
 
         internal bool TryGet(string key, out (long Offset, bool Found) value)
         {
@@ -679,12 +687,14 @@ internal sealed partial class SegmentReaderState : IDisposable
                 var node = new LinkedListNode<(string, (long, bool))>((key, value));
                 _lru.AddFirst(node);
                 _entries[key] = node;
+                if (_entries.Count > _capacity)
+                {
+                    var last = _lru.Last!;
+                    _lru.RemoveLast();
+                    _entries.Remove(last.Value.Key);
+                }
 
-                if (_entries.Count <= _capacity) return;
-
-                var last = _lru.Last!;
-                _lru.RemoveLast();
-                _entries.Remove(last.Value.Key);
+                Volatile.Write(ref _count, _entries.Count);
             }
         }
     }
