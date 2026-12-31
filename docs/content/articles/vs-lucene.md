@@ -289,7 +289,7 @@ semantics. These changes introduce no codec format change or postings migration.
 | PhraseQuery (with slop) | ✔   `PhraseQuery` | ✔ | ✔ | Phrases score by phrase frequency. |
 | PrefixQuery | ✔   `PrefixQuery` | ✔ | ✔ | |
 | WildcardQuery | ✔   `WildcardQuery` | ✔ | ✔ | `?` (one Unicode character), `*` and backslash escapes; optional distinct-term limit. |
-| FuzzyQuery | ✔   `FuzzyQuery` | ✔ | ✔ | Levenshtein over Unicode characters; two swapped letters are two edits. Expansions score with global document frequency. |
+| FuzzyQuery | ✔   `FuzzyQuery` | ✔ | ✔ | Edits are counted in Unicode characters, and two swapped neighbours are one edit. Expansions score with global document frequency. |
 | RangeQuery / TermRangeQuery | ✔   `RangeQuery` / `TermRangeQuery` | ✔ | ✔ | |
 | NumericRangeQuery (BKD-backed) | ✔   `RangeQuery` on `NumericField` | ✔ | ✔ | |
 | Int64RangeQuery | ✔   `Int64RangeQuery` | ◐ | ✔ | Dedicated signed 64-bit inclusive range query. |

@@ -70,8 +70,8 @@ See [Phrase and proximity](03-phrase-and-proximity.md) and [Intervals](10-interv
 
 ### Fuzzy queries
 
-An edit adds, removes or changes one letter. A letter is a Unicode character, in every language, so `cafe` is
-one edit from `café`, and `图书` is one edit from `图书馆`. Two swapped letters are two edits.
+An edit adds, removes or changes one letter, or swaps two that are next to each other. A letter is a Unicode character, in
+every language, so `cafe` is one edit from `café`, `图书` is one edit from `图书馆`, and `form` is one edit from `from`.
 
 Without a number of edits, the length of the term decides:
 

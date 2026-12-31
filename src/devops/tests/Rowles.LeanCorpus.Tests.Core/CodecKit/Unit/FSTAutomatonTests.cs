@@ -6,6 +6,7 @@ using Rowles.LeanCorpus.Codecs.Vectors;
 using Rowles.LeanCorpus.Codecs.TermVectors;
 using Rowles.LeanCorpus.Codecs.TermDictionary;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 namespace Rowles.LeanCorpus.Tests.Core.Codecs;
 
 /// <summary>
@@ -285,23 +286,7 @@ public sealed class FSTAutomatonTests : IClassFixture<TestDirectoryFixture>
         var results = FSTAutomaton.Intersect(reader, "body\0", automaton);
         var matchedTerms = results.Select(r => r.Term.Replace("body\0", "")).ToHashSet();
 
-        // Brute-force Levenshtein
-        int LevDistance(string a, string b)
-        {
-            if (a.Length == 0) return b.Length;
-            if (b.Length == 0) return a.Length;
-            var d = new int[a.Length + 1, b.Length + 1];
-            for (int i = 0; i <= a.Length; i++) d[i, 0] = i;
-            for (int j = 0; j <= b.Length; j++) d[0, j] = j;
-            for (int i = 1; i <= a.Length; i++)
-                for (int j = 1; j <= b.Length; j++)
-                    d[i, j] = Math.Min(
-                        Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1),
-                        d[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
-            return d[a.Length, b.Length];
-        }
-
-        var expected = bareTerms.Where(t => LevDistance(query, t) <= maxEdits).ToHashSet();
+        var expected = bareTerms.Where(t => EditDistanceTable.Distance(query, t) <= maxEdits).ToHashSet();
 
         Assert.Equal(expected, matchedTerms);
     }

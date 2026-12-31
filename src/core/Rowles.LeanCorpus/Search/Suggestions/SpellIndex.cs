@@ -129,8 +129,7 @@ public sealed class SpellIndex
                 while (length < end && fewest < maxEdits)
                 {
                     length++;
-                    fewest = FillRow(table.AsSpan((length - 1) * width, width), table.AsSpan(length * width, width),
-                        queryTerm, term[length - 1], length, maxEdits);
+                    FillRow(table, queryTerm, term, length, maxEdits, out fewest);
                 }
 
                 done = term[..length];
@@ -138,7 +137,7 @@ public sealed class SpellIndex
                 {
                     int next = SkipTermsStartingWith(done, index);
                     if (fewest == maxEdits)
-                        AddTermsEndingAsQuery(table.AsSpan(length * width, width), length, index, next, queryTerm, maxEdits, best);
+                        AddTermsEndingAsQuery(table, length, index, next, queryTerm, maxEdits, best);
                     index = next;
                     continue;
                 }
@@ -155,18 +154,25 @@ public sealed class SpellIndex
         }
     }
 
-    /// <summary>Fills one row, as far as it can stay within the edits, and returns its smallest number.</summary>
-    private static int FillRow(ReadOnlySpan<int> above, Span<int> row, string queryTerm, char character, int number, int maxEdits)
+    /// <summary>Fills the row of the first characters of a term, as far as it can stay within the edits, and finds its smallest number.</summary>
+    private static void FillRow(int[] table, string queryTerm, ReadOnlySpan<char> term, int number, int maxEdits, out int smallest)
     {
+        int width = queryTerm.Length + 1;
+        var row = table.AsSpan(number * width, width);
+        ReadOnlySpan<int> above = table.AsSpan((number - 1) * width, width);
+        ReadOnlySpan<int> twoAbove = number > 1 ? table.AsSpan((number - 2) * width, width) : default;
+        char character = term[number - 1];
         int tooMany = maxEdits + 1;
         int first = Math.Max(1, number - maxEdits);
         int last = Math.Min(queryTerm.Length, number + maxEdits);
         row[first - 1] = first == 1 ? Math.Min(number, tooMany) : tooMany;
-        int smallest = row[first - 1];
+        smallest = row[first - 1];
         for (int column = first; column <= last; column++)
         {
             int edits = above[column - 1] + (queryTerm[column - 1] == character ? 0 : 1);
             edits = Math.Min(edits, Math.Min(above[column], row[column - 1]) + 1);
+            if (number > 1 && column > 1 && queryTerm[column - 2] == character && queryTerm[column - 1] == term[number - 2])
+                edits = Math.Min(edits, twoAbove[column - 2] + 1);
             row[column] = Math.Min(edits, tooMany);
             smallest = Math.Min(smallest, edits);
         }
@@ -174,36 +180,49 @@ public sealed class SpellIndex
         // The next row reads one column further.
         if (last < queryTerm.Length)
             row[last + 1] = tooMany;
-        return smallest;
     }
 
     /// <summary>
     /// Adds the terms that a start leads to once it has used up all the edits. The rest of such a term is the rest of the
-    /// query, from a column with that many edits.
+    /// query, from a column with that many edits. If the last character of the start is the first of two swapped ones, the
+    /// other one comes in between.
     /// </summary>
     private void AddTermsEndingAsQuery(
-        ReadOnlySpan<int> row, int length, int start, int end, string queryTerm, int maxEdits, BestList<Suggestion> best)
+        int[] table, int length, int start, int end, string queryTerm, int maxEdits, BestList<Suggestion> best)
     {
+        int width = queryTerm.Length + 1;
+        ReadOnlySpan<int> row = table.AsSpan(length * width, width);
+        ReadOnlySpan<int> above = table.AsSpan((length - 1) * width, width);
+        char lastCharacter = _terms[start][length - 1];
         int last = Math.Min(queryTerm.Length, length + maxEdits);
         for (int column = Math.Max(0, length - maxEdits); column <= last; column++)
         {
-            if (row[column] != maxEdits)
-                continue;
-
-            ReadOnlySpan<char> rest = queryTerm.AsSpan(column);
-            int low = start, high = end;
-            while (low < high)
+            if (row[column] == maxEdits)
+                AddTerm(length, start, end, queryTerm.AsSpan(column), queryTerm, maxEdits, best);
+            if (column > 0 && column < queryTerm.Length && above[column - 1] == maxEdits - 1
+                && queryTerm[column] == lastCharacter && queryTerm[column - 1] != lastCharacter)
             {
-                int middle = low + ((high - low) / 2);
-                if (_terms[middle].AsSpan(length).SequenceCompareTo(rest) < 0)
-                    low = middle + 1;
-                else
-                    high = middle;
+                string rest = string.Concat(queryTerm.AsSpan(column - 1, 1), queryTerm.AsSpan(column + 1));
+                AddTerm(length, start, end, rest, queryTerm, maxEdits, best);
             }
-
-            if (low < end && _terms[low].AsSpan(length).SequenceEqual(rest) && !LevenshteinDistance.HasSurrogates(_terms[low]))
-                AddCandidate(low, queryTerm, maxEdits, best);
         }
+    }
+
+    /// <summary>Adds the term that goes on in the given way after its first characters, which the terms between the indexes share.</summary>
+    private void AddTerm(int length, int start, int end, ReadOnlySpan<char> rest, string queryTerm, int maxEdits, BestList<Suggestion> best)
+    {
+        int low = start, high = end;
+        while (low < high)
+        {
+            int middle = low + ((high - low) / 2);
+            if (_terms[middle].AsSpan(length).SequenceCompareTo(rest) < 0)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+
+        if (low < end && _terms[low].AsSpan(length).SequenceEqual(rest) && !LevenshteinDistance.HasSurrogates(_terms[low]))
+            AddCandidate(low, queryTerm, maxEdits, best);
     }
 
     /// <summary>The first term after an index that does not start in the given way.</summary>

@@ -1,5 +1,6 @@
 using System.Text;
 using Rowles.LeanCorpus.Codecs.Fst;
+using static Rowles.LeanCorpus.Tests.Core.Fixtures.EditDistanceTable;
 
 namespace Rowles.LeanCorpus.Tests.Core.Codecs;
 
@@ -33,11 +34,12 @@ public sealed class LevenshteinConstructionTests
                 {
                     int position = random.Next(word.Count + 1);
                     Rune letter = Letters[random.Next(Letters.Length)];
-                    switch (random.Next(3))
+                    switch (random.Next(4))
                     {
                         case 0: word.Insert(position, letter); break;
                         case 1 when position < word.Count: word.RemoveAt(position); break;
                         case 2 when position < word.Count: word[position] = letter; break;
+                        case 3 when position + 1 < word.Count: (word[position], word[position + 1]) = (word[position + 1], word[position]); break;
                     }
                 }
 
@@ -115,13 +117,47 @@ public sealed class LevenshteinConstructionTests
         }
     }
 
-    [Theory(DisplayName = "Levenshtein Automaton: Two swapped letters are two edits")]
-    [InlineData(1, false)]
-    [InlineData(2, true)]
-    public void TwoSwappedLetters_AreTwoEdits(int maxEdits, bool expected)
+    [Theory(DisplayName = "Levenshtein Automaton: Two swapped neighbours are one edit")]
+    [InlineData("search", "saerch", 1)]
+    [InlineData("search", "esarch", 1)]
+    [InlineData("search", "searhc", 1)]
+    [InlineData("search", "saecrh", 2)]
+    [InlineData("search", "seacrhs", 2)]
+    [InlineData("图书馆", "图馆书", 1)]
+    [InlineData("a𠀀😀", "a😀𠀀", 1)]
+    [InlineData("search", "sraech", 2)]
+    [InlineData("ab", "bca", 3)]
+    [InlineData("aa", "aa", 0)]
+    public void TwoSwappedNeighbours_AreOneEdit(string term, string word, int expected)
     {
-        var automaton = new LevenshteinAutomaton("abcdefghijklmnopqrstuvwx", maxEdits);
-        Assert.Equal(expected, automaton.IsAccept(Walk(automaton, "abcdefghijlkmnopqrstuvwx"u8)));
+        for (int maxEdits = 0; maxEdits <= 3; maxEdits++)
+        {
+            var automaton = new LevenshteinAutomaton(term, maxEdits);
+            int state = Walk(automaton, Encoding.UTF8.GetBytes(word));
+            Assert.Equal(expected <= maxEdits ? expected : int.MaxValue, automaton.MinDistance(state));
+        }
+    }
+
+    [Theory(DisplayName = "Levenshtein Automaton: Every short word has the edits of the textbook table")]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void EveryShortWord_HasTheEditsOfTheTable(int maxEdits)
+    {
+        string[] words = [""];
+        for (int length = 0; length < 5; length++)
+            words = [.. words.Concat(words.SelectMany(static word => "abc".Select(letter => word + letter))).Distinct()];
+        foreach (string term in words.Where(static term => term.Length < 5))
+        {
+            var automaton = new LevenshteinAutomaton(term, maxEdits);
+            foreach (string word in words)
+            {
+                int expected = Distance(term, word);
+                int state = Walk(automaton, Encoding.UTF8.GetBytes(word));
+                Assert.Equal((term, word, expected <= maxEdits ? expected : int.MaxValue), (term, word, automaton.MinDistance(state)));
+            }
+        }
     }
 
     [Theory(DisplayName = "Levenshtein Automaton: A long word does not need large tables")]
@@ -146,20 +182,4 @@ public sealed class LevenshteinConstructionTests
     }
 
     private static string Text(IEnumerable<Rune> letters) => string.Concat(letters.Select(static letter => letter.ToString()));
-
-    private static int Distance(IReadOnlyList<Rune> left, IReadOnlyList<Rune> right)
-    {
-        var table = new int[left.Count + 1, right.Count + 1];
-        for (int i = 0; i <= left.Count; i++)
-        {
-            for (int j = 0; j <= right.Count; j++)
-            {
-                table[i, j] = i == 0 || j == 0
-                    ? i + j
-                    : Math.Min(Math.Min(table[i - 1, j], table[i, j - 1]) + 1, table[i - 1, j - 1] + (left[i - 1] == right[j - 1] ? 0 : 1));
-            }
-        }
-
-        return table[left.Count, right.Count];
-    }
 }

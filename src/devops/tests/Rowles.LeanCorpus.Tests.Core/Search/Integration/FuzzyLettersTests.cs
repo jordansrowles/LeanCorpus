@@ -11,6 +11,7 @@ using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Search.Suggestions;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
+using static Rowles.LeanCorpus.Tests.Core.Fixtures.EditDistanceTable;
 
 namespace Rowles.LeanCorpus.Tests.Core.Search;
 
@@ -23,7 +24,7 @@ public sealed class FuzzyLettersTests(TestDirectoryFixture fixture) : IClassFixt
     // Letters of one to four UTF-8 bytes. The last ones take two characters in a .NET string.
     private static readonly string[] Letters = ["a", "e", "t", "é", "è", "λ", "ο", "中", "国", "𠀀", "😀"];
 
-    [Theory(DisplayName = "Fuzzy: One wrong letter is one edit in every language")]
+    [Theory(DisplayName = "Fuzzy: One wrong letter, or two swapped ones, is one edit in every language")]
     [InlineData("cafe", "café")]
     [InlineData("café", "cafe")]
     [InlineData("grosse", "grösse")]
@@ -32,6 +33,10 @@ public sealed class FuzzyLettersTests(TestDirectoryFixture fixture) : IClassFixt
     [InlineData("书馆", "图书馆")]
     [InlineData("ab😀", "abc")]
     [InlineData("abcd", "abc𠀀")]
+    [InlineData("form", "from")]
+    [InlineData("libarry", "library")]
+    [InlineData("馆图书", "图馆书")]
+    [InlineData("a😀b", "😀ab")]
     public void OneWrongLetter_IsOneEdit(string search, string word)
     {
         using MMapDirectory directory = Index([[word, "something"], ["else"]]);
@@ -160,22 +165,4 @@ public sealed class FuzzyLettersTests(TestDirectoryFixture fixture) : IClassFixt
 
     private static string Word(Random random, int longest)
         => string.Concat(Enumerable.Range(0, random.Next(1, longest + 1)).Select(_ => Letters[random.Next(Letters.Length)]));
-
-    private static int Distance(string left, string right)
-    {
-        Rune[] a = [.. left.EnumerateRunes()];
-        Rune[] b = [.. right.EnumerateRunes()];
-        var table = new int[a.Length + 1, b.Length + 1];
-        for (int i = 0; i <= a.Length; i++)
-        {
-            for (int j = 0; j <= b.Length; j++)
-            {
-                table[i, j] = i == 0 || j == 0
-                    ? i + j
-                    : Math.Min(Math.Min(table[i - 1, j], table[i, j - 1]) + 1, table[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
-            }
-        }
-
-        return table[a.Length, b.Length];
-    }
 }

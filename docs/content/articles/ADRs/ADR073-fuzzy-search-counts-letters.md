@@ -2,7 +2,7 @@
 adr: ADR073
 title: "Fuzzy search counts letters"
 date: 2026-12-30
-last-updated: 2026-12-30
+last-updated: 2026-12-31
 status: Accepted
 version-added: v5.0.0
 summary: "Edit distance counts Unicode characters instead of UTF-8 bytes. Without a number of edits, the length of the term decides."
@@ -37,6 +37,8 @@ every other one.
    the format of the term dictionary does not change and no index has to be rebuilt.
 4. **The walk through the dictionary keeps only the closest terms**, up to `MaxExpansions`. Terms come in order, so
    once that many are found, a branch is passed over when it has as many edits as the furthest term that was kept.
+5. **Two swapped letters that are next to each other are one edit**, in fuzzy search, highlighting and spelling
+   suggestions. No letter is edited twice: `ca` is three edits from `abc`, not a swap and a letter in between.
 
 ## Rationale
 
@@ -45,7 +47,9 @@ Elasticsearch has the same limits for its `AUTO` setting, and Lucene and Elastic
 Counting grapheme clusters, so that a letter and its accent mark are one, would need the Unicode data of the system
 at search time. Analysers already compose most of those letters.
 
-Swapped letters stay two edits, as before. Lucene counts them as one by default. That is a separate choice.
+Swapped letters are a common typing mistake, and in a term of three to five letters two edits are more than the default
+allows. Lucene counts them as one edit by default, with the same rule for letters that are edited twice. The automaton
+needs only to remember where the last letter can be the first of the two, so it keeps its size within bounds.
 
 ## Consequences
 
@@ -61,4 +65,5 @@ Swapped letters stay two edits, as before. Lucene counts them as one by default.
 
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
+| 2026-12-31 | Amended | Two swapped neighbouring letters are one edit. | `SWAPHASH1` |
 | 2026-12-30 | Accepted | Original decision recorded. | `689387120` |

@@ -1,5 +1,6 @@
 using System.Text;
 using Rowles.LeanCorpus.Search;
+using static Rowles.LeanCorpus.Tests.Core.Fixtures.EditDistanceTable;
 
 namespace Rowles.LeanCorpus.Tests.Core.Search;
 
@@ -21,7 +22,7 @@ public sealed class LevenshteinReferenceTests
         {
             string a = Word(random, random.Next(shortest, longest + 1));
             string b = random.Next(3) == 0 ? Word(random, random.Next(shortest, longest + 1)) : Edit(random, a, random.Next(5));
-            int expected = Table(a, b);
+            int expected = Distance(a, b);
             byte[] first = Encoding.ASCII.GetBytes(a);
             byte[] second = Encoding.ASCII.GetBytes(b);
             string where = $"'{a}' and '{b}'";
@@ -43,7 +44,8 @@ public sealed class LevenshteinReferenceTests
     [InlineData("😀", "😁", 1)]
     [InlineData("a😀b", "ab", 1)]
     [InlineData("😀😀", "ab", 2)]
-    [InlineData("😀a", "a😀", 2)]
+    [InlineData("😀a", "a😀", 1)]
+    [InlineData("😀中a", "中a😀", 2)]
     [InlineData("𠀀中", "𠀀国", 1)]
     [InlineData("\ud83d", "\ud83e", 0)]
     public void ALetterOfTwoCharacters_IsOneLetter(string a, string b, int expected)
@@ -89,24 +91,11 @@ public sealed class LevenshteinReferenceTests
                 result.Insert(at, (char)('a' + random.Next(3)));
             else if (random.Next(2) == 0)
                 result.Remove(at, 1);
+            else if (random.Next(2) == 0 && at > 0)
+                (result[at - 1], result[at]) = (result[at], result[at - 1]);
             else
                 result[at] = 'z';
         }
         return result.ToString();
-    }
-
-    private static int Table(string a, string b)
-    {
-        var table = new int[a.Length + 1, b.Length + 1];
-        for (int i = 0; i <= a.Length; i++)
-        {
-            for (int j = 0; j <= b.Length; j++)
-            {
-                table[i, j] = i == 0 || j == 0
-                    ? i + j
-                    : Math.Min(Math.Min(table[i - 1, j], table[i, j - 1]) + 1, table[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
-            }
-        }
-        return table[a.Length, b.Length];
     }
 }

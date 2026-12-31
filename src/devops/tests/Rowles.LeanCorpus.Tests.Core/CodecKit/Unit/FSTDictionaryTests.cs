@@ -9,6 +9,7 @@ using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Codecs.CodecKit.Formats;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
+using static Rowles.LeanCorpus.Tests.Core.Fixtures.EditDistanceTable;
 namespace Rowles.LeanCorpus.Tests.Core.Codecs;
 
 /// <summary>
@@ -234,7 +235,7 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
     #region Fuzzy matching
 
     [Fact(DisplayName = "Fuzzy Matches: Finds Within Edit Distance")]
-    public void FuzzyMatches_FindsWithinEditDistance()
+    public void FuzzyMatches_FindsWithinDistance()
     {
         var path = DicPath("fuzzy");
         var terms = new List<string>
@@ -322,29 +323,11 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
         foreach (string query in new[] { "search", "hello", "abc" })
         {
-            var expected = sorted.Select(term => (Term: term, Offset: offsets[term], Distance: EditDistance(query, term[5..])))
+            var expected = sorted.Select(term => (Term: term, Offset: offsets[term], Distance: Distance(query, term[5..])))
                 .Where(static match => match.Distance <= 2)
                 .OrderBy(static match => match.Term, StringComparer.Ordinal);
             var matches = reader.GetFuzzyMatches("body\0", query.AsSpan(), 2, int.MaxValue, useCache: false, beforeFstIntersection: null);
             Assert.Equal(expected, matches.OrderBy(static match => match.Term, StringComparer.Ordinal));
-        }
-
-        static int EditDistance(string a, string b)
-        {
-            var row = Enumerable.Range(0, b.Length + 1).ToArray();
-            for (int i = 1; i <= a.Length; i++)
-            {
-                int diagonal = row[0];
-                row[0] = i;
-                for (int j = 1; j <= b.Length; j++)
-                {
-                    int above = row[j];
-                    row[j] = Math.Min(Math.Min(above, row[j - 1]) + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1));
-                    diagonal = above;
-                }
-            }
-
-            return row[^1];
         }
     }
 

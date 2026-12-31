@@ -195,7 +195,7 @@ public sealed class FuzzyExpansionCachePolicyTests : IClassFixture<TestDirectory
     }
 
     [Fact]
-    public void FuzzyDistanceCountsLettersAndTwoForSwappedOnes()
+    public void FuzzyDistanceCountsLettersAndSwapsOnce()
     {
         var terms = new[]
         {
@@ -229,10 +229,13 @@ public sealed class FuzzyExpansionCachePolicyTests : IClassFixture<TestDirectory
             "body\0", "\U00010000".AsSpan(), 1, 50, useCache: false);
         Assert.Contains(supplementaryMatches, static match => match.Term == "body\0\U0001FFFF" && match.Distance == 1);
 
-        var transpositionOneEdit = reader.GetFuzzyMatches("body\0", "ab".AsSpan(), 1, 50, useCache: false);
-        Assert.DoesNotContain(transpositionOneEdit, static match => match.Term == "body\0ba");
-        var transpositionTwoEdits = reader.GetFuzzyMatches("body\0", "ab".AsSpan(), 2, 50, useCache: false);
-        Assert.Contains(transpositionTwoEdits, static match => match.Term == "body\0ba" && match.Distance == 2);
+        foreach (int edits in new[] { 1, 2 })
+        {
+            var swapped = reader.GetFuzzyMatches("body\0", "ab".AsSpan(), edits, 50, useCache: false);
+            Assert.Contains(swapped, static match => match.Term == "body\0ba" && match.Distance == 1);
+        }
+
+        Assert.DoesNotContain(reader.GetFuzzyMatches("body\0", "ab".AsSpan(), 0, 50, useCache: false), static match => match.Term == "body\0ba");
 
         var emptyTerm = Assert.Single(reader.GetFuzzyMatches("body\0", ReadOnlySpan<char>.Empty, 0, 50, useCache: false));
         Assert.Equal("body\0", emptyTerm.Term);

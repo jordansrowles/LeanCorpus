@@ -3,8 +3,8 @@ using System.Text;
 namespace Rowles.LeanCorpus.Codecs.Fst;
 
 /// <summary>
-/// Accepts every word within a number of edits of a term. An edit adds, removes or changes one letter, and a letter is
-/// a Unicode character (a scalar value), however many bytes it takes in UTF-8.
+/// Accepts every word within a number of edits of a term. An edit adds, removes or changes one letter, or swaps two that
+/// are next to each other. A letter is a Unicode character (a scalar value), however many bytes it takes in UTF-8.
 /// </summary>
 /// <remarks>
 /// The automaton reads UTF-8 bytes. Between the bytes of one letter it is in a state that accepts nothing.

@@ -8,7 +8,8 @@ public sealed partial class LevenshteinAutomaton
     /// <summary>
     /// Finds every state the automaton needs. A state is a row of the edit distance table: for each start of the term,
     /// the edits between it and the word so far. Only starts about as long as the word can be within the allowed edits,
-    /// so a state keeps the length of the first of those, and the edits from there on.
+    /// so a state keeps the length of the first of those, and the edits from there on. It also keeps where the last letter
+    /// can be the first of two swapped ones, and the edits if the next letter is the other.
     /// </summary>
     private sealed class Compiler
     {
@@ -18,12 +19,15 @@ public sealed partial class LevenshteinAutomaton
         private readonly int[] _term;
         private readonly int _tooMany;
         private readonly int _width;
+        private readonly int _size;
 
-        // A state takes one number for the first length, then one for the edits at each length.
+        // A state takes one number for the first length, then one for the edits at each length, and then one for the edits
+        // of a swap at each length: the length counts the first of the two letters.
         private readonly List<int> _states = [];
         private readonly Dictionary<int, int> _newestByHash = [];
         private readonly List<int> _olderWithSameHash = [];
         private readonly int[] _next;
+        private readonly int[] _nextSwaps;
 
         private readonly Rows _letterRows = new();
         private readonly Rows _startRows = new();
@@ -36,7 +40,9 @@ public sealed partial class LevenshteinAutomaton
             _term = term;
             _tooMany = checked(maxEdits + 1);
             _width = (int)Math.Min((2L * maxEdits) + 1, term.Length + 1L);
+            _size = 1 + (2 * _width);
             _next = new int[_width + 1];
+            _nextSwaps = new int[_width + 1];
         }
 
         internal int StateCount { get; private set; }
@@ -52,6 +58,7 @@ public sealed partial class LevenshteinAutomaton
             // An empty word is as many edits from a start of the term as that start has letters.
             for (int i = 0; i < _next.Length; i++)
                 _next[i] = i < _width ? Math.Min(i, _tooMany) : _tooMany;
+            Array.Fill(_nextSwaps, _tooMany);
             FindOrAddState(first: 0);
 
             for (int state = 0; state < StateCount; state++) // NOSONAR: S2583, the loop itself adds states.
@@ -88,25 +95,33 @@ public sealed partial class LevenshteinAutomaton
 
         /// <summary>
         /// Finds the letters that lead somewhere else from this state than other letters do, in order. They are among the
-        /// next letters of the starts that are still within the edits.
+        /// next two letters of the starts that are still within the edits. The second of them can begin a swap. The letter that
+        /// completes one is a next letter as well: the start before the two swapped letters is still within the edits.
         /// </summary>
         private void FindSpecialLetters(int state, int other)
         {
             _special.Clear();
-            int row = state * (_width + 1);
+            int row = state * _size;
             int first = _states[row];
-            for (int i = 0; i < _width && first + i < _term.Length; i++)
+            for (int i = 0; i < _width; i++)
             {
-                int letter = _term[first + i];
-                if (_states[row + 1 + i] == _tooMany || IsSpecial(letter))
+                if (_states[row + 1 + i] == _tooMany)
                     continue;
-                int target = Step(state, letter);
-                if (target != other)
-                    _special.Add((letter, target));
+                AddIfSpecial(state, first + i, other);
+                AddIfSpecial(state, first + i + 1, other);
             }
 
             // The bytes of UTF-8 have the same order as the letters.
             _special.Sort(static (a, b) => a.Letter.CompareTo(b.Letter));
+        }
+
+        private void AddIfSpecial(int state, int position, int other)
+        {
+            if (position >= _term.Length || IsSpecial(_term[position]))
+                return;
+            int target = Step(state, _term[position]);
+            if (target != other)
+                _special.Add((_term[position], target));
         }
 
         private bool IsSpecial(int letter)
@@ -170,9 +185,10 @@ public sealed partial class LevenshteinAutomaton
         /// <summary>Returns the state after one more letter, or <see cref="Dead"/>.</summary>
         private int Step(int state, int letter)
         {
-            var row = CollectionsMarshal.AsSpan(_states).Slice(state * (_width + 1), _width + 1);
+            var row = CollectionsMarshal.AsSpan(_states).Slice(state * _size, _size);
             int first = row[0];
-            ReadOnlySpan<int> edits = row[1..];
+            ReadOnlySpan<int> edits = row.Slice(1, _width);
+            ReadOnlySpan<int> swaps = row[(1 + _width)..];
             int firstLive = -1;
             for (int i = 0; i < _next.Length; i++)
             {
@@ -185,38 +201,55 @@ public sealed partial class LevenshteinAutomaton
                     {
                         best = Math.Min(best, _next[i - 1] + 1);
                         best = Math.Min(best, edits[i - 1] + (_term[first + i - 1] == letter ? 0 : 1));
+                        if (swaps[i - 1] < best && _term[first + i - 2] == letter)
+                            best = swaps[i - 1];
                     }
                 }
 
                 _next[i] = best;
+                _nextSwaps[i] = _tooMany;
                 if (firstLive < 0 && best < _tooMany)
                     firstLive = i;
             }
 
             if (firstLive < 0)
                 return Dead;
-            if (firstLive > 0)
+
+            // The letter can be the second of the next two in the term, which are then swapped if the first one follows.
+            // That takes one edit more than now, and no more than changing the letter, so it is within the edits there.
+            for (int i = 0; i < _width; i++)
             {
-                _next.AsSpan(firstLive).CopyTo(_next);
-                _next.AsSpan(_next.Length - firstLive).Fill(_tooMany);
+                int second = first + i + 1;
+                if (second < _term.Length && _term[second] == letter && _term[second - 1] != letter)
+                    _nextSwaps[i + 1] = Math.Min(edits[i] + 1, _tooMany);
             }
 
+            MoveToFront(_next, firstLive);
+            MoveToFront(_nextSwaps, firstLive);
             return FindOrAddState(first + firstLive);
+        }
+
+        private void MoveToFront(Span<int> values, int first)
+        {
+            values[first..].CopyTo(values);
+            values[^first..].Fill(_tooMany);
         }
 
         private int FindOrAddState(int first)
         {
             ReadOnlySpan<int> edits = _next.AsSpan(0, _width);
+            ReadOnlySpan<int> swaps = _nextSwaps.AsSpan(0, _width);
             var hash = new HashCode();
             hash.Add(first);
             hash.AddBytes(MemoryMarshal.AsBytes(edits));
+            hash.AddBytes(MemoryMarshal.AsBytes(swaps));
             ref int newest = ref CollectionsMarshal.GetValueRefOrAddDefault(_newestByHash, hash.ToHashCode(), out bool exists);
             int older = exists ? newest : Dead;
             var states = CollectionsMarshal.AsSpan(_states);
             for (int state = older; state >= 0; state = _olderWithSameHash[state])
             {
-                var row = states.Slice(state * (_width + 1), _width + 1);
-                if (row[0] == first && row[1..].SequenceEqual(edits))
+                var row = states.Slice(state * _size, _size);
+                if (row[0] == first && row.Slice(1, _width).SequenceEqual(edits) && row[(1 + _width)..].SequenceEqual(swaps))
                     return state;
             }
 
@@ -224,6 +257,7 @@ public sealed partial class LevenshteinAutomaton
             _olderWithSameHash.Add(older);
             _states.Add(first);
             _states.AddRange(edits);
+            _states.AddRange(swaps);
 
             int whole = _term.Length - first;
             int fewest = _tooMany;

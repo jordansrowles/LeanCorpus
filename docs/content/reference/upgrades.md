@@ -26,8 +26,11 @@ Fuzzy search counts letters. In 4.x it counted the bytes of UTF-8, where a lette
 - `new FuzzyQuery(field, term)` and `QueryBuilder.Fuzzy(field, term)` always allowed two edits. Now a term of one or two
   letters allows none, and one of three to five letters allows one. Pass `maxEdits: 2` to keep two. The parser syntax
   `term~2` is unchanged.
+- Two swapped letters that are next to each other are one edit. They were two, so `form~1` did not find "from". Searches,
+  highlighting and spelling suggestions can find more words, and such words get a higher score.
 - `LevenshteinAutomaton` accepts words by letters too, and so do `LevenshteinDistance.Compute` and `ComputeBounded` for
-  letters that take two UTF-16 characters.
+  letters that take two UTF-16 characters. `ComputeAscii` and `ComputeAsciiBounded` return -1 for every text that is not
+  ASCII, unless the lengths alone decide the result.
 
 ## Spatial fields in 5.0
 
