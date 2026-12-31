@@ -307,6 +307,32 @@ internal sealed partial class SegmentReaderState : IDisposable
         return 1.0f;
     }
 
+    /// <summary>Copies the norms and boosts of a field to the places that the documents have after merging.</summary>
+    /// <param name="field">The field.</param>
+    /// <param name="docIdMap">The new number of each document, or a negative one for a document that is left out.</param>
+    /// <param name="norms">Takes the norms. A document without one keeps what is there.</param>
+    /// <param name="boosts">Takes the boosts. A document without one keeps what is there.</param>
+    internal void CopyNorms(string field, ReadOnlySpan<int> docIdMap, Span<float> norms, Span<float> boosts)
+    {
+        if (FieldNorms.TryGetValue(field, out var fieldNorms))
+        {
+            for (int docId = 0; docId < Math.Min(fieldNorms.Length, docIdMap.Length); docId++)
+            {
+                if (docIdMap[docId] >= 0)
+                    norms[docIdMap[docId]] = fieldNorms[docId] / 255f;
+            }
+        }
+
+        if (FieldBoosts.TryGetValue(field, out var fieldBoosts))
+        {
+            for (int docId = 0; docId < Math.Min(fieldBoosts.Length, docIdMap.Length); docId++)
+            {
+                if (docIdMap[docId] >= 0)
+                    boosts[docIdMap[docId]] = fieldBoosts[docId];
+            }
+        }
+    }
+
     /// <summary>Resolves the sparse boost array for a field when it has non-default boosts.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TryGetFieldBoosts(string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out float[]? boosts)

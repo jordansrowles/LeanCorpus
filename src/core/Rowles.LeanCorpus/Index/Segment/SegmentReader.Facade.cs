@@ -468,6 +468,11 @@ public sealed partial class SegmentReader : IDisposable
         using var lease = AcquireReadLease();
         return lease.State.GetFieldBoost(docId, field);
     }
+    internal void CopyNorms(string field, ReadOnlySpan<int> docIdMap, Span<float> norms, Span<float> boosts)
+    {
+        using var lease = AcquireReadLease();
+        lease.State.CopyNorms(field, docIdMap, norms, boosts);
+    }
     internal bool TryGetFieldBoosts(string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out float[]? boosts)
     {
         if (TryGetFastState(out var state))

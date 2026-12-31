@@ -10,8 +10,8 @@ internal static class SegmentMergeDocValuesWriter
     internal sealed class State
     {
         internal int TotalDocs { get; }
-        internal Dictionary<string, Dictionary<int, double>> NumericFields { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, Dictionary<int, long>> Int64Fields { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, List<(double Value, int DocId)>> NumericFields { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, List<(long Value, int DocId)>> Int64Fields { get; } = new(StringComparer.Ordinal);
         /// <summary>Companion points copied from source segments, in merged document IDs (ADR065).</summary>
         internal Dictionary<string, List<(int DocId, double Value)>> NumericCompanionPoints { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, List<(int DocId, long Value)>> Int64CompanionPoints { get; } = new(StringComparer.Ordinal);
@@ -19,14 +19,14 @@ internal static class SegmentMergeDocValuesWriter
         internal HashSet<string> GeoCoordinateFields { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, int[]> FieldLengths { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, double[]> NumericDocValues { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, HashSet<int>> NumericDocValuesPresence { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, DocumentPresence> NumericDocValuesPresence { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, long[]> Int64DocValues { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, HashSet<int>> Int64DocValuesPresence { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, DocumentPresence> Int64DocValuesPresence { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, string?[]> SortedDocValues { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, IReadOnlyList<string>?[]> SortedSetDocValues { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, IReadOnlyList<double>?[]> SortedNumericDocValues { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, IReadOnlyList<long>?[]> Int64SortedDocValues { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, IReadOnlyList<byte[]>?[]> BinaryDocValues { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, MultiValueColumn<string>> SortedSetDocValues { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, MultiValueColumn<double>> SortedNumericDocValues { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, MultiValueColumn<long>> Int64SortedDocValues { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, MultiValueColumn<ReadOnlyMemory<byte>>> BinaryDocValues { get; } = new(StringComparer.Ordinal);
         internal ParentBitSet? ParentBitSet { get; }
         internal bool HasChildren { get; set; }
 
@@ -45,11 +45,11 @@ internal static class SegmentMergeDocValuesWriter
                 ?? new Dictionary<string, int[]>(StringComparer.Ordinal)
             : new Dictionary<string, int[]>(StringComparer.Ordinal);
 
-        var segNumericIndex = ReadNumericIndex(reader);
-        var segInt64Index = ReadInt64Index(reader);
-        AccumulateNumericIndexColumns(segNumericIndex, docIdMap, ctx);
-        AccumulateInt64IndexColumns(segInt64Index, docIdMap, ctx);
-        AccumulateCompanionPoints(reader, segNumericIndex.Keys, segInt64Index.Keys, docIdMap, ctx);
+        List<string> numericFields = reader.FileExists(".num")
+            ? NumericIndexCodec.CopyDouble(reader.OpenInput(".num"), docIdMap, ctx.NumericFields) : [];
+        List<string> int64Fields = reader.FileExists(".numl")
+            ? NumericIndexCodec.CopyInt64(reader.OpenInput(".numl"), docIdMap, ctx.Int64Fields) : [];
+        AccumulateCompanionPoints(reader, numericFields, int64Fields, docIdMap, ctx);
         AccumulateFieldLengthColumns(segFieldLengths, docIdMap, ctx);
         checkpoint?.Invoke();
         AccumulateNumericDocValuesColumns(reader, docIdMap, ctx);
@@ -112,34 +112,10 @@ internal static class SegmentMergeDocValuesWriter
         WriteParentBitSet(ctx, plan.BasePath);
     }
 
-    private static void AccumulateNumericIndexColumns(
-        Dictionary<string, Dictionary<int, double>> columns,
-        int[] docIdMap,
-        State ctx)
-    {
-        foreach ((string field, Dictionary<int, double> values) in columns)
-        {
-            if (!ctx.NumericFields.TryGetValue(field, out Dictionary<int, double>? destination))
-            {
-                destination = new Dictionary<int, double>(values.Count);
-                ctx.NumericFields.Add(field, destination);
-            }
-
-            foreach ((int oldDocId, double value) in values)
-            {
-                if ((uint)oldDocId >= (uint)docIdMap.Length)
-                    continue;
-                int newDocId = docIdMap[oldDocId];
-                if (newDocId >= 0)
-                    destination[newDocId] = value;
-            }
-        }
-    }
-
     private static void AccumulateCompanionPoints(
         SegmentReader reader,
-        IEnumerable<string> numericFields,
-        IEnumerable<string> int64Fields,
+        List<string> numericFields,
+        List<string> int64Fields,
         int[] docIdMap,
         State ctx)
     {
@@ -168,30 +144,6 @@ internal static class SegmentMergeDocValuesWriter
     private static bool IsGeoCoordinate(SegmentReader reader, string field) =>
         (field.EndsWith("_lat", StringComparison.Ordinal) || field.EndsWith("_lon", StringComparison.Ordinal))
         && SpatialPointFieldCompatibility.Resolve(reader, field[..^4]) != SpatialPointFieldResolution.None;
-
-    private static void AccumulateInt64IndexColumns(
-        Dictionary<string, Dictionary<int, long>> columns,
-        int[] docIdMap,
-        State ctx)
-    {
-        foreach ((string field, Dictionary<int, long> values) in columns)
-        {
-            if (!ctx.Int64Fields.TryGetValue(field, out Dictionary<int, long>? destination))
-            {
-                destination = new Dictionary<int, long>(values.Count);
-                ctx.Int64Fields.Add(field, destination);
-            }
-
-            foreach ((int oldDocId, long value) in values)
-            {
-                if ((uint)oldDocId >= (uint)docIdMap.Length)
-                    continue;
-                int newDocId = docIdMap[oldDocId];
-                if (newDocId >= 0)
-                    destination[newDocId] = value;
-            }
-        }
-    }
 
     private static void AccumulateFieldLengthColumns(
         Dictionary<string, int[]> columns,
@@ -232,9 +184,9 @@ internal static class SegmentMergeDocValuesWriter
                 destination = new double[ctx.TotalDocs];
                 ctx.NumericDocValues.Add(field, destination);
             }
-            if (!ctx.NumericDocValuesPresence.TryGetValue(field, out HashSet<int>? destinationPresence))
+            if (!ctx.NumericDocValuesPresence.TryGetValue(field, out DocumentPresence? destinationPresence))
             {
-                destinationPresence = new HashSet<int>();
+                destinationPresence = new DocumentPresence(ctx.TotalDocs);
                 ctx.NumericDocValuesPresence.Add(field, destinationPresence);
             }
 
@@ -282,9 +234,9 @@ internal static class SegmentMergeDocValuesWriter
                 destination = new long[ctx.TotalDocs];
                 ctx.Int64DocValues.Add(field, destination);
             }
-            if (!ctx.Int64DocValuesPresence.TryGetValue(field, out HashSet<int>? destinationPresence))
+            if (!ctx.Int64DocValuesPresence.TryGetValue(field, out DocumentPresence? destinationPresence))
             {
-                destinationPresence = new HashSet<int>();
+                destinationPresence = new DocumentPresence(ctx.TotalDocs);
                 ctx.Int64DocValuesPresence.Add(field, destinationPresence);
             }
 
@@ -374,7 +326,7 @@ internal static class SegmentMergeDocValuesWriter
                 int newDocId = docIdMap[oldDocId];
                 if (newDocId < 0 || !column.HasValues(oldDocId))
                     continue;
-                AddMergedMultiValue(ctx.SortedSetDocValues, field, newDocId, ctx.TotalDocs, column.GetValues(oldDocId));
+                column.CopyValues(oldDocId, GetColumn(ctx.SortedSetDocValues, field, ctx.TotalDocs), newDocId);
             }
         }
     }
@@ -396,7 +348,7 @@ internal static class SegmentMergeDocValuesWriter
                 int newDocId = docIdMap[oldDocId];
                 if (newDocId < 0 || !column.HasValues(oldDocId))
                     continue;
-                AddMergedMultiValue(ctx.SortedNumericDocValues, field, newDocId, ctx.TotalDocs, column.GetValues(oldDocId));
+                column.CopyValues(oldDocId, GetColumn(ctx.SortedNumericDocValues, field, ctx.TotalDocs), newDocId);
             }
         }
     }
@@ -418,7 +370,7 @@ internal static class SegmentMergeDocValuesWriter
                 int newDocId = docIdMap[oldDocId];
                 if (newDocId < 0 || !column.HasValues(oldDocId))
                     continue;
-                AddMergedMultiValue(ctx.Int64SortedDocValues, field, newDocId, ctx.TotalDocs, column.GetValues(oldDocId));
+                column.CopyValues(oldDocId, GetColumn(ctx.Int64SortedDocValues, field, ctx.TotalDocs), newDocId);
             }
         }
     }
@@ -435,12 +387,13 @@ internal static class SegmentMergeDocValuesWriter
         foreach ((string field, BinaryDocValuesColumn column) in BinaryDocValuesReader.OpenColumns(input, reader.MaxDoc))
         {
             int documentCount = Math.Min(column.DocumentCount, docIdMap.Length);
+            byte[] bytes = column.ReadAllBytes();
             for (int oldDocId = 0; oldDocId < documentCount; oldDocId++)
             {
                 int newDocId = docIdMap[oldDocId];
                 if (newDocId < 0 || !column.HasValues(oldDocId))
                     continue;
-                AddMergedMultiValue(ctx.BinaryDocValues, field, newDocId, ctx.TotalDocs, column.GetValues(oldDocId));
+                column.CopyValues(oldDocId, bytes, GetColumn(ctx.BinaryDocValues, field, ctx.TotalDocs), newDocId);
             }
         }
     }
@@ -463,13 +416,7 @@ internal static class SegmentMergeDocValuesWriter
             foreach (var (segInfo, docIdMap, _) in perSegmentMaps)
             {
                 var reader = readers[segInfo.SegmentId];
-                for (int oldDocId = 0; oldDocId < segInfo.DocCount; oldDocId++)
-                {
-                    int newDocId = docIdMap[oldDocId];
-                    if (newDocId < 0) continue;
-                    norms[newDocId] = reader.GetNorm(oldDocId, fieldName);
-                    boosts[newDocId] = reader.GetFieldBoost(oldDocId, fieldName);
-                }
+                reader.CopyNorms(fieldName, docIdMap, norms, boosts);
             }
             fieldNorms[fieldName] = norms;
             fieldBoosts[fieldName] = boosts;
@@ -481,9 +428,9 @@ internal static class SegmentMergeDocValuesWriter
     private static void WriteNumericFiles(State ctx, string basePath)
     {
         if (ctx.NumericFields.Count > 0)
-            WriteNumericIndex(basePath + ".num", ctx.NumericFields);
+            NumericIndexCodec.WriteDouble(basePath + ".num", ctx.NumericFields);
         if (ctx.Int64Fields.Count > 0)
-            WriteInt64Index(basePath + ".numl", ctx.Int64Fields);
+            NumericIndexCodec.WriteInt64(basePath + ".numl", ctx.Int64Fields);
     }
 
     private static void WriteFieldLengths(State ctx, string basePath, int totalDocs)
@@ -561,32 +508,23 @@ internal static class SegmentMergeDocValuesWriter
         }
         checkpoint?.Invoke();
         if (ctx.SortedSetDocValues.Count > 0)
-            SortedSetDocValuesWriter.Write(basePath + ".dss", ctx.SortedSetDocValues, ctx.TotalDocs);
+            SortedSetDocValuesWriter.Write(basePath + ".dss", ctx.SortedSetDocValues);
         checkpoint?.Invoke();
         if (ctx.SortedNumericDocValues.Count > 0)
-            SortedNumericDocValuesWriter.Write(basePath + ".dsn", ctx.SortedNumericDocValues, ctx.TotalDocs);
+            SortedNumericDocValuesWriter.Write(basePath + ".dsn", ctx.SortedNumericDocValues);
         checkpoint?.Invoke();
         if (ctx.Int64SortedDocValues.Count > 0)
-            Int64SortedNumericDocValuesWriter.Write(basePath + ".dsnl", ctx.Int64SortedDocValues, ctx.TotalDocs);
+            Int64SortedNumericDocValuesWriter.Write(basePath + ".dsnl", ctx.Int64SortedDocValues);
         checkpoint?.Invoke();
         if (ctx.BinaryDocValues.Count > 0)
-            BinaryDocValuesWriter.Write(basePath + ".dvb", ctx.BinaryDocValues, ctx.TotalDocs);
+            BinaryDocValuesWriter.Write(basePath + ".dvb", ctx.BinaryDocValues);
     }
 
-    private static void AddMergedMultiValue<T>(
-        Dictionary<string, IReadOnlyList<T>?[]> destination,
-        string field,
-        int docId,
-        int totalDocs,
-        IReadOnlyList<T> values)
+    private static MultiValueColumn<T> GetColumn<T>(Dictionary<string, MultiValueColumn<T>> columns, string field, int totalDocs)
     {
-        if (!destination.TryGetValue(field, out var perDoc))
-        {
-            perDoc = new IReadOnlyList<T>?[totalDocs];
-            destination[field] = perDoc;
-        }
-
-        perDoc[docId] = values.ToArray();
+        if (!columns.TryGetValue(field, out var column))
+            columns[field] = column = new MultiValueColumn<T>(totalDocs);
+        return column;
     }
 
     private static void WriteParentBitSet(State ctx, string basePath)
@@ -594,29 +532,4 @@ internal static class SegmentMergeDocValuesWriter
         if (ctx.HasChildren)
             ctx.ParentBitSet!.WriteTo(basePath + ".pbs");
     }
-
-    private static void WriteNumericIndex(string filePath, Dictionary<string, Dictionary<int, double>> numericIndex)
-        => NumericIndexCodec.WriteDouble(filePath, numericIndex);
-
-    private static void WriteInt64Index(string filePath, Dictionary<string, Dictionary<int, long>> int64Index)
-        => NumericIndexCodec.WriteInt64(filePath, int64Index);
-
-    private static Dictionary<string, Dictionary<int, double>> ReadNumericIndex(SegmentReader reader)
-    {
-        var result = new Dictionary<string, Dictionary<int, double>>(StringComparer.Ordinal);
-        if (!reader.FileExists(".num"))
-            return result;
-
-        return NumericIndexCodec.ReadDouble(reader.OpenInput(".num"));
-    }
-
-    private static Dictionary<string, Dictionary<int, long>> ReadInt64Index(SegmentReader reader)
-    {
-        var result = new Dictionary<string, Dictionary<int, long>>(StringComparer.Ordinal);
-        if (!reader.FileExists(".numl"))
-            return result;
-
-        return NumericIndexCodec.ReadInt64(reader.OpenInput(".numl"));
-    }
-
 }

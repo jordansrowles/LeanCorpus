@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.InteropServices;
 using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Store;
 
@@ -40,11 +41,7 @@ internal static class BKDWriter
             // Leaf node
             writer.WriteByte(1); // leaf marker
             writer.WriteInt32(count);
-            for (int i = start; i < end; i++)
-            {
-                writer.WriteInt64(BitConverter.DoubleToInt64Bits(points[i].Value));
-                writer.WriteInt32(points[i].DocId);
-            }
+            NumericPoints.WriteValueFirst<double>(writer, CollectionsMarshal.AsSpan(points)[start..end]);
         }
         else
         {

@@ -178,8 +178,10 @@ public sealed class NumericFieldValueTests(TestDirectoryFixture fixture) : IClas
         using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig()))
         {
             var document = Document("repeated");
+            document.Add(new NumericField("price", 0));
             document.Add(new NumericField("price", 5));
             document.Add(new NumericField("price", 50));
+            document.Add(new Int64Field("tick", 0));
             document.Add(new Int64Field("tick", 7));
             document.Add(new Int64Field("tick", 70));
             writer.AddDocument(document);
@@ -199,8 +201,10 @@ public sealed class NumericFieldValueTests(TestDirectoryFixture fixture) : IClas
         }
 
         using var repaired = new IndexSearcher(new MMapDirectory(path));
-        Assert.Equal(1, repaired.Search(new RangeQuery("price", 0, 10), 10).TotalHits);
-        Assert.Equal(1, repaired.Search(new Int64RangeQuery("tick", 0, 10), 10).TotalHits);
+        Assert.Equal(1, repaired.Search(new RangeQuery("price", 1, 10), 10).TotalHits);
+        Assert.Equal(1, repaired.Search(new RangeQuery("price", -1, 1), 10).TotalHits);
+        Assert.Equal(1, repaired.Search(new Int64RangeQuery("tick", 1, 10), 10).TotalHits);
+        Assert.Equal(1, repaired.Search(new Int64RangeQuery("tick", -1, 1), 10).TotalHits);
     }
 
     [Fact(DisplayName = "A JSON array of numbers is searchable through every element")]
