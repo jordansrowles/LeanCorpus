@@ -284,7 +284,7 @@ public sealed class SpatialAggregationTests : IDisposable
 
         using var searcher = new IndexSearcher(new MMapDirectory(_directoryPath));
         SegmentReader mergedSegment = Assert.Single(searcher.GetSegmentReaders());
-        Assert.Contains(mergedSegment.Info.SpatialFields, static field => field.FieldName == "area" && field.Kind == SpatialFieldKind.GeoShape);
+        Assert.Empty(mergedSegment.Info.SpatialFields);
         Assert.False(mergedSegment.TryGetPackedBkdFieldMetadata("area", out _));
         Assert.False(mergedSegment.TryGetShapeDocValuesFieldMetadata("area", out _));
 

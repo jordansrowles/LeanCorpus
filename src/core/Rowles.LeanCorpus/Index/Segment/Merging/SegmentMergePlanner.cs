@@ -58,7 +58,7 @@ internal static class SegmentMergePlanner
             foreach (var field in segInfo.FieldNames)
                 fieldNames.Add(field);
 
-        ValidateSpatialPayloadMetadata(segments, readers);
+        ValidateSpatialPayloadMetadata(segments, readers, spatialFields);
         return new SegmentMergePlan(segments, readers, newSegId, basePath, commitGeneration,
             destinationVectorQuantisation, documentMap, retainedSoftDeletes, fieldNames,
             hasSortedOutputOrder && segments[0].IndexSortFields is { } sortMetadata ? [.. sortMetadata] : null,
@@ -81,13 +81,11 @@ internal static class SegmentMergePlanner
         {
             SpatialFieldKind? mergedKind = null;
             string? firstSegmentId = null;
-            // Segments with nothing to keep come last: none of their values reach the output, so they only name the
-            // kind of a field that no other segment has.
-            foreach (SegmentInfo segment in segments.OrderBy(static segment => segment.HasNothingToKeep))
+            foreach (SegmentInfo segment in segments)
             {
                 segment.Validate();
-                if (segment.HasNothingToKeep && mergedKind.HasValue)
-                    break;
+                if (segment.HasNothingToKeep)
+                    continue;
                 SegmentReader reader = readers[segment.SegmentId];
                 SpatialPointFieldResolution resolution = SpatialPointFieldCompatibility.Resolve(reader, fieldName);
                 if (resolution == SpatialPointFieldResolution.None)
@@ -99,6 +97,10 @@ internal static class SegmentMergePlanner
 
                     continue;
                 }
+
+                // Values that only deleted documents have do not reach the output, so their kind does not matter.
+                if (!SpatialFieldUsage.HasKeptValue(segment, reader, fieldName))
+                    continue;
 
                 SpatialFieldKind sourceKind = resolution switch
                 {
@@ -632,7 +634,8 @@ internal static class SegmentMergePlanner
         => segInfo.EarliestSoftDeleteTimestamp.HasValue;
 
     private static void ValidateSpatialPayloadMetadata(
-        IReadOnlyList<SegmentInfo> segments, IReadOnlyDictionary<string, SegmentReader> readers)
+        IReadOnlyList<SegmentInfo> segments, IReadOnlyDictionary<string, SegmentReader> readers,
+        IReadOnlyList<SpatialFieldInfo> mergedFields)
     {
         var configs = new Dictionary<string, PackedBkdConfig>(StringComparer.Ordinal);
         var shapeKinds = new Dictionary<string, SpatialFieldKind>(StringComparer.Ordinal);
@@ -643,6 +646,8 @@ internal static class SegmentMergePlanner
             SegmentReader reader = readers[segment.SegmentId];
             foreach (string field in reader.GetPackedBkdFieldNames())
             {
+                if (SpatialPointFieldCompatibility.IsDroppedByMerge(segment, field, mergedFields))
+                    continue;
                 if (!reader.TryGetPackedBkdFieldMetadata(field, out var metadata))
                     throw new InvalidDataException($"Packed BKD field '{field}' disappeared during merge.");
                 if (configs.TryGetValue(field, out var previous)
@@ -654,6 +659,8 @@ internal static class SegmentMergePlanner
             }
             foreach (string field in reader.GetShapeDocValuesFieldNames())
             {
+                if (SpatialPointFieldCompatibility.IsDroppedByMerge(segment, field, mergedFields))
+                    continue;
                 if (!reader.TryGetShapeDocValuesFieldMetadata(field, out var metadata))
                     throw new InvalidDataException($"Shape DocValues field '{field}' disappeared during merge.");
                 SpatialFieldInfo? kind = segment.SpatialFields.FirstOrDefault(value =>

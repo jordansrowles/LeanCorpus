@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Nodes;
+using System.Text.Json.Nodes;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index.Segment;
@@ -34,7 +34,7 @@ public sealed class SpatialPointFieldMergeTests : IDisposable
     {
         string path = Path.Combine(_root, nameof(ForceMerge_PreservesLegacyAndModernGeoWithGeoMetadataAndQuerySortValues));
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, CreateConfig()))
+        using (var writer = new IndexWriter(directory, CreateConfig()) { AcceptsAnySpatialKindForTests = true })
         {
             AddLegacyGeo(writer, 0, 0);
             AddGeo(writer, 0, 1);
@@ -66,7 +66,7 @@ public sealed class SpatialPointFieldMergeTests : IDisposable
     {
         string path = Path.Combine(_root, $"same-kind-{kind}");
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, CreateConfig()))
+        using (var writer = new IndexWriter(directory, CreateConfig()) { AcceptsAnySpatialKindForTests = true })
         {
             if (kind == SpatialFieldKind.GeoPoint)
             {
@@ -96,7 +96,7 @@ public sealed class SpatialPointFieldMergeTests : IDisposable
     {
         string path = Path.Combine(_root, nameof(Merge_RejectsUnclassifiableMetadataLessPackedPointWithModernGeo));
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, CreateConfig()))
+        using (var writer = new IndexWriter(directory, CreateConfig()) { AcceptsAnySpatialKindForTests = true })
         {
             AddGeo(writer, 0, 0);
             var xyDocument = new LeanDocument();
@@ -135,7 +135,7 @@ public sealed class SpatialPointFieldMergeTests : IDisposable
         string path = Path.Combine(_root, caseName);
         string[] filesBeforeMerge;
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, CreateConfig()))
+        using (var writer = new IndexWriter(directory, CreateConfig()) { AcceptsAnySpatialKindForTests = true })
         {
             if (legacyGeo)
                 AddLegacyGeo(writer, 0, 0);

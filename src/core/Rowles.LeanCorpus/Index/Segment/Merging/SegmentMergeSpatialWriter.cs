@@ -14,7 +14,14 @@ internal static class SegmentMergeSpatialWriter
         internal Dictionary<string, ShapeDocValuesFieldBuffer> ShapeDocValuesFields { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, Dictionary<string, ShapeDocValuesFieldMetadata>> ShapeDocValuesMetadataBySegment { get; } = new(StringComparer.Ordinal);
 
-        internal State(int totalDocs) => TotalDocs = totalDocs;
+        internal IReadOnlyList<SpatialFieldInfo> MergedFields { get; }
+
+        internal State(int totalDocs, IReadOnlyList<SpatialFieldInfo> mergedFields)
+        {
+            TotalDocs = totalDocs;
+            MergedFields = mergedFields;
+        }
+
         public void Dispose()
         {
             foreach (var buffer in PackedBkdFields.Values) buffer.Dispose();
@@ -38,6 +45,8 @@ internal static class SegmentMergeSpatialWriter
             reader.ValidateShapeDocValuesChecksum();
         foreach (string shapeFieldName in shapeDocValuesFieldNames)
         {
+            if (SpatialPointFieldCompatibility.IsDroppedByMerge(segInfo, shapeFieldName, ctx.MergedFields))
+                continue;
             if (!reader.TryGetShapeDocValuesFieldMetadata(shapeFieldName, out ShapeDocValuesFieldMetadata shapeMetadata))
                 throw new InvalidDataException($"Shape DocValues field '{shapeFieldName}' disappeared during merge.");
             if (!ctx.ShapeDocValuesFields.TryGetValue(shapeFieldName, out ShapeDocValuesFieldBuffer? shapeBuffer))
@@ -52,6 +61,8 @@ internal static class SegmentMergeSpatialWriter
             reader.ValidatePackedBkdChecksum();
         foreach (var packedFieldName in packedFieldNames)
         {
+            if (SpatialPointFieldCompatibility.IsDroppedByMerge(segInfo, packedFieldName, ctx.MergedFields))
+                continue;
             if (!reader.TryGetPackedBkdFieldMetadata(packedFieldName, out var metadata))
                 throw new InvalidDataException($"Packed BKD field '{packedFieldName}' disappeared during merge.");
             if (!ctx.PackedBkdFields.TryGetValue(packedFieldName, out var packedBuffer))

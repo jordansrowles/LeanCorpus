@@ -29,6 +29,13 @@ Fuzzy search counts letters. In 4.x it counted the bytes of UTF-8, where a lette
 - `LevenshteinAutomaton` accepts words by letters too, and so do `LevenshteinDistance.Compute` and `ComputeBounded` for
   letters that take two UTF-16 characters.
 
+## Spatial fields in 5.0
+
+A spatial field holds one kind of value: Geo points, XY points, Geo shapes or XY shapes. Another kind is refused with an
+`InvalidOperationException`. In 4.x it was refused only while the first documents were still buffered, so an index could
+end up with several kinds that no merge could join. Such an index still opens, and accepts those kinds so that the
+documents can be replaced. See [Geo and XY point kinds](../advanced/10-geo-search.md#geo-and-xy-point-kinds).
+
 ## Upgrading 4.x indexes to 5.0
 
 LeanCorpus 5.0 writes postings version 5, a smaller layout for the `.pos`

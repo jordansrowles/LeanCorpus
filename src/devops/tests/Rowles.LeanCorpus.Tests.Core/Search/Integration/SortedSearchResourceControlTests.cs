@@ -119,7 +119,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     public void BestFirstGeoAndXY_PreCancelledAndZeroTimeout_ReturnEmptyPartialResults()
     {
         using var directory = CreateDirectory(nameof(BestFirstGeoAndXY_PreCancelledAndZeroTimeout_ReturnEmptyPartialResults));
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }) { AcceptsAnySpatialKindForTests = true })
         {
             AddGeoDocument(writer, "geo", rank: 1, tag: "geo", latitude: 0, longitude: 0.2);
             writer.Commit();
@@ -257,7 +257,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     public void SpatialFallback_PreCancelledOrZeroTimeout_ReturnsEmptyPartialResults(bool useZeroTimeout)
     {
         using var directory = CreateDirectory($"{nameof(SpatialFallback_PreCancelledOrZeroTimeout_ReturnsEmptyPartialResults)}_{useZeroTimeout}");
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }) { AcceptsAnySpatialKindForTests = true })
         {
             AddGeoDocument(writer, "geo", rank: 1, tag: "geo", latitude: 0, longitude: 0.2);
             writer.Commit();
@@ -358,7 +358,7 @@ public sealed class SortedSearchResourceControlTests : IClassFixture<TestDirecto
     {
         using var directory = CreateDirectory(nameof(MultiSort_MatchesIndependentOracleAndSearchAfterKeepsMissingBoundaryStable));
         var rows = new List<SpatialSortRow>();
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }) { AcceptsAnySpatialKindForTests = true })
         {
             rows.Add(new SpatialSortRow("geo-near", 0.1, 2, "b"));
             rows.Add(new SpatialSortRow("geo-mid", 0.3, 2, "a"));

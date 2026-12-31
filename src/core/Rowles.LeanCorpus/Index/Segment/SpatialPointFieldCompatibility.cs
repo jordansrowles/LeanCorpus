@@ -36,6 +36,17 @@ internal static class SpatialPointFieldCompatibility
         return info.FieldNames.Contains(fieldName + "_lat") && info.FieldNames.Contains(fieldName + "_lon");
     }
 
+    /// <summary>
+    /// Whether a merge leaves out everything a source segment records for a spatial field, because no document it keeps
+    /// has a value in it.
+    /// </summary>
+    internal static bool IsDroppedByMerge(SegmentInfo source, string fieldName, IReadOnlyList<SpatialFieldInfo> mergedFields)
+    {
+        SpatialFieldInfo? recorded = source.SpatialFields.Find(field => string.Equals(field.FieldName, fieldName, StringComparison.Ordinal));
+        return recorded is not null
+            && !mergedFields.Any(field => field.Kind == recorded.Kind && string.Equals(field.FieldName, fieldName, StringComparison.Ordinal));
+    }
+
     internal static SpatialPointFieldResolution Resolve(SegmentDescriptor info, string fieldName)
     {
         ArgumentNullException.ThrowIfNull(info);

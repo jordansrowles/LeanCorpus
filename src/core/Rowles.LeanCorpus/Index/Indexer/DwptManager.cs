@@ -57,7 +57,9 @@ internal static class DwptManager
         var dwpt = EnterDwpt(pool);
         try
         {
-            dwpt.ValidateDocumentBlock(documents);
+            // The documents are added one at a time, so they need not fit one buffer.
+            foreach (LeanDocument document in documents)
+                dwpt.ValidateDocument(document);
         }
         finally
         {
@@ -94,6 +96,7 @@ internal static class DwptManager
             {
                 writer.ThrowIfIndexingFailed();
                 dwpt.ValidateDocument(doc);
+                bool holdsSpatialKinds = FlushOtherSpatialKind(writer, dwpt, doc);
                 long beforePreparation = dwpt.EstimatedRamBytes;
                 PreparedSpatialDocument? preparedSpatialShapes = dwpt.PrepareSpatialShapes(doc);
                 long withPreparation = dwpt.EstimatedRamBytes;
@@ -104,7 +107,7 @@ internal static class DwptManager
                         Volatile.Read(ref writer.ActiveDwptBytes),
                         Volatile.Read(ref writer.PendingFlushBytes),
                         writer.DeleteQueue.Count * 96L);
-                    writer.ValidateVectorDimensions(doc);
+                    writer.ReserveFieldShapes(doc, holdsSpatialKinds);
                     docsBefore = dwpt.DocCount;
                     mutationStarted = true;
                     dwpt.AddPrevalidatedDocument(doc, preparedSpatialShapes, beforeAdmission);
@@ -209,6 +212,8 @@ internal static class DwptManager
             {
                 writer.ThrowIfIndexingFailed();
                 dwpt.ValidateDocumentBlock(block);
+                foreach (LeanDocument document in block)
+                    FlushOtherSpatialKind(writer, dwpt, document);
                 long beforePreparation = dwpt.EstimatedRamBytes;
                 PreparedSpatialDocument?[] preparedSpatialShapes = dwpt.PrepareSpatialShapes(block);
                 long withPreparation = dwpt.EstimatedRamBytes;
@@ -219,7 +224,7 @@ internal static class DwptManager
                         Volatile.Read(ref writer.ActiveDwptBytes),
                         Volatile.Read(ref writer.PendingFlushBytes),
                         writer.DeleteQueue.Count * 96L);
-                    writer.ValidateVectorDimensions(block);
+                    writer.ReserveFieldShapes(block);
                     docsBefore = dwpt.DocCount;
                     mutationStarted = true;
                     dwpt.AddPrevalidatedDocumentBlock(block, preparedSpatialShapes);
@@ -351,6 +356,7 @@ internal static class DwptManager
     {
         Debug.Assert(writer.WriteLock.IsHeldByCurrentThread, "WaitForPendingFlushes requires the caller to hold writer.WriteLock.");
         writer.FlushCoordinator.DrainAndPublish();
+        writer.SpatialKinds.EndFullFlush();
     }
 
     /// <summary>
@@ -363,6 +369,7 @@ internal static class DwptManager
         var pool = writer.DwptPool;
         if (pool == null) return;
 
+        writer.SpatialKinds.BeginFullFlush();
         foreach (var dwpt in pool)
         {
             lock (dwpt)
@@ -475,6 +482,20 @@ internal static class DwptManager
     /// DWPT's monitor: another producer may have flushed it since this producer observed
     /// the limit, and detaching the documents added since would produce a tiny segment.
     /// </summary>
+    /// <summary>
+    /// One segment holds one spatial kind for each field. An index that already mixes them accepts each, so the buffer
+    /// is flushed before a document of the other kind. The caller holds the buffer's monitor.
+    /// </summary>
+    /// <returns>Whether the buffer already holds every spatial kind of the document.</returns>
+    private static bool FlushOtherSpatialKind(IndexWriter writer, DocumentsWriterPerThread dwpt, LeanDocument document)
+    {
+        if (!dwpt.HoldsOtherSpatialKind(document, out bool holdsAll))
+            return holdsAll;
+        writer.EnsureSpatialKindsRecorded(document);
+        writer.FlushCoordinator.Submit(DetachFlushSnapshot(writer, dwpt), writer.CommitGeneration);
+        return false;
+    }
+
     private static void DetachAtPerDwptLimit(IndexWriter writer, DocumentsWriterPerThread dwpt, long hardLimit)
     {
         lock (dwpt)

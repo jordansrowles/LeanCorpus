@@ -162,6 +162,7 @@ internal sealed class FlushCoordinator
         if (state.Published)
             return;
         _writer.CommittedSegments.Add(segment);
+        _writer.SpatialKinds.AddSegment(segment);
         _writer.RetainAdmissionSequences(segment, state.DocSequences);
         _writer.ContentChangedSinceCommit = true;
         state.Published = true;

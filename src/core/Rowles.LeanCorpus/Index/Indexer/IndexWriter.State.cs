@@ -188,6 +188,11 @@ public sealed partial class IndexWriter
     /// can each hold part of the admission permits while none can complete (#166).
     /// </summary>
     internal SemaphoreSlim? BlockAdmissionGate => _blockAdmissionGate;
+    internal SpatialKindRegistry SpatialKinds => _spatialKinds;
+
+    /// <summary>Lets a test write an index whose spatial fields hold several kinds, as LeanCorpus 4.x could.</summary>
+    internal bool AcceptsAnySpatialKindForTests { get; init; }
+
     internal SemaphoreSlim? BackpressureSemaphoreForTests => _backpressureSemaphore;
 
     internal CancellationToken ShutdownToken => _shutdownToken;

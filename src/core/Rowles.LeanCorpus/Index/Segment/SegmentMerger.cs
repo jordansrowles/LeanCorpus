@@ -152,7 +152,8 @@ public sealed class SegmentMerger
     public List<SegmentInfo> MaybeMerge(List<SegmentInfo> segments, ref int nextSegmentOrdinal)
         => MaybeMerge(segments, ref nextSegmentOrdinal, new HashSet<string>(StringComparer.Ordinal), commitGeneration: 0);
 
-    internal static void ValidateMergeSources(
+    /// <returns>The spatial fields that the merged segment will have.</returns>
+    internal static List<SpatialFieldInfo> ValidateMergeSources(
         MMapDirectory sourceDirectory,
         IReadOnlyList<SegmentInfo> sourceSegments,
         CodecCatalog catalog,
@@ -167,6 +168,7 @@ public sealed class SegmentMerger
                 readers[segment.SegmentId] = new SegmentReader(sourceDirectory, segment, catalog);
             SegmentMergePlanner.ValidateVectorSourceCompatibility(
                 sourceSegments, readers, destinationVectorQuantisation);
+            return SegmentMergePlanner.ResolveSpatialFieldMetadata([.. sourceSegments], readers);
         }
         finally
         {
@@ -338,7 +340,7 @@ public sealed class SegmentMerger
             SegmentMergePostingsWriter.Write(plan, FileCatalog, () => Checkpoint("postings"));
             var columns = new SegmentMergeDocValuesWriter.State(plan.TotalDocs, plan.HasBlocks);
             var vectors = new SegmentMergeVectorWriter.State(plan.TotalDocs);
-            using var spatial = new SegmentMergeSpatialWriter.State(plan.TotalDocs);
+            using var spatial = new SegmentMergeSpatialWriter.State(plan.TotalDocs, plan.SpatialFields);
             Checkpoint("stored");
             SegmentMergeStoredPayloadWriter.Write(plan, FileCatalog, StoredFieldCompression, StoredFieldBlockSize,
                 columns, vectors, spatial, () => Checkpoint("stored"));

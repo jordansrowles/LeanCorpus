@@ -415,6 +415,9 @@ internal static partial class CommitManager
             writer.CommittedSegments.AddRange(rollbackSegments);
             writer.CommittedSegments.AddRange(addedSincePrepare);
             writer.ReleaseRolledBackVectorDimensions();
+            foreach (SegmentInfo segment in rollbackSegments)
+                writer.SpatialKinds.AddSegment(segment);
+            writer.SpatialKinds.DocumentsChanged();
             writer.ContentChangedSinceCommit = writer.RequeueDeletesSincePrepare() || addedSincePrepare.Count > 0;
         }
 

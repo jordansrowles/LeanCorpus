@@ -26,6 +26,7 @@ public sealed partial class IndexWriter : IDisposable
     private readonly int _resolvedIndexingConcurrency;
     private readonly Lock _vectorDimensionLock = new();
     private readonly Dictionary<string, int> _vectorDimensions = new(StringComparer.Ordinal);
+    private readonly SpatialKindRegistry _spatialKinds = new();
     private readonly HashSet<string> _documentVectorFields = new(StringComparer.Ordinal);
 
     #region Commit state
@@ -171,6 +172,7 @@ public sealed partial class IndexWriter : IDisposable
             {
                 foreach (var vectorField in segment.VectorFields)
                     _vectorDimensions.TryAdd(vectorField.FieldName, vectorField.Dimension);
+                _spatialKinds.AddSegment(segment);
             }
             DwptManager.InitialiseDwptPool(this);
         }
@@ -294,6 +296,7 @@ public sealed partial class IndexWriter : IDisposable
     /// A field of the source was analysed differently, or in a way that was not recorded (LeanCorpus 3.x or earlier).
     /// </exception>
     /// <exception cref="ArgumentException">A vector field has another dimension here.</exception>
+    /// <exception cref="InvalidOperationException">A spatial field holds another kind of value here.</exception>
     public void AddIndexes(MMapDirectory sourceDirectory)
     {
         EnterIndexingOperation();
@@ -318,8 +321,9 @@ public sealed partial class IndexWriter : IDisposable
                 .Select(static segment => segment.DeepCopy())
                 .ToList();
 
-            SegmentMerger.ValidateMergeSources(
-                sourceDirectory, sourceSegments, _config.CodecCatalog, _config.VectorQuantisation);
+            List<(string Field, SpatialFieldKind Kind)> incomingKinds = SegmentMerger.ValidateMergeSources(
+                    sourceDirectory, sourceSegments, _config.CodecCatalog, _config.VectorQuantisation)
+                .ConvertAll(static field => (field.FieldName, field.Kind));
 
             var incomingDimensions = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var segment in sourceSegments)
@@ -339,6 +343,8 @@ public sealed partial class IndexWriter : IDisposable
 
                 // Reject incompatible imports before flushing. Do not hold the registry
                 // lock while waiting for DWPTs: admission acquires it from inside a DWPT.
+                foreach ((string field, SpatialFieldKind kind) in incomingKinds)
+                    EnsureSpatialKindAccepted(field, kind);
                 lock (_vectorDimensionLock)
                     EnsureImportedVectorDimensionsMatch(incomingDimensions);
 
@@ -349,6 +355,7 @@ public sealed partial class IndexWriter : IDisposable
                 {
                     // Admission may have registered a field during the flush barrier.
                     EnsureImportedVectorDimensionsMatch(incomingDimensions);
+                    _spatialKinds.Reserve(incomingKinds);
                     var merger = new SegmentMerger(_directory, _config.MergePolicy,
                         _config.EffectiveSoftDeleteRetentionSeconds, _config.HnswBuildConfig,
                         useCompoundFile: _config.UseCompoundFile,
@@ -373,6 +380,7 @@ public sealed partial class IndexWriter : IDisposable
                     if (merged is not null)
                     {
                         _committedSegments.Add(merged);
+                        _spatialKinds.AddSegment(merged);
                         AnalysisIdentities.RecordImport(recovery.FieldAnalysisIdentities);
                         // Later documents build what the imported content serves (ADR060). The source
                         // commit's declaration is preferred; the merged segment's record covers a source

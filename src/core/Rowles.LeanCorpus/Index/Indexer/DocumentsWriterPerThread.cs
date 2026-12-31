@@ -223,6 +223,7 @@ internal sealed partial class DocumentsWriterPerThread : IDisposable
     public void AddDocument(LeanDocument doc)
     {
         ValidateDocument(doc);
+        EnsureBufferedSpatialKinds(doc);
         AddPrevalidatedDocument(doc, PrepareSpatialShapes(doc));
     }
 
@@ -463,13 +464,15 @@ internal sealed partial class DocumentsWriterPerThread : IDisposable
     public void AddDocumentBlock(IReadOnlyList<LeanDocument> block)
     {
         ValidateDocumentBlock(block);
+        foreach (LeanDocument document in block)
+            EnsureBufferedSpatialKinds(document);
         AddPrevalidatedDocumentBlock(block, PrepareSpatialShapes(block));
     }
 
     /// <summary>Checks every document in a block without changing buffer state.</summary>
     internal void ValidateDocumentBlock(IReadOnlyList<LeanDocument> block)
     {
-        var spatialKinds = new Dictionary<string, SpatialFieldKind>(SpatialFieldKinds, StringComparer.Ordinal);
+        var spatialKinds = new Dictionary<string, SpatialFieldKind>(StringComparer.Ordinal);
         for (int i = 0; i < block.Count; i++)
         {
             LeanDocument document = block[i];
@@ -479,7 +482,7 @@ internal sealed partial class DocumentsWriterPerThread : IDisposable
                 if (!TryGetSpatialKind(field, out SpatialFieldKind kind))
                     continue;
                 if (spatialKinds.TryGetValue(field.Name, out SpatialFieldKind existing) && existing != kind)
-                    throw new InvalidOperationException($"Spatial field '{field.Name}' was registered as both '{existing}' and '{kind}'.");
+                    throw new InvalidOperationException($"Spatial field '{field.Name}' has {existing} and {kind} values in one document block.");
                 spatialKinds[field.Name] = kind;
             }
         }

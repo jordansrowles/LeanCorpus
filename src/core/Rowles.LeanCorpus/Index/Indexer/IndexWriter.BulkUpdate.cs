@@ -44,7 +44,7 @@ public sealed partial class IndexWriter
             lock (_writeLock)
             {
                 DwptManager.ValidateDocumentBatch(this, replacements);
-                ValidateVectorDimensions(replacements);
+                ReserveFieldShapes(replacements);
                 // Each delete is queued with its own replacement, so a failure keeps the old version. All of them take the
                 // number of the first, which comes before every replacement.
                 long sequence = 0;

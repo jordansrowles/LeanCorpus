@@ -217,6 +217,7 @@ public sealed partial class IndexWriter
                 _directory, _commitGeneration, _config.Metrics,
                 _config.CodecCatalog, _config.CompatibilityMode);
             _deleteQueue.Clear();
+            _spatialKinds.DocumentsChanged();
         }
 
         // With no delete left to apply, every later one follows every segment document.
