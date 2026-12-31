@@ -238,6 +238,36 @@ public sealed class SpatialKindChangeTests(TestDirectoryFixture fixture) : IClas
         Assert.Equal((0, 1), (Count(searcher, "failing"), Count(searcher, "new")));
     }
 
+    [Theory(DisplayName = "Spatial Kind Change: A document added while a commit writes the earlier ones holds its kind after it")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DocumentDuringCommit_HoldsItsKind(bool flushed)
+    {
+        using var directory = NewDirectory();
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { MaxBufferedDocs = 2, IndexingConcurrency = 1, MaxConcurrentFlushes = 2 });
+        writer.AddDocument(Document("one"));
+        int left = 1;
+        using (writer.RegisterSyncSink((in WriterSyncContext context) =>
+        {
+            if (context.Point != WriterSyncPoint.PhysicalFlushStarted || Interlocked.Exchange(ref left, 0) == 0)
+                return;
+            writer.AddDocument(Document("two", SpatialFieldKind.GeoPoint));
+            if (flushed)
+                writer.AddDocument(Document("three"));
+        }))
+        {
+            writer.Commit();
+        }
+
+        Assert.Equal(0, left);
+        Assert.Throws<InvalidOperationException>(() => writer.AddDocument(Document("four", SpatialFieldKind.XYPoint)));
+        writer.Commit();
+        Assert.Throws<InvalidOperationException>(() => writer.AddDocument(Document("four", SpatialFieldKind.XYPoint)));
+        writer.DeleteDocuments(new TermQuery("id", "two"));
+        writer.Commit();
+        writer.AddDocument(Document("four", SpatialFieldKind.XYPoint));
+    }
+
     [Fact(DisplayName = "Spatial Kind Change: Rolling a prepared commit back brings the kinds of its documents back")]
     public void Rollback_BringsKindsBack()
     {

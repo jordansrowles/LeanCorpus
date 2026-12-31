@@ -386,7 +386,8 @@ public sealed class UpdateAtomicityTests : IDisposable
             var failure = WhileCommitWaits(writer, () =>
             {
                 writer.UpdateDocument("id", "a", Book("a", 2));
-                Assert.Throws<IOException>(() => writer.CreateSnapshot());
+                DwptManager.FlushDwptPool(writer);
+                Assert.Throws<IOException>(() => DwptManager.WaitForPendingFlushes(writer));
             }, operation);
             Assert.IsType<IOException>(failure);
             Assert.Equal("a1 b1", Visible(path));
@@ -422,9 +423,9 @@ public sealed class UpdateAtomicityTests : IDisposable
             {
                 if (operation is "refresh" or "snapshot")
                     return thread.ThreadState.HasFlag(ThreadState.WaitSleepJoin);
-                if (!writer.MergeIoLock.TryEnter())
+                if (!writer.CommitLock.TryEnter())
                     return true;
-                writer.MergeIoLock.Exit();
+                writer.CommitLock.Exit();
                 Thread.Sleep(1);
                 return false;
             }, TimeSpan.FromSeconds(30)));

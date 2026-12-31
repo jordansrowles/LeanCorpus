@@ -8,7 +8,7 @@ internal static partial class CommitManager
     public static int CompactWithLocks(IndexWriter writer)
     {
         WaitForBackgroundMerges(writer);
-        lock (writer.MergeIoLock)
+        lock (writer.CommitLock)
         lock (writer.WriteLock)
         {
             writer.ThrowIfIndexingFailedWithCause();
@@ -111,7 +111,7 @@ internal static partial class CommitManager
     public static int ForceMerge(IndexWriter writer, int maxSegments)
     {
         WaitForBackgroundMerges(writer);
-        lock (writer.MergeIoLock)
+        lock (writer.CommitLock)
         lock (writer.WriteLock)
         {
             writer.ThrowIfIndexingFailedWithCause();

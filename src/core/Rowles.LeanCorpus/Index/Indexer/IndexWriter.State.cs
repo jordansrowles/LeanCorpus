@@ -87,7 +87,7 @@ public sealed partial class IndexWriter
     internal Lock WriteLock => _writeLock;
     internal CancellationTokenSource MergeCts => _mergeCts;
     internal Lock MergeLock => _mergeLock;
-    internal Lock MergeIoLock => _mergeIoLock;
+    internal Lock CommitLock => _commitLock;
 
 
 

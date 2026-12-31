@@ -73,6 +73,17 @@ next one. For a one-off bulk build, add the documents, call `Commit()`, then
 `ForceMerge(n)`: it waits for running merges and merges the remaining segments in
 balanced, concurrent groups.
 
+## Commit and refresh while documents change
+
+`Commit()`, `PrepareCommit()`, `GetNrtSegments()` and `CreateSnapshot()` include every change made before the call. They
+first write the buffered documents, and other threads can go on adding, updating and deleting meanwhile. Those later
+changes are in the next commit or refresh. An update is never split: the old document goes and the new one comes in the
+same commit.
+
+A few steps still hold up updates and deletes for a moment: applying the deletes and writing the commit file. A thread
+that fills a buffer while an earlier one is still waiting behind the commit waits too, so the backlog cannot grow from
+commit to commit.
+
 ## See also
 
 - <xref:Rowles.LeanCorpus.Index.Indexer.IndexWriter.AddDocumentsConcurrent(System.Collections.Generic.IReadOnlyList{Rowles.LeanCorpus.Document.LeanDocument})>

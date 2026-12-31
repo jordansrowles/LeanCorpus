@@ -22,38 +22,30 @@ internal static class SnapshotManager
 
     public static IReadOnlyList<SegmentInfo> GetNrtSegments(IndexWriter writer)
     {
-        lock (writer.WriteLock)
+        lock (writer.CommitLock)
         {
-            PublishPendingChanges(writer);
-            writer.HandedOutSegments.UnionWith(writer.CommittedSegments.Select(static segment => segment.SegmentId));
-            return writer.CommittedSegments.Select(static segment => segment.DeepCopy()).ToList().AsReadOnly();
+            return writer.AtCut(context: null, () =>
+            {
+                writer.HandedOutSegments.UnionWith(writer.CommittedSegments.Select(static segment => segment.SegmentId));
+                return writer.CommittedSegments.Select(static segment => segment.DeepCopy()).ToList().AsReadOnly();
+            });
         }
     }
 
     public static IndexSnapshot CreateSnapshot(IndexWriter writer)
     {
-        lock (writer.WriteLock)
+        lock (writer.CommitLock)
         {
-            PublishPendingChanges(writer);
-            var snapshot = new IndexSnapshot(
-                writer.CommitGeneration,
-                writer.CommittedSegments);
+            return writer.AtCut(context: null, () =>
+            {
+                var snapshot = new IndexSnapshot(
+                    writer.CommitGeneration,
+                    writer.CommittedSegments);
 
-            writer.HeldSnapshots.Add(snapshot);
-            return snapshot;
+                writer.HeldSnapshots.Add(snapshot);
+                return snapshot;
+            });
         }
-    }
-
-    /// <summary>
-    /// Publishes every buffered document, then applies the whole queue of deletes, so that a view never holds a
-    /// replaced document beside its replacement. The caller holds the write lock.
-    /// </summary>
-    private static void PublishPendingChanges(IndexWriter writer)
-    {
-        writer.ThrowIfIndexingFailedWithCause();
-        DwptManager.FlushDwptPool(writer);
-        DwptManager.WaitForPendingFlushes(writer);
-        writer.ApplyAllPendingDeletes();
     }
 
     public static void ReleaseSnapshot(IndexWriter writer, IndexSnapshot snapshot, bool deleteUnusedFiles)

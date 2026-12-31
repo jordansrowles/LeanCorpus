@@ -382,7 +382,7 @@ public sealed class MergeConcurrencyTests : IClassFixture<TestDirectoryFixture>
     private static void PrepareCommitWhileAMergeStarts(IndexWriter writer, SwitchedMergePolicy policy)
     {
         var preparing = new Thread(() => writer.PrepareCommit()) { IsBackground = true };
-        lock (writer.MergeIoLock)
+        lock (writer.CommitLock)
         {
             preparing.Start();
             Assert.True(SpinWait.SpinUntil(() => (preparing.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0, TimeSpan.FromSeconds(20)));
