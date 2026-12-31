@@ -30,6 +30,9 @@ The Community Server and Studio packages remain unreleased. The Orchard search p
 
 ## Added
 
+- `ApiFailureCatalog` in `LeanCorpus.Server.Abstractions` lists every failure code with its category, title and retry advice, and the documentation has a page of them with their HTTP and gRPC statuses. ([d9fdb2561](https://github.com/jordansrowles/LeanCorpus/commit/d9fdb2561c881ecf9957a7c4b4a9d3a0b1fd93d5))
+- `AddLeanCorpusServerGrpc` and `UseLeanCorpusServerFailures` give embedded hosts the same failure answers as `Server.Local`, without changing the host's own gRPC services or routes. ([d9fdb2561](https://github.com/jordansrowles/LeanCorpus/commit/d9fdb2561c881ecf9957a7c4b4a9d3a0b1fd93d5))
+- gRPC callers get the token that confirms a change in the `leancorpus-confirmation-token` trailer, and `LeanCorpusFailure` reports it with `IsServerFailure` and `MayHaveBeenApplied`. ([d9fdb2561](https://github.com/jordansrowles/LeanCorpus/commit/d9fdb2561c881ecf9957a7c4b4a9d3a0b1fd93d5))
 - Added an Orchard Core example with LeanCorpus as the default site search provider, a setup recipe and a browser check covering edits, restart and rebuild without Lucene. ([e23fe45b6](https://github.com/jordansrowles/LeanCorpus/commit/e23fe45b6e90d6487b5a46067224e12b087a99f0))
 
 - Server, Security and Orchard publish versioned scopes. Subscribe to `Rowles.LeanCorpus.OrchardCore.Search` for adapter spans. Request spans use `leancorpus.server.request.<operation>`. Exported search timings omit index names while Studio retains private per-index history and displays scope versions.
@@ -87,6 +90,8 @@ The Community Server and Studio packages remain unreleased. The Orchard search p
 
 ## Changed
 
+- A failed REST request is answered with an RFC 9457 problem document, `application/problem+json`, with `code`, `retryable`, `requestId` and `details`, instead of the envelope with `failure`. Unknown addresses, wrong methods and wrong content types under `/v1` get one too. ([d9fdb2561](https://github.com/jordansrowles/LeanCorpus/commit/d9fdb2561c881ecf9957a7c4b4a9d3a0b1fd93d5))
+- HTTP and gRPC statuses follow the category of a failure code. Codes that had fallen through to HTTP 500 now have their own status, such as 409 for `index_read_only` and `scan_expired`, 413 for `request_too_large` and 422 for `scan_not_supported`, and gRPC reports `consistency_wait_cancelled` as Cancelled. ([d9fdb2561](https://github.com/jordansrowles/LeanCorpus/commit/d9fdb2561c881ecf9957a7c4b4a9d3a0b1fd93d5))
 - Studio's audit page reads the log from its end in small pieces, so a long log no longer has to fit in memory. ([a00ed43ee](https://github.com/jordansrowles/LeanCorpus/commit/a00ed43ee55ca3b108f5d68d12549be1ea860516))
 - Pin the Orchard provider package's `LeanCorpus` dependency to the exact Core version and give the package its own README, because the provider uses Core runtime internals. ([904af4c4d](https://github.com/jordansrowles/LeanCorpus/commit/904af4c4d84a5c1900bf3e9c73eb01eb40783044))
 - Index definitions with doc values declare their fields sortable and facetable in the engine schema, and the Orchard Core provider declares every field sortable and facetable, so both keep the structures they search on after the engine's field-usage change. ([23a498971](https://github.com/jordansrowles/LeanCorpus/commit/23a498971cabde85e87eccd55b04cc0a0c475a2f))
@@ -110,6 +115,9 @@ The Community Server and Studio packages remain unreleased. The Orchard search p
 
 ## Fixed
 
+- Closing the server ends scans that are still open instead of waiting for them without limit, and an abandoned scan gives back its snapshot and its place when `MaximumScanDuration` passes. ([d9fdb2561](https://github.com/jordansrowles/LeanCorpus/commit/d9fdb2561c881ecf9957a7c4b4a9d3a0b1fd93d5))
+- Storage failures and the causes of failed operations are logged with their request and operation identifiers. They were not logged before. ([d9fdb2561](https://github.com/jordansrowles/LeanCorpus/commit/d9fdb2561c881ecf9957a7c4b4a9d3a0b1fd93d5))
+- An ingest batch that cannot be read is refused with a request identifier, like every other failure. ([d9fdb2561](https://github.com/jordansrowles/LeanCorpus/commit/d9fdb2561c881ecf9957a7c4b4a9d3a0b1fd93d5))
 - The Orchard stored query editor now opens queries with a non-object JSON root or a non-string index so administrators can repair them.
 - The Orchard index profile editor now asks administrators to rebuild a missing or corrupt schema and keeps the saved settings when validation fails.
 
@@ -170,6 +178,7 @@ The Community Server and Studio packages remain unreleased. The Orchard search p
 
 ## Security
 
+- Failure messages, including those kept with long-running operations, no longer show exception texts, file paths or type names from inside the server. ([d9fdb2561](https://github.com/jordansrowles/LeanCorpus/commit/d9fdb2561c881ecf9957a7c4b4a9d3a0b1fd93d5))
 - The audit log keeps a typed user name only when that user exists, also for rate-limited sign-ins and a refused first setup. Anything else typed there, such as a password, stays out. ([a00ed43ee](https://github.com/jordansrowles/LeanCorpus/commit/a00ed43ee55ca3b108f5d68d12549be1ea860516))
 - Failed calls of callers who are not signed in go to audit files of their own (`MaximumUnauthenticatedAuditFiles`), so they cannot push the records of signed-in users out of the log. When records cannot be written, theirs are dropped first. ([a00ed43ee](https://github.com/jordansrowles/LeanCorpus/commit/a00ed43ee55ca3b108f5d68d12549be1ea860516))
 - Audit records are removed after 90 days. Set `AuditRetention` to change that, or to zero to keep them until their file rotates out. ([a00ed43ee](https://github.com/jordansrowles/LeanCorpus/commit/a00ed43ee55ca3b108f5d68d12549be1ea860516))
