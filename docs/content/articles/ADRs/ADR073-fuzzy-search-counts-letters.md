@@ -65,5 +65,5 @@ needs only to remember where the last letter can be the first of the two, so it 
 
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
-| 2026-12-31 | Amended | Two swapped neighbouring letters are one edit. | `a9edc3db3` |
 | 2026-12-30 | Accepted | Original decision recorded. | `689387120` |
+| 2026-12-31 | Amended | Two swapped neighbouring letters are one edit. | `a9edc3db3` |
