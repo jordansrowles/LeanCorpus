@@ -177,6 +177,8 @@ public sealed class RefreshChecksTests(ChaosDirectoryFixture fixture) : IClassFi
             SearcherConfig = new IndexSearcherConfig { FileCheckMode = FileCheckMode.Off },
         });
         AddSegment(writer, oldSegments);
+        // A file that was written a moment ago is read twice, and one that is a little older once.
+        MakeOlder(path);
 
         // A rule whose occurrence never arrives counts matching opens without failing any.
         using var plan = new StorageFaultPlan(path, Suffixes
@@ -235,11 +237,15 @@ public sealed class RefreshChecksTests(ChaosDirectoryFixture fixture) : IClassFi
         return target;
     }
 
-    // Files that were written a moment ago are never remembered.
+    // Files that were written a moment ago are never remembered. Those that are older already keep their time.
     private static void MakeOlder(string path)
     {
         foreach (string file in Directory.GetFiles(path, "seg_*"))
-            File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddMinutes(-1));
+        {
+            DateTime written = File.GetLastWriteTimeUtc(file);
+            if (written > DateTime.UtcNow.AddHours(-1))
+                File.SetLastWriteTimeUtc(file, written.AddHours(-2));
+        }
     }
 
     private static void Empty(string path) => File.WriteAllBytes(path, []);
