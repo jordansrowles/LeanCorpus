@@ -81,7 +81,7 @@ public sealed class MergedColumnOracleTests(TestDirectoryFixture fixture) : ICla
         Assert.Equal(kept.Count, reader.MaxDoc);
         for (int docId = 0; docId < reader.MaxDoc; docId++)
         {
-            Assert.True(reader.TryGetSortedDocValue("key", docId, out string key));
+            string key = KeyOf(reader, docId);
             AssertValues(kept[key], reader, docId);
             Assert.Equal(norms[key], reader.GetNorm(docId, "body"));
         }
@@ -97,10 +97,7 @@ public sealed class MergedColumnOracleTests(TestDirectoryFixture fixture) : ICla
         foreach (var reader in searcher.GetSegmentReaders())
         {
             for (int docId = 0; docId < reader.MaxDoc; docId++)
-            {
-                if (reader.TryGetSortedDocValue("key", docId, out string key))
-                    norms[key] = reader.GetNorm(docId, "body");
-            }
+                norms[KeyOf(reader, docId)] = reader.GetNorm(docId, "body");
         }
 
         Assert.True(norms.Values.Distinct().Count() > 3);
@@ -150,8 +147,14 @@ public sealed class MergedColumnOracleTests(TestDirectoryFixture fixture) : ICla
 
     private static string[] Keys(IndexSearcher searcher, SegmentReader reader, Query query)
         => [.. searcher.Search(query, 10_000).ScoreDocs
-            .Select(hit => reader.TryGetSortedDocValue("key", hit.DocId, out string key) ? key : "none")
+            .Select(hit => KeyOf(reader, hit.DocId))
             .Order(StringComparer.Ordinal)];
+
+    private static string KeyOf(SegmentReader reader, int docId)
+    {
+        Assert.True(reader.TryGetSortedSetDocValues("key", docId, out var values));
+        return Assert.Single(values);
+    }
 
     private static long Bits(double value) => BitConverter.DoubleToInt64Bits(value);
 
