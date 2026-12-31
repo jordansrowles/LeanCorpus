@@ -33,6 +33,9 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
     // Where the positions of the first document begin, or 0 without positions. The positions of a document are found
     // by skipping those of the documents before it, and only when a caller asks for them.
     private readonly long _positionsStart;
+
+    /// <summary>Whether the term was written with positions, and they can be read here.</summary>
+    internal readonly bool HasPositions => _positionsStart != 0;
     private readonly byte* _posBasePtr;
 
     // Prevents the IndexInput from being disposed/GC'd while this PostingsEnum holds a raw pointer
