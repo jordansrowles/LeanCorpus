@@ -21,36 +21,35 @@ internal static class BinaryDocValuesWriter
         {
             bodyOutput.WriteInt32(fields.Count);
             foreach (var (fieldName, values) in fields)
-                WriteFieldBlock(bodyOutput, fieldName, values, docCount);
+                WriteFieldBlock(bodyOutput, fieldName, MultiValueColumn<ReadOnlyMemory<byte>>.From(values, docCount, static value => value));
         });
     }
 
-    internal static void WriteFieldBlock(
-        IBufferWriter<byte> bw,
-        string fieldName,
-        IReadOnlyList<byte[]>?[] values,
-        int docCount)
+    /// <summary>Writes the column that merging has collected.</summary>
+    internal static void Write(string filePath, IReadOnlyCollection<KeyValuePair<string, MultiValueColumn<ReadOnlyMemory<byte>>>> fields)
     {
-        var starts = new int[docCount + 1];
-        var allValues = new List<byte[]>();
-        for (int docId = 0; docId < docCount; docId++)
+        CodecFileWriter.WriteAtomically(filePath, DocValuesCodecFiles.Binary, durable: false, bodyOutput =>
         {
-            starts[docId] = allValues.Count;
-            if ((uint)docId < (uint)values.Length && values[docId] is { Count: > 0 } source)
-                allValues.AddRange(source);
-        }
-        starts[docCount] = allValues.Count;
+            bodyOutput.WriteInt32(fields.Count);
+            foreach (var (fieldName, values) in fields)
+                WriteFieldBlock(bodyOutput, fieldName, values);
+        });
+    }
 
-        var byteOffsets = new int[allValues.Count + 1];
+    internal static void WriteFieldBlock(IBufferWriter<byte> bw, string fieldName, MultiValueColumn<ReadOnlyMemory<byte>> column)
+    {
+        var (starts, allValues) = column.Flatten(sort: false);
+
+        var byteOffsets = new int[allValues.Length + 1];
         long totalBytes = 0;
-        for (int i = 0; i < allValues.Count; i++)
+        for (int i = 0; i < allValues.Length; i++)
         {
             long nextTotalBytes = checked(totalBytes + allValues[i].Length);
             if (nextTotalBytes > MaximumFieldPayloadBytes)
             {
                 throw new ArgumentException(
                     $"Binary DocValues field '{fieldName}' exceeds the maximum payload size of {MaximumFieldPayloadBytes} bytes.",
-                    nameof(values));
+                    nameof(column));
             }
 
             byteOffsets[i] = checked((int)totalBytes);
@@ -59,17 +58,17 @@ internal static class BinaryDocValuesWriter
         byteOffsets[^1] = checked((int)totalBytes);
 
         bw.WriteString(fieldName);
-        bw.WriteInt32(docCount);
+        bw.WriteInt32(column.DocumentCount);
 
         for (int i = 0; i < starts.Length; i++)
             bw.WriteInt32(starts[i]);
 
-        bw.WriteInt32(allValues.Count);
+        bw.WriteInt32(allValues.Length);
 
         for (int i = 0; i < byteOffsets.Length; i++)
             bw.WriteInt32(byteOffsets[i]);
 
         foreach (var value in allValues)
-            bw.WriteBytes(value);
+            bw.Write(value.Span);
     }
 }

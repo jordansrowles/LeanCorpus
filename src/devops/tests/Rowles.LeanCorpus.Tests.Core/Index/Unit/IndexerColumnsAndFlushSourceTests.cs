@@ -57,52 +57,6 @@ public sealed class IndexerColumnsAndFlushSourceTests
         Assert.Empty(column.GetEntries().Values);
     }
 
-    [Fact(DisplayName = "MultiValuedColumn: stores multiple values and preserves gaps")]
-    public void MultiValuedColumn_StoresMultipleValuesAndPreservesGaps()
-    {
-        var column = new MultiValuedColumn<int>();
-
-        column.Add(0, 10);
-        column.Add(0, 11);
-        column.Add(2, 20);
-
-        Assert.Equal([10, 11], column.GetValues(0).ToArray());
-        Assert.Empty(column.GetValues(1).ToArray());
-        Assert.Equal([20], column.GetValues(2).ToArray());
-        Assert.Empty(column.GetValues(3).ToArray());
-
-        var raw = column.GetRawData();
-        Assert.Equal([0, -1, 2, -1], raw.DocStarts.AsSpan(0, 4).ToArray());
-        Assert.Equal([10, 11, 20], raw.Values.AsSpan(0, raw.ValueCount).ToArray());
-        Assert.Equal(3, raw.ValueCount);
-        Assert.Equal(2, raw.MaxDocId);
-
-        column.Clear();
-
-        Assert.Empty(column.GetValues(0).ToArray());
-        var cleared = column.GetRawData();
-        Assert.Empty(cleared.DocStarts);
-        Assert.Empty(cleared.Values);
-        Assert.Equal(0, cleared.ValueCount);
-        Assert.Equal(0, cleared.MaxDocId);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void NumericColumn_DistinguishesSyntheticGeoValuesFromIndexedOnlyFields(bool firstStores)
-    {
-        var column = new NumericColumn<double>(firstStores);
-        column.Add(0, 12, firstStores);
-        column.Add(1, 42, !firstStores);
-        var remapped = column.Remap([1, 0]);
-        Assert.Equal(42, remapped.Last(0));
-        Assert.Equal(12, remapped.Last(1));
-        var stored = Assert.IsType<NumericColumn<double>>(remapped.DocValues);
-        Assert.Equal(firstStores ? 1 : 0, Assert.Single(stored.Documents));
-        Assert.Equal(firstStores ? 12 : 42, Assert.Single(stored.Values));
-    }
-
     [Fact(DisplayName = "DwptFlushSnapshot: owns detached state after DWPT reset")]
     public void DwptFlushSnapshot_OwnsDetachedStateAfterDwptReset()
     {

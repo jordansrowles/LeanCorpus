@@ -1,4 +1,4 @@
-﻿using System.Buffers;
+using System.Buffers;
 using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Store;
 
@@ -21,118 +21,92 @@ internal static class SortedSetDocValuesWriter
         {
             bodyOutput.WriteInt32(fields.Count);
             foreach (var (fieldName, values) in fields)
-                WriteFieldBlock(bodyOutput, fieldName, values, docCount);
+                WriteFieldBlock(bodyOutput, fieldName, MultiValueColumn<string>.From(values, docCount));
         });
     }
 
-    internal static void WriteFieldBlock(
-        IBufferWriter<byte> bw,
-        string fieldName,
-        IReadOnlyList<string>?[] values,
-        int docCount)
+    /// <summary>Writes the column that merging has collected.</summary>
+    internal static void Write(string filePath, IReadOnlyCollection<KeyValuePair<string, MultiValueColumn<string>>> fields)
     {
-        bw.WriteString(fieldName);
-        bw.WriteInt32(docCount);
-
-        // First pass: give each distinct value a provisional id in first-seen order and record
-        // every document's ids in one flat buffer, duplicates included.
-        var provisionalIds = new Dictionary<string, int>(StringComparer.Ordinal);
-        var terms = new List<string>();
-        var starts = new int[docCount + 1];
-        int[] ordinals = ArrayPool<int>.Shared.Rent(Math.Max(16, docCount));
-        try
+        CodecFileWriter.WriteAtomically(filePath, DocValuesCodecFiles.SortedSet, durable: false, bodyOutput =>
         {
-            int rawCount = 0;
-            for (int docId = 0; docId < docCount; docId++)
-            {
-                starts[docId] = rawCount;
-                if ((uint)docId >= (uint)values.Length || values[docId] is not { Count: > 0 } source)
-                    continue;
-
-                for (int i = 0; i < source.Count; i++)
-                {
-                    string? value = source[i];
-                    if (value is null)
-                        continue;
-                    if (!provisionalIds.TryGetValue(value, out int id))
-                    {
-                        id = terms.Count;
-                        provisionalIds.Add(value, id);
-                        terms.Add(value);
-                    }
-
-                    if (rawCount == ordinals.Length)
-                        ordinals = Grow(ordinals, rawCount);
-                    ordinals[rawCount++] = id;
-                }
-            }
-            starts[docCount] = rawCount;
-
-            // Ordinals follow ordinal string order, as before.
-            string[] ordList = terms.ToArray();
-            int[] ordinalOfProvisional = new int[ordList.Length];
-            int[] provisionalOfOrdinal = new int[ordList.Length];
-            for (int i = 0; i < provisionalOfOrdinal.Length; i++)
-                provisionalOfOrdinal[i] = i;
-            Array.Sort(ordList, provisionalOfOrdinal, StringComparer.Ordinal);
-            for (int ordinal = 0; ordinal < provisionalOfOrdinal.Length; ordinal++)
-                ordinalOfProvisional[provisionalOfOrdinal[ordinal]] = ordinal;
-
-            // Second pass: map each document to sorted distinct ordinals and compact in place.
-            // The write position never passes the read position, so the buffer can be reused.
-            int totalOrdinals = 0;
-            int rawStart = starts[0];
-            for (int docId = 0; docId < docCount; docId++)
-            {
-                int rawEnd = starts[docId + 1];
-                starts[docId] = totalOrdinals;
-                int count = rawEnd - rawStart;
-                if (count == 1)
-                {
-                    ordinals[totalOrdinals++] = ordinalOfProvisional[ordinals[rawStart]];
-                }
-                else if (count > 1)
-                {
-                    var document = ordinals.AsSpan(rawStart, count);
-                    for (int i = 0; i < document.Length; i++)
-                        document[i] = ordinalOfProvisional[document[i]];
-                    document.Sort();
-                    int previous = -1;
-                    for (int i = 0; i < document.Length; i++)
-                    {
-                        int ordinal = document[i];
-                        if (ordinal != previous)
-                            ordinals[totalOrdinals++] = ordinal;
-                        previous = ordinal;
-                    }
-                }
-
-                rawStart = rawEnd;
-            }
-            starts[docCount] = totalOrdinals;
-
-            bw.WriteInt32(ordList.Length);
-            foreach (var value in ordList)
-                bw.WriteString(value);
-
-            for (int i = 0; i < starts.Length; i++)
-                bw.WriteInt32(starts[i]);
-
-            bw.WriteInt32(totalOrdinals);
-            for (int i = 0; i < totalOrdinals; i++)
-                bw.Write7BitEncodedInt(ordinals[i]);
-        }
-        finally
-        {
-            ArrayPool<int>.Shared.Return(ordinals);
-        }
+            bodyOutput.WriteInt32(fields.Count);
+            foreach (var (fieldName, values) in fields)
+                WriteFieldBlock(bodyOutput, fieldName, values);
+        });
     }
 
-    private static int[] Grow(int[] buffer, int used)
+    internal static void WriteFieldBlock(IBufferWriter<byte> bw, string fieldName, MultiValueColumn<string> column)
     {
-        int[] larger = ArrayPool<int>.Shared.Rent(checked(buffer.Length * 2));
-        buffer.AsSpan(0, used).CopyTo(larger);
-        ArrayPool<int>.Shared.Return(buffer);
-        return larger;
+        bw.WriteString(fieldName);
+        bw.WriteInt32(column.DocumentCount);
+
+        // A word gets a number when it is first seen, so that each value is looked up once.
+        var numbers = new Dictionary<string, int>(StringComparer.Ordinal);
+        var firstSeen = new List<string>();
+        var written = new int[column.ValueCount];
+        int read = 0;
+        for (int docId = 0; docId < column.DocumentCount; docId++)
+        {
+            foreach (string value in column[docId])
+            {
+                int number = -1;
+                if (value is not null && !numbers.TryGetValue(value, out number))
+                {
+                    number = firstSeen.Count;
+                    numbers.Add(value, number);
+                    firstSeen.Add(value);
+                }
+
+                written[read++] = number;
+            }
+        }
+
+        string[] terms = [.. firstSeen];
+        int[] numbersInOrder = [.. Enumerable.Range(0, terms.Length)];
+        Array.Sort(terms, numbersInOrder, StringComparer.Ordinal);
+        var ordinals = new int[terms.Length];
+        for (int i = 0; i < terms.Length; i++)
+            ordinals[numbersInOrder[i]] = i;
+
+        bw.WriteInt32(terms.Length);
+        foreach (string term in terms)
+            bw.WriteString(term);
+
+        // The ordinals of a document rise, and each is there once. They never pass the numbers that are still to be read.
+        read = 0;
+        int count = 0;
+        for (int docId = 0; docId < column.DocumentCount; docId++)
+        {
+            bw.WriteInt32(count);
+            int first = count;
+            for (int end = read + column[docId].Length; read < end; read++)
+            {
+                if (written[read] >= 0)
+                    written[count++] = ordinals[written[read]];
+            }
+
+            var document = written.AsSpan(first, count - first);
+            document.Sort();
+            count = first + RemoveRepeated(document);
+        }
+
+        bw.WriteInt32(count);
+        bw.WriteInt32(count);
+        foreach (int ordinal in written.AsSpan(0, count))
+            bw.Write7BitEncodedInt(ordinal);
+    }
+
+    /// <summary>Moves the different numbers of a sorted list to its front. Returns how many there are.</summary>
+    private static int RemoveRepeated(Span<int> sorted)
+    {
+        int kept = 0;
+        foreach (int value in sorted)
+        {
+            if (kept == 0 || sorted[kept - 1] != value)
+                sorted[kept++] = value;
+        }
+
+        return kept;
     }
 }

@@ -468,6 +468,11 @@ public sealed partial class SegmentReader : IDisposable
         using var lease = AcquireReadLease();
         return lease.State.GetFieldBoost(docId, field);
     }
+    internal void CopyNorms(string field, ReadOnlySpan<int> docIdMap, Span<float> norms, Span<float> boosts)
+    {
+        using var lease = AcquireReadLease();
+        lease.State.CopyNorms(field, docIdMap, norms, boosts);
+    }
     internal bool TryGetFieldBoosts(string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out float[]? boosts)
     {
         if (TryGetFastState(out var state))
@@ -540,6 +545,7 @@ public sealed partial class SegmentReader : IDisposable
     internal int TermOffsetCacheCount { get { using var lease = AcquireReadLease(); return lease.State.TermOffsetCacheCount; } }
     internal long TermOffsetCacheHits { get { using var lease = AcquireReadLease(); return lease.State.TermOffsetCacheHits; } }
 
+    internal DocumentPresence FindDocumentsWithTerms(string field) { using var lease = AcquireReadLease(); return lease.State.FindDocumentsWithTerms(field); }
     public PostingsEnum GetPostingsEnum(string qualifiedTerm)
     {
         if (TryGetFastState(out var state)) return state.GetPostingsEnum(qualifiedTerm);

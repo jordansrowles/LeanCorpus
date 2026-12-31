@@ -83,7 +83,7 @@ public sealed class SortedSetDocValuesTests : IDisposable
         }
 
         var actual = new ArrayBufferWriter<byte>();
-        SortedSetDocValuesWriter.WriteFieldBlock(actual, "tag", values, docCount);
+        SortedSetDocValuesWriter.WriteFieldBlock(actual, "tag", MultiValueColumn<string>.From(values, docCount));
 
         Assert.Equal(WriteReferenceFieldBlock("tag", values, docCount), actual.WrittenSpan.ToArray());
     }

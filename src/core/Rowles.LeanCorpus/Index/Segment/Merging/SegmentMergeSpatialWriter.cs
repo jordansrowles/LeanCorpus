@@ -1,4 +1,5 @@
 ﻿using Rowles.LeanCorpus.Codecs.Bkd;
+using Rowles.LeanCorpus.Codecs.DocValues;
 using Rowles.LeanCorpus.Codecs.ShapeDocValues;
 using MergeDocument = Rowles.LeanCorpus.Index.Segment.Merging.SegmentMergeDocumentMap.MergeDocument;
 
@@ -113,30 +114,14 @@ internal static class SegmentMergeSpatialWriter
     {
         if (ctx.NumericFields.Count > 0)
         {
-            var bkdData = new Dictionary<string, List<(double Value, int DocId)>>(StringComparer.Ordinal);
-            foreach (var (field, values) in ctx.NumericFields)
-            {
-                var points = new List<(double Value, int DocId)>(values.Count);
-                foreach (var (docId, value) in values)
-                    points.Add((value, docId));
-                bkdData[field] = points;
-            }
-            AddCompanionPoints(ctx.NumericFields, ctx.SortedNumericDocValues, ctx.NumericCompanionPoints, ctx.GeoCoordinateFields, bkdData);
-            BKDWriter.Write(basePath + ".bkd", bkdData, maxLeafSize);
+            AddCompanionPoints(ctx.NumericFields, ctx.SortedNumericDocValues, ctx.NumericCompanionPoints, ctx.GeoCoordinateFields, ctx.TotalDocs);
+            BKDWriter.Write(basePath + ".bkd", ctx.NumericFields, maxLeafSize);
         }
 
         if (ctx.Int64Fields.Count > 0)
         {
-            var int64BkdData = new Dictionary<string, List<(long Value, int DocId)>>(StringComparer.Ordinal);
-            foreach (var (field, values) in ctx.Int64Fields)
-            {
-                var points = new List<(long Value, int DocId)>(values.Count);
-                foreach (var (docId, value) in values)
-                    points.Add((value, docId));
-                int64BkdData[field] = points;
-            }
-            AddCompanionPoints(ctx.Int64Fields, ctx.Int64SortedDocValues, ctx.Int64CompanionPoints, ctx.GeoCoordinateFields, int64BkdData);
-            Int64BKDWriter.Write(basePath + ".bkdl", int64BkdData, maxLeafSize);
+            AddCompanionPoints(ctx.Int64Fields, ctx.Int64SortedDocValues, ctx.Int64CompanionPoints, ctx.GeoCoordinateFields, ctx.TotalDocs);
+            Int64BKDWriter.Write(basePath + ".bkdl", ctx.Int64Fields, maxLeafSize);
         }
     }
 
@@ -147,15 +132,15 @@ internal static class SegmentMergeSpatialWriter
     /// value, which repairs segments written before companion points existed.
     /// </summary>
     private static void AddCompanionPoints<T>(
-        Dictionary<string, Dictionary<int, T>> scalarFields,
-        Dictionary<string, IReadOnlyList<T>?[]> multiValued,
+        Dictionary<string, List<(T Value, int DocId)>> fields,
+        Dictionary<string, MultiValueColumn<T>> multiValued,
         Dictionary<string, List<(int DocId, T Value)>> copied,
         HashSet<string> geoCoordinateFields,
-        Dictionary<string, List<(T Value, int DocId)>> bkdData)
+        int totalDocs)
         where T : struct
     {
         var comparer = EqualityComparer<T>.Default;
-        foreach (var (field, scalarValues) in scalarFields)
+        foreach (var (field, scalarPoints) in fields.ToArray())
         {
             var points = new List<(T Value, int DocId)>();
             var copiedDocuments = new HashSet<int>();
@@ -171,10 +156,14 @@ internal static class SegmentMergeSpatialWriter
             // The coordinates of a point keep only the last point, as its other half would be missing.
             if (!geoCoordinateFields.Contains(field) && multiValued.TryGetValue(field, out var columns))
             {
-                for (int docId = 0; docId < columns.Length; docId++)
+                T?[]? scalarValues = null;
+                for (int docId = 0; docId < columns.DocumentCount; docId++)
                 {
-                    if (columns[docId] is not { Count: > 1 } values || copiedDocuments.Contains(docId)
-                        || !scalarValues.TryGetValue(docId, out T last))
+                    var values = columns[docId];
+                    if (values.Length < 2 || copiedDocuments.Contains(docId))
+                        continue;
+                    scalarValues ??= ByDocument(scalarPoints, totalDocs);
+                    if (scalarValues[docId] is not { } last)
                         continue;
                     bool skippedLast = false;
                     foreach (T value in values)
@@ -190,8 +179,16 @@ internal static class SegmentMergeSpatialWriter
             }
 
             if (points.Count > 0)
-                bkdData[NumericPointFields.Companion(field)] = points;
+                fields[NumericPointFields.Companion(field)] = points;
         }
+    }
+
+    private static T?[] ByDocument<T>(List<(T Value, int DocId)> points, int totalDocs) where T : struct
+    {
+        var values = new T?[totalDocs];
+        foreach (var (value, docId) in points)
+            values[docId] = value;
+        return values;
     }
 
     private static void WritePackedBkdTree(State ctx, string basePath)

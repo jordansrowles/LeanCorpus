@@ -18,15 +18,14 @@ public class BinaryDocValuesWriteBenchmarks
     public int ValueCount { get; set; }
 
     private readonly DiscardingBufferWriter _output = new();
-    private IReadOnlyList<byte[]>?[] _documents = [];
+    private MultiValueColumn<ReadOnlyMemory<byte>> _column = null!;
 
     [GlobalSetup]
     public void Setup()
     {
         var value = new byte[64];
-        var values = new byte[ValueCount][];
-        Array.Fill(values, value);
-        _documents = [values];
+        _column = new MultiValueColumn<ReadOnlyMemory<byte>>(1);
+        _column.Add(0, ValueCount).Fill(value);
     }
 
     [Benchmark(Description = "Binary DocValues block write and offset accounting")]
@@ -34,7 +33,7 @@ public class BinaryDocValuesWriteBenchmarks
     public int WriteBinaryDocValuesBlock()
     {
         _output.Reset();
-        BinaryDocValuesWriter.WriteFieldBlock(_output, "payload", _documents, docCount: 1);
+        BinaryDocValuesWriter.WriteFieldBlock(_output, "payload", _column);
         return _output.BytesWritten;
     }
 

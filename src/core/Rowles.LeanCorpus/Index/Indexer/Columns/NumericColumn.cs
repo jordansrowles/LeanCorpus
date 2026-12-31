@@ -17,7 +17,7 @@ internal sealed class NumericColumn<T>(bool storeDocValues) where T : unmanaged,
 
     internal NumericColumn<T>? DocValues => _separateDocValues ?? (storeDocValues ? this : null);
     internal IReadOnlyList<int> Documents => _documents;
-    internal IReadOnlyList<T> Values => _values;
+    internal ReadOnlySpan<T> Values => CollectionsMarshal.AsSpan(_values);
     internal int Count => _documents.Count;
 
     /// <summary>The memory of every place the lists have, used or not.</summary>
