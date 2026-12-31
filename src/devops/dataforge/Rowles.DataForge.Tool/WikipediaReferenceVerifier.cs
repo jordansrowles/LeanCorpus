@@ -186,8 +186,10 @@ public static class WikipediaReferenceVerifier
             RequiredString(root, "RawWikitextSha256"),
             RequiredString(root, "TextSha256"),
             RequiredString(root, "Text"));
-        if (record.PageId == 0 || record.RevisionId == 0 || !pageIds.Add(record.PageId))
-            throw new InvalidDataException($"Wikipedia record {ordinal} has a zero or duplicate page/revision ID.");
+        if (record.PageId == 0 || record.RevisionId == 0)
+            throw new InvalidDataException($"Wikipedia record {ordinal} has a page or revision ID of zero.");
+        if (!pageIds.Add(record.PageId))
+            throw new InvalidDataException($"Wikipedia record {ordinal} has a duplicate page ID.");
         if (record.Id != $"enwiki-{record.PageId.ToString(CultureInfo.InvariantCulture)}")
             throw new InvalidDataException($"Wikipedia record {ordinal} has an invalid ID field.");
         var expectedSource = $"https://en.wikipedia.org/w/index.php?oldid={record.RevisionId.ToString(CultureInfo.InvariantCulture)}";

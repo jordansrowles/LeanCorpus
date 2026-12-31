@@ -152,6 +152,13 @@ public sealed class ManifestTests
     }
 
     [Fact]
+    public void A_source_kind_that_does_not_exist_is_refused()
+    {
+        var manifest = CreateImportedManifest() with { SourceKind = (DataForgeSourceKind)7 };
+        Assert.Contains("source kind 7", Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.ToCanonicalBytes(manifest)).Message);
+    }
+
+    [Fact]
     public void Generation_options_enforce_count_and_parameter_utf8_bounds()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new DataForgeGenerationOptions(1, 0));

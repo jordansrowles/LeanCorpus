@@ -451,6 +451,12 @@ public sealed class WikipediaReferenceToolTests
             RepairManifestRecordIntegrity(duplicatePageId);
             Assert.Contains("duplicate", Assert.Throws<InvalidDataException>(() => WikipediaReferenceVerifier.Verify(duplicatePageId, 2)).Message, StringComparison.OrdinalIgnoreCase);
 
+            var zeroRevision = CopyForMutation(reference, root, "zero-revision-id");
+            duplicateLines[1] = SerialiseRecord(secondRecord with { RevisionId = 0 });
+            WriteRecordLines(zeroRevision, duplicateLines);
+            RepairManifestRecordIntegrity(zeroRevision);
+            Assert.Contains("revision ID of zero", Assert.Throws<InvalidDataException>(() => WikipediaReferenceVerifier.Verify(zeroRevision, 2)).Message, StringComparison.Ordinal);
+
             var wrongContentHash = CopyForMutation(reference, root, "wrong-content-hash");
             RewriteManifest(wrongContentHash, manifest => manifest with { ContentSha256 = new string('0', 64) });
             Assert.Throws<InvalidDataException>(() => WikipediaReferenceVerifier.Verify(wrongContentHash, 2));
