@@ -111,6 +111,9 @@ public sealed class SnowballPortContractTests
     {
         var words = SnowballFixtures.Vectors("english").Select(static pair => pair.Input).Take(100).ToArray();
         long few = 0, many = 0;
+        // The first use in a process builds the tables that all threads share, which is not what is measured.
+        foreach (string word in words)
+            new EnglishStemmer().Stem(word, new char[256]);
         var thread = new Thread(() =>
         {
             var stemmer = new EnglishStemmer();
