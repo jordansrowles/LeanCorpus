@@ -147,16 +147,16 @@ public sealed class LanguageWildcardTests : IDisposable
         Assert.Equal([0], Find(searcher, new AnalysingQueryParser("body_words", new StandardAnalyser()), "*sities"));
     }
 
-    [Fact(DisplayName = "QueryParser keeps using wildcard text as typed")]
-    public void QueryParser_UsesTextAsTyped()
+    [Fact(DisplayName = "QueryParser gives wildcard text the letters of the index")]
+    public void QueryParser_PreparesTheText()
     {
         using var directory = Index("es", "corazón corazones coral");
         using var searcher = new IndexSearcher(directory);
         var parser = new QueryParser("body", AnalyserFactory.Create("es"));
 
         Assert.Equal([0, 1], Find(searcher, parser, "corazon*"));
-        Assert.Equal([], Find(searcher, parser, "Corazon*"));
-        Assert.Equal([], Find(searcher, parser, "corazón*"));
+        Assert.Equal([0, 1], Find(searcher, parser, "Corazon*"));
+        Assert.Equal([0, 1], Find(searcher, parser, "corazón*"));
     }
 
     private MMapDirectory Index(string language, string words)

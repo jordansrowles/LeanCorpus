@@ -36,6 +36,29 @@ A spatial field holds one kind of value: Geo points, XY points, Geo shapes or XY
 end up with several kinds that no merge could join. Such an index still opens, and accepts those kinds so that the
 documents can be replaced. See [Geo and XY point kinds](../advanced/10-geo-search.md#geo-and-xy-point-kinds).
 
+## Wildcards and ranges in 5.0
+
+`QueryParser` prepares the text of wildcards, prefixes and ranges with the analyser, as it does with words. `Universit*`
+finds "universities", where 4.x looked for a capital U and found nothing.
+
+This also applies to fields with exact values. If you search a `StringField` with wildcards or ranges, name it, or `AB*`
+becomes `ab*`:
+
+```csharp
+var parser = new QueryParser("body", new StandardAnalyser())
+{
+    FieldAnalysers = new Dictionary<string, IAnalyser> { ["code"] = new KeywordAnalyser() }
+};
+```
+
+`IndexSearcher.Search` with query text uses one analyser for every field, so use a `QueryParser` for such an index.
+
+The Studio over indexes that are registered in code has the same setting in `LeanCorpusIndexAdminOptions`. Fields of a
+Server index need nothing, because the schema names their analysers.
+
+A class derived from `QueryParser` that overrides `AnalyseMultiTerm(string)` or `AnalyseRangeBound(string)` no longer
+compiles. Both now take the field name first. To use the text as typed, as in 4.x, return the term unchanged.
+
 ## Upgrading 4.x indexes to 5.0
 
 LeanCorpus 5.0 writes postings version 5, a smaller layout for the `.pos`

@@ -15,6 +15,7 @@ internal sealed class AdminQueryCompiler(LeanCorpusIndexAdminOptions options)
 {
     private const string Unavailable = ApiFailureCodes.FeatureUnavailable;
     private readonly LeanCorpusIndexAdminOptions _options = options;
+    private readonly Dictionary<string, IAnalyser> _fieldAnalysers = new(options.FieldAnalysers, StringComparer.Ordinal);
 
     /// <summary>Compiles the query subset that needs no schema, or returns why it cannot.</summary>
     internal (Query? Query, ApiFailure? Failure) Compile(QueryDefinition? definition)
@@ -93,7 +94,7 @@ internal sealed class AdminQueryCompiler(LeanCorpusIndexAdminOptions options)
             MaxGraphPaths = Math.Min(QueryParserOptions.Default.MaxGraphPaths, remainingClauses),
             MaxCompiledPhraseClauses = Math.Min(QueryParserOptions.Default.MaxCompiledPhraseClauses, remainingClauses),
         };
-        Query parsed = new QueryParser(field, new StandardAnalyser(), bounded).Parse(text);
+        Query parsed = new QueryParser(field, static () => new StandardAnalyser(), bounded) { FieldAnalysers = _fieldAnalysers }.Parse(text);
         (int parsedClauses, int parsedDepth) = Measure(parsed);
         clauses += parsedClauses - 1;
         if (clauses > _options.MaximumQueryClauses || depth + parsedDepth - 1 > _options.MaximumQueryDepth)

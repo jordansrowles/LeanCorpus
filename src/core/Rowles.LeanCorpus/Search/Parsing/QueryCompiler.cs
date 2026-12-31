@@ -1,3 +1,5 @@
+using Rowles.LeanCorpus.Analysis.Analysers;
+
 namespace Rowles.LeanCorpus.Search.Parsing;
 
 internal sealed partial class QueryCompiler
@@ -64,10 +66,16 @@ internal sealed partial class QueryCompiler
     internal QueryFieldCompilationContext ResolveFieldContext(string field)
     {
         Func<string, QueryFieldCompilationContext>? resolver = _parser.FieldContextResolverForCompilation;
-        if (resolver is null)
-            return new QueryFieldCompilationContext(field, _parser.CurrentAnalyserForCompilation, MultiTermNormaliser: null);
         if (_fieldContexts.TryGetValue(field, out QueryFieldCompilationContext? context))
             return context;
+        if (resolver is null)
+        {
+            if (!_parser.TryCreateFieldAnalyserForCompilation(field, out IAnalyser? analyser))
+                return new QueryFieldCompilationContext(field, _parser.CurrentAnalyserForCompilation, MultiTermNormaliser: null);
+            context = new QueryFieldCompilationContext(field, analyser, MultiTermNormaliser: null);
+            _fieldContexts.Add(field, context);
+            return context;
+        }
 
         context = resolver(field)
             ?? throw new QueryParseException("The field context resolver returned no context.", 0);
@@ -85,7 +93,7 @@ internal sealed partial class QueryCompiler
     {
         Func<string, string>? normaliseLiteral = ResolveFieldContext(field).MultiTermNormaliser;
         return normaliseLiteral is null
-            ? _parser.AnalyseMultiTermLiteralForCompilation(pattern)
+            ? _parser.AnalyseMultiTermLiteralForCompilation(field, pattern)
             : QueryParser.NormaliseMultiTermPattern(pattern, normaliseLiteral);
     }
 
@@ -93,7 +101,7 @@ internal sealed partial class QueryCompiler
     {
         Func<string, string>? normaliseLiteral = ResolveFieldContext(field).MultiTermNormaliser;
         return normaliseLiteral is null
-            ? _parser.AnalyseRangeBoundLiteralForCompilation(term)
+            ? _parser.AnalyseRangeBoundLiteralForCompilation(field, term)
             : normaliseLiteral(term);
     }
 

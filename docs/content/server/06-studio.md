@@ -104,6 +104,7 @@ builder.Services
     {
         options.DocumentIdField = "id";
         options.DefaultSearchField = "body";
+        options.FieldAnalysers["code"] = new KeywordAnalyser();
     })
     .AddLeanCorpusAdminUI();
 ~~~

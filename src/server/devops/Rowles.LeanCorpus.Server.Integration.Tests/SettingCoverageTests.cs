@@ -50,7 +50,7 @@ public sealed class SettingCoverageTests
         ],
         [typeof(LeanCorpusIndexAdminOptions)] =
         [
-            "DefaultSearchField", "DocumentIdField", "MaximumQueryClauses", "MaximumQueryDepth", "MaximumResults",
+            "DefaultSearchField", "DocumentIdField", "FieldAnalysers", "MaximumQueryClauses", "MaximumQueryDepth", "MaximumResults",
         ],
     };
 

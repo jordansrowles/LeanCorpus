@@ -11,6 +11,8 @@ using Rowles.LeanCorpus.Server.AdminUI.Features.Tools;
 using Rowles.LeanCorpus.Server.AdminUI.Components.Shared;
 using Rowles.LeanCorpus.Server.AdminUI.Components.Workbench;
 using Rowles.LeanCorpus.Server.AdminUI.Hosting;
+using Rowles.LeanCorpus.Analysis;
+using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.DependencyInjection;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
@@ -200,6 +202,36 @@ public sealed class AdminUIDIAdapterTests
         }
     }
 
+    [Fact]
+    public async Task QueryStringsReadEachFieldWithItsAnalyser()
+    {
+        string root = RepositoryTemporaryStorage.NewPath("server-tests", "admin-ui-di-");
+        try
+        {
+            await using ServiceProvider services = await BuildAsync(root, static options => options.FieldAnalysers["code"] = new KeywordAnalyser());
+            ISearchService search = services.GetRequiredService<ISearchService>();
+
+            foreach (string text in new[] { "Kett*", "[Kelso TO Kew]", "code:LS1", "code:L*", "code:\"LS1\"", "code:[LS1 TO LS2]", "KETTLE AND code:L?1" })
+            {
+                var found = await search.SearchAsync("products", new SearchRequest(new QueryStringDefinition(text), Size: 5), Ct);
+                Assert.Equal((text, "k1"), (text, Assert.Single(found.Value!.Hits).DocumentId));
+            }
+            Assert.Equal(0, (await search.CountAsync("products", new CountRequest(new QueryStringDefinition("code:l*")), Ct)).Value!.Count);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AnAnalyserThatCannotBeSharedIsRefused()
+    {
+        var refused = Assert.Throws<ArgumentException>(static () => new ServiceCollection().AddLeanCorpusIndexAdmin(static options => options.FieldAnalysers["code"] = new SingleUseAnalyser()));
+        Assert.Contains("'code'", refused.Message, StringComparison.Ordinal);
+    }
+
     #endregion
 
     #region Settings
@@ -370,15 +402,21 @@ public sealed class AdminUIDIAdapterTests
 
         LeanCorpusIndexReference products = await services.GetRequiredService<ILeanCorpusIndexProvider>().AcquireAsync("products", Ct);
         using LeanCorpusIndexOperation operation = products.EnterOperation();
-        foreach ((string id, string body) in new[] { ("k1", "kettle"), ("k2", "teapot") })
+        foreach ((string id, string body, string code) in new[] { ("k1", "kettle", "LS1"), ("k2", "teapot", "YO1") })
         {
             LeanDocument document = new();
             document.Add(new StringField("id", id, stored: true));
             document.Add(new TextField("body", body, stored: true));
+            document.Add(new StringField("code", code));
             await operation.Writer.AddDocumentAsync(document, Ct);
         }
         operation.Commit(refresh: true);
         return services;
+    }
+
+    private sealed class SingleUseAnalyser : IAnalyser
+    {
+        public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink) => sink.Add(input, 0, input.Length);
     }
 
     private sealed class FixedAuthenticationState(ClaimsPrincipal user) : AuthenticationStateProvider

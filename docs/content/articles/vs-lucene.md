@@ -352,7 +352,7 @@ semantics. These changes introduce no codec format change or postings migration.
 | Lenient parsing mode | ❌ | ✔ | ✔ | Removed from LeanCorpus until deterministic clause-boundary recovery is defined. |
 | Full grammar error positions | ❌ | ✔ | ✔ | Backlog |
 | Standard query parser (SQP) | ❌ | ✔ | ✔ | Backlog |
-| Analysing query parser | ✔   `AnalysingQueryParser` | ✔ | ✔ | Analyses literal portions of prefix and wildcard terms. |
+| Analysing query parser | ✔   `AnalysingQueryParser` | ✔ | ✔ | `QueryParser` prepares wildcards and ranges with the analyser of each field. This one throws when it cannot. |
 | Complex phrase query parser | ◐   `ComplexPhraseQueryParser` | ✔ | ✔ | LeanCorpus supports analysed quoted phrases and flat OR-alternative phrase slots. Embedded wildcard, fuzzy, regexp, range, boost and other query operators inside complex phrases are rejected rather than translated to spans. |
 | Surround query parser | ❌ | ✔ | ✔ | `SurroundQueryParser` supports span-oriented query syntax. |
 | XML query parser | ❌ | ✔ | ✔ | `CoreParser` / `XmlQueryParser`. |

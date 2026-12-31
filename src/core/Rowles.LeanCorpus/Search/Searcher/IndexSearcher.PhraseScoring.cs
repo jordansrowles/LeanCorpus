@@ -393,7 +393,11 @@ public sealed partial class IndexSearcher
                     return;
             }
 
-            FindPhrases(query, reader, globalDFs, postingsArr, ref collector);
+            // One word needs no positions, and a field with exact values has none.
+            if (termCount == 1 && !postingsArr[0].HasPositions)
+                ExecuteTermQuery(new TermQuery(query.Field, query.TermSpan[0]) { Boost = query.Boost }, reader, globalDFs, ref collector);
+            else
+                FindPhrases(query, reader, globalDFs, postingsArr, ref collector);
         }
         finally
         {

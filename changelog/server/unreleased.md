@@ -87,6 +87,7 @@ The Community Server and Studio packages remain unreleased. The Orchard search p
 - Greek, Czech, Polish, Hungarian, Romanian, Swedish, Danish, Norwegian and Finnish text fields: name the analyser `el`, `cs`, `pl`, `hu`, `ro`, `sv`, `da`, `no` (or `nb`, `nn`) or `fi` in the schema. ([2eeab2149](https://github.com/jordansrowles/LeanCorpus/commit/2eeab21493382e3036a0bbc48cd08366fa266b5d))
 - `text_folding` token filter, and `text_folding` and `lowercase_text_folding` normalisers for keyword fields, which also fold letters such as `ł`, `ø` and `ß`: `lodz` finds `Łódź`. `accent_folding` still removes accents only. ([2eeab2149](https://github.com/jordansrowles/LeanCorpus/commit/2eeab21493382e3036a0bbc48cd08366fa266b5d))
 - Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer text fields work in `LeanCorpus.Server.Local` as installed: it includes the four language packs, and loads each dictionary when it is first used. Hosts of your own register a pack with `AddLeanCorpusLexicon`. ([9314622be](https://github.com/jordansrowles/LeanCorpus/commit/9314622be2ff937a1087c73228cc381e56b62546))
+- `LeanCorpusIndexAdminOptions.FieldAnalysers` names the analysers that query strings use for fields of code-registered indexes, for example a `KeywordAnalyser` for exact values. ((LINK))
 
 ## Changed
 

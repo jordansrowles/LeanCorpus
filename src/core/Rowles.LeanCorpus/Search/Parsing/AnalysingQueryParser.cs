@@ -2,7 +2,10 @@ using Rowles.LeanCorpus.Analysis.Analysers;
 
 namespace Rowles.LeanCorpus.Search.Parsing;
 
-/// <summary>Query parser that normalises literal portions of wildcard, prefix and range terms.</summary>
+/// <summary>
+/// A <see cref="QueryParser"/> that refuses wildcards, prefixes and text ranges which the analyser of the field cannot
+/// prepare. <see cref="QueryParser"/> uses such text as typed, and then usually finds nothing.
+/// </summary>
 public sealed class AnalysingQueryParser : QueryParser
 {
     /// <summary>Initialises an analysing query parser.</summary>
@@ -44,9 +47,11 @@ public sealed class AnalysingQueryParser : QueryParser
     }
 
     /// <inheritdoc/>
-    protected override string AnalyseMultiTerm(string term) =>
-        NormaliseMultiTermPattern(term, literal => NormaliseSingleTerm(Analyser, literal));
+    /// <exception cref="QueryParseException">The analyser cannot prepare part of the term as one word.</exception>
+    protected override string AnalyseMultiTerm(string field, string term) =>
+        NormaliseMultiTermPattern(term, literal => NormaliseSingleTerm(AnalyserOf(field), literal));
 
     /// <inheritdoc/>
-    protected override string AnalyseRangeBound(string term) => NormaliseSingleTerm(Analyser, term);
+    /// <exception cref="QueryParseException">The analyser cannot prepare the text as one word.</exception>
+    protected override string AnalyseRangeBound(string field, string term) => NormaliseSingleTerm(AnalyserOf(field), term);
 }

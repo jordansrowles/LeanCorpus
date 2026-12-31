@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Analysis.Analysers;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Buffers;
@@ -50,6 +51,11 @@ public sealed partial class LeanCorpusIndexAdminServices : IIndexService, IInspe
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaximumResults, nameof(options.MaximumResults));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaximumQueryDepth, nameof(options.MaximumQueryDepth));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaximumQueryClauses, nameof(options.MaximumQueryClauses));
+        foreach ((string field, IAnalyser analyser) in options.FieldAnalysers)
+        {
+            if (analyser is not IThreadLocalAnalyser)
+                throw new ArgumentException($"The analyser of field '{field}' does not implement {nameof(IThreadLocalAnalyser)}.", nameof(options.FieldAnalysers));
+        }
     }
 
     #region Indexes
