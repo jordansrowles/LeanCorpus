@@ -359,6 +359,45 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
         return false;
     }
 
+    /// <summary>
+    /// The documents that can be read at once, from the current one on. There must be a current document.
+    /// The same rules hold as for <see cref="MoveNextUnchecked"/>.
+    /// </summary>
+    /// <param name="docIds">The documents, in rising order.</param>
+    /// <param name="frequencies">Their frequencies, or empty if every one is 1.</param>
+    /// <param name="frequencyOffset">What to add to each frequency.</param>
+    internal readonly void GetRunUnchecked(out ReadOnlySpan<int> docIds, out ReadOnlySpan<int> frequencies, out int frequencyOffset)
+    {
+        if (_lazyMode)
+        {
+            _blockEnum.GetRun(out docIds, out frequencies);
+            frequencyOffset = 1;
+            return;
+        }
+
+        docIds = _docIds.AsSpan(_index, _count - _index);
+        frequencies = _freqs is null ? default : _freqs.AsSpan(_index, _count - _index);
+        frequencyOffset = 0;
+    }
+
+    /// <summary>Moves on by fewer documents than <see cref="GetRunUnchecked"/> gave. Positions cannot be read afterwards.</summary>
+    internal void SkipInRunUnchecked(int count)
+    {
+        if (_lazyMode)
+            _blockEnum.SkipInRun(count);
+        else
+            _index += count;
+    }
+
+    /// <summary>Moves to the first document after those that <see cref="GetRunUnchecked"/> gave. Returns false if there is none.</summary>
+    internal bool MoveToNextRunUnchecked()
+    {
+        if (_lazyMode)
+            return _blockEnum.MoveToNextRun();
+        _index = _count;
+        return false;
+    }
+
     public void Reset()
     {
         if (!TryEnterLease())

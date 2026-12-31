@@ -133,7 +133,7 @@ public sealed partial class IndexSearcher
                 }
 
                 // The terms must decide which documents to look at, so a range alone cannot be required.
-                if ((mustCount > 0 || requiredRanges == 0 && shouldCount <= MaxScannedShouldClauses)
+                if ((mustCount > 0 || requiredRanges == 0)
                     && TryCreateRangeClauses(clauses, reader, requiredRanges, prohibitedRanges, out var ranges))
                 {
                     ExecuteBooleanStreaming(clauses, reader, globalDFs, ref collector,
@@ -155,9 +155,6 @@ public sealed partial class IndexSearcher
             collector.ScoreMultiplier = previousMultiplier;
         }
     }
-
-    /// <summary>The most SHOULD clauses merged by scanning each one's current document. More than that use a heap.</summary>
-    private const int MaxScannedShouldClauses = 64;
 
     /// <summary>
     /// Streaming BooleanQuery execution when all clauses are terms, apart from the number ranges in
@@ -355,6 +352,8 @@ public sealed partial class IndexSearcher
 
                 // WAND path: check capability, then use block-max scoring.
                 bool useWand = _config.EnableBlockMaxWand
+                    // Counting needs no scores, so there is nothing to skip.
+                    && !collector.OnlyCounts
                     && collector.ScoreMultiplier.Equals(1f) // NOSONAR: S1244, exactly 1 means no boost.
                     && _config.PerFieldSimilarities is null
                     && mustNotCount == 0
@@ -373,72 +372,17 @@ public sealed partial class IndexSearcher
                         shouldFactors!, shouldFields!, reader, hasDeletions, ref collector,
                         shouldCount);
                 }
-                else if (shouldCount <= MaxScannedShouldClauses)
-                {
-                    // Unchecked steps under the caller's query lease; each cursor's current
-                    // frequency is cached beside its current document.
-                    Span<int> currentDocs = stackalloc int[shouldCount];
-                    Span<int> currentFreqs = stackalloc int[shouldCount];
-                    for (int i = 0; i < shouldCount; i++)
-                        currentDocs[i] = localShouldEnums[i].MoveNextUnchecked(out int doc, out currentFreqs[i]) ? doc : int.MaxValue;
-
-                    while (true)
-                    {
-                        int minDoc = int.MaxValue;
-                        for (int i = 0; i < shouldCount; i++)
-                        {
-                            if (currentDocs[i] < minDoc)
-                                minDoc = currentDocs[i];
-                        }
-                        if (minDoc == int.MaxValue) break;
-
-                        if (hasDeletions && !reader.IsLive(minDoc))
-                        {
-                            for (int i = 0; i < shouldCount; i++)
-                            {
-                                if (currentDocs[i] == minDoc)
-                                    currentDocs[i] = localShouldEnums[i].MoveNextUnchecked(out int doc, out currentFreqs[i]) ? doc : int.MaxValue;
-                            }
-                            continue;
-                        }
-
-                        float score = 0f;
-                        int shouldMatches = 0;
-                        for (int i = 0; i < shouldCount; i++)
-                        {
-                            if (currentDocs[i] == minDoc)
-                            {
-                                shouldMatches++;
-                                int docLength = shouldFieldLens![i] is { } fl && (uint)minDoc < (uint)fl.Length ? fl.Span[minDoc] : 1;
-                                score += shouldBoosts![i] * ApplyFieldBoost(shouldFieldBoosts![i], minDoc, ScoreTerm(
-                                    shouldFactors![i].Idf, shouldFactors[i].K1BOverAvgDL, shouldFactors[i].CollectionProb,
-                                    currentFreqs[i], docLength, shouldFields![i]));
-                                currentDocs[i] = localShouldEnums[i].MoveNextUnchecked(out int doc, out currentFreqs[i]) ? doc : int.MaxValue;
-                            }
-                        }
-
-                        bool excluded = false;
-                        for (int i = 0; i < mustNotCount; i++)
-                        {
-                            if (mustNotEnums![i].AdvanceUnchecked(minDoc, out int excludedDoc, out _) && excludedDoc == minDoc)
-                            {
-                                excluded = true;
-                                break;
-                            }
-                        }
-                        if (!excluded && shouldMatches >= minimumShouldMatch && !ranges.Exclude(minDoc))
-                        {
-                            ranges.AddScore(minDoc, ref score);
-                            collector.Collect(docBase + minDoc, score);
-                        }
-                    }
-                }
                 else
                 {
-                    ExecuteShouldOnlyHeap(localShouldEnums, shouldFieldLens!, shouldFieldBoosts!, shouldFactors!,
-                        shouldFields!, shouldBoosts!, mustNotEnums, reader, ref collector,
-                        docBase, hasDeletions, shouldCount, mustNotCount,
-                        minimumShouldMatch);
+                    var orClauses = new TermScoring[shouldCount];
+                    for (int i = 0; i < shouldCount; i++)
+                    {
+                        orClauses[i] = new TermScoring(GetSimilarity(shouldFields![i]), shouldFactors![i], shouldBoosts![i],
+                            shouldFieldLens![i], shouldFieldBoosts![i]);
+                    }
+
+                    ExecuteShouldOnlyWindows(localShouldEnums, orClauses, shouldCount, mustNotEnums, mustNotCount,
+                        reader, ref collector, minimumShouldMatch, ranges);
                 }
             }
         }

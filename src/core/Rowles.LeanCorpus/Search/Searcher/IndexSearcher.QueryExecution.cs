@@ -179,6 +179,13 @@ public sealed partial class IndexSearcher
         bool hasDeletions = reader.HasDeletions;
         bool hasQueryBoost = boost != 1.0f;
 
+        if (collector.TakesOnlyCandidates && CanScoreRuns(boost, fieldBoosts))
+        {
+            CollectTerm(postings, new TermScoring(GetSimilarity(query.Field), (f1, f2, f3), boost, fieldLengths, fieldBoosts),
+                reader, ref collector);
+            return;
+        }
+
         while (postings.MoveNextUnchecked(out int docId, out int termFrequency))
         {
             if (hasDeletions && !reader.IsLive(docId)) continue;
@@ -251,85 +258,8 @@ public sealed partial class IndexSearcher
                     var (f1, f2, f3) = ComputeTermFactors(docFreq, avgDocLength, collectionFreq, tq.Field);
                     var fieldLengths = reader.GetFieldLengthsForQuery(tq.Field);
                     reader.TryGetFieldBoosts(tq.Field, out var fieldBoosts);
-                    // The clause's own boost multiplies its score, as in the streaming path.
-                    float clauseBoost = tq.Boost;
-                    // For selective queries (fewer than 2 batches), use an inline loop to avoid
-                    // stackalloc + two-pass batch overhead. The batch+SIMD path only pays off
-                    // when there are many matches per term (high docFreq).
-                    const int batchSize = 128;
-                    if (docFreq < batchSize * 2)
-                    {
-                        while (postings.MoveNext())
-                        {
-                            int docId = postings.DocId;
-                            if (!reader.IsLive(docId)) continue;
-                            int docLength = fieldLengths is not null && (uint)docId < (uint)fieldLengths.Value.Length
-                                ? fieldLengths.Value.Span[docId] : 1;
-                            float score = ScoreTerm(
-                                f1, f2, f3, postings.Freq, docLength, tq.Field);
-                            score = clauseBoost * ApplyFieldBoost(fieldBoosts, docId, score);
-                            results.Add(new ScoreDoc(docId, score));
-                        }
-                    }
-                    else
-                    {
-                        bool useBm25Batch = GetSimilarity(tq.Field) is Bm25Similarity;
-                        Span<int> docIds = stackalloc int[batchSize];
-                        Span<int> termFreqs = stackalloc int[batchSize];
-                        Span<int> docLengths = stackalloc int[batchSize];
-                        Span<float> batchScores = stackalloc float[batchSize];
-                        int batchCount = 0;
-                        while (postings.MoveNext())
-                        {
-                            int docId = postings.DocId;
-                            if (!reader.IsLive(docId)) continue;
-                            docIds[batchCount] = docId;
-                            termFreqs[batchCount] = postings.Freq;
-                            docLengths[batchCount] = fieldLengths is not null && (uint)docId < (uint)fieldLengths.Value.Length
-                                ? fieldLengths.Value.Span[docId] : 1;
-                            batchCount++;
-                            if (batchCount == batchSize)
-                            {
-                                if (useBm25Batch)
-                                {
-                                    Bm25Scorer.ScorePrecomputedBatch(f1, f2,
-                                        termFreqs, docLengths, batchScores);
-                                }
-                                else
-                                {
-                                    for (int j = 0; j < batchSize; j++)
-                                        batchScores[j] = ScoreTerm(
-                                            f1, f2, f3, termFreqs[j], docLengths[j], tq.Field);
-                                }
-                                for (int j = 0; j < batchSize; j++)
-                                {
-                                    float score = clauseBoost * ApplyFieldBoost(fieldBoosts, docIds[j], batchScores[j]);
-                                    results.Add(new ScoreDoc(docIds[j], score));
-                                }
-                                batchCount = 0;
-                            }
-                        }
-                        if (batchCount > 0)
-                        {
-                            if (useBm25Batch)
-                            {
-                                Bm25Scorer.ScorePrecomputedBatch(f1, f2,
-                                    termFreqs.Slice(0, batchCount), docLengths.Slice(0, batchCount),
-                                    batchScores.Slice(0, batchCount));
-                            }
-                            else
-                            {
-                                for (int j = 0; j < batchCount; j++)
-                                    batchScores[j] = ScoreTerm(
-                                        f1, f2, f3, termFreqs[j], docLengths[j], tq.Field);
-                            }
-                            for (int j = 0; j < batchCount; j++)
-                            {
-                                float score = clauseBoost * ApplyFieldBoost(fieldBoosts, docIds[j], batchScores[j]);
-                                results.Add(new ScoreDoc(docIds[j], score));
-                            }
-                        }
-                    }
+                    AddTermResults(results, postings,
+                        new TermScoring(GetSimilarity(tq.Field), (f1, f2, f3), tq.Boost, fieldLengths, fieldBoosts), reader);
                     break;
                 }
             case GeoShapeQuery geoShapeQuery:

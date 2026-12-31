@@ -259,7 +259,7 @@ public sealed class BooleanUncheckedCursorTests : IClassFixture<TestDirectoryFix
         [("beta", Occur.Should), ("gamma", Occur.Should)],
         [("alpha", Occur.Should), ("gamma", Occur.Should), ("delta", Occur.Should), ("zeta", Occur.Should)],
         [("beta", Occur.Should), ("epsilon", Occur.Should), ("zeta", Occur.MustNot)],
-        // More than 64 SHOULD clauses, which takes the heap union path.
+        // More than 64 SHOULD clauses.
         Vocabulary.Skip(2)
             .Concat(Enumerable.Range(0, 40).Select(static i => "filler" + i.ToString(CultureInfo.InvariantCulture)))
             .Concat(Enumerable.Range(0, 24).Select(static i => "unused" + i.ToString(CultureInfo.InvariantCulture)))

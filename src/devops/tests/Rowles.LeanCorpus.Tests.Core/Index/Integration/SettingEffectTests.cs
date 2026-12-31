@@ -285,12 +285,12 @@ public sealed class SettingEffectTests : IClassFixture<TestDirectoryFixture>
         var result = searcher.Search(query, 1, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, result.ScoreDocs[0].DocId);
-        // Counting the hits scores both terms of every document again when the setting is on.
-        int scored = similarity.Calls - (enabled ? 2 * documents : 0);
+        Assert.Equal(documents, result.TotalHits);
+        // Counting the hits scores nothing.
         if (enabled)
-            Assert.InRange(scored, 1, documents / 2);
+            Assert.InRange(similarity.Calls, 1, documents / 2);
         else
-            Assert.Equal(2 * documents, scored);
+            Assert.Equal(2 * documents, similarity.Calls);
     }
 
     [Theory(DisplayName = "Setting effect: QueryCacheMaxEntries limits how many results are kept")]
