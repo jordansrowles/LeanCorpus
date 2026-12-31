@@ -48,9 +48,7 @@ internal static class SnowballPort
         var runtime = Acquire(algorithm, out bool shared);
         try
         {
-            runtime.Load(word);
-            runtime.Run();
-            var result = runtime.Result;
+            var result = runtime.StemOf(word);
             if (result.Length > output.Length)
                 return -1;
             result.CopyTo(output);
@@ -71,9 +69,7 @@ internal static class SnowballPort
         var runtime = Acquire(algorithm, out bool shared);
         try
         {
-            runtime.Load(word);
-            runtime.Run();
-            var result = runtime.Result;
+            var result = runtime.StemOf(word);
             return result.SequenceEqual(word) ? word : new string(result);
         }
         finally

@@ -40,8 +40,9 @@ namespace Rowles.LeanCorpus.Analysis.Stemmers.Snowball;
 /// <c>StringBuilder</c>-based <c>Stemmer</c> class, so their bodies stay unchanged.
 /// </summary>
 /// <remarks>
-/// Each operation is a line-by-line port of the reference runtime; only the storage differs. An
-/// instance holds per-word state and is never shared between threads: <see cref="SnowballPort"/>
+/// Each operation gives what the reference runtime gives. The storage differs, and so does the way to look up the
+/// tables and the groups of letters, which takes most of the time (see <see cref="SnowballAmongTree"/> and
+/// <see cref="SnowballGroup"/>). An instance holds per-word state and is never shared between threads: <see cref="SnowballPort"/>
 /// owns one instance per algorithm per thread. The member names follow the reference runtime so
 /// the generated code compiles without renaming.
 /// </remarks>
@@ -56,6 +57,8 @@ internal abstract class SnowballRuntime
 
     private char[] _buffer = new char[InitialCapacity];
     private int _length;
+    private SnowballGroup[] _groups = [];
+    private readonly SnowballRecentStems _recent = new();
 
     /// <summary>Current position.</summary>
     protected int cursor;
@@ -107,6 +110,18 @@ internal abstract class SnowballRuntime
             _buffer = new char[InitialCapacity];
     }
 
+    /// <summary>The stem of <paramref name="word"/>, valid until the next call or <see cref="Release"/>.</summary>
+    internal ReadOnlySpan<char> StemOf(ReadOnlySpan<char> word)
+    {
+        if (_recent.TryFind(word, out var stem))
+            return stem;
+
+        Load(word);
+        Run();
+        _recent.Keep(word, Result);
+        return Result;
+    }
+
     /// <summary>Runs the algorithm over the loaded word.</summary>
     internal void Run() => stem();
 
@@ -127,18 +142,13 @@ internal abstract class SnowballRuntime
     /// <summary>Tests whether the current character is in the group <paramref name="s"/>, moving forward.</summary>
     protected int in_grouping(string s, int min, int max, bool repeat)
     {
+        SnowballGroup group = GroupOf(s, min, max);
         do
         {
             if (cursor >= limit)
                 return -1;
-
-            char ch = _buffer[cursor];
-            if (ch > max || ch < min)
+            if (!group.Contains(_buffer[cursor]))
                 return 1;
-
-            if (!s.Contains(ch))
-                return 1;
-
             cursor++;
         }
         while (repeat);
@@ -149,18 +159,13 @@ internal abstract class SnowballRuntime
     /// <summary>Tests whether the previous character is in the group <paramref name="s"/>, moving backward.</summary>
     protected int in_grouping_b(string s, int min, int max, bool repeat)
     {
+        SnowballGroup group = GroupOf(s, min, max);
         do
         {
             if (cursor <= limit_backward)
                 return -1;
-
-            char ch = _buffer[cursor - 1];
-            if (ch > max || ch < min)
+            if (!group.Contains(_buffer[cursor - 1]))
                 return 1;
-
-            if (!s.Contains(ch))
-                return 1;
-
             cursor--;
         }
         while (repeat);
@@ -171,25 +176,14 @@ internal abstract class SnowballRuntime
     /// <summary>Tests whether the current character is outside the group <paramref name="s"/>, moving forward.</summary>
     protected int out_grouping(string s, int min, int max, bool repeat)
     {
+        SnowballGroup group = GroupOf(s, min, max);
         do
         {
             if (cursor >= limit)
                 return -1;
-
-            char ch = _buffer[cursor];
-            if (ch > max || ch < min)
-            {
-                cursor++;
-                continue;
-            }
-
-            if (!s.Contains(ch))
-            {
-                cursor++;
-                continue;
-            }
-
-            return 1;
+            if (group.Contains(_buffer[cursor]))
+                return 1;
+            cursor++;
         }
         while (repeat);
 
@@ -199,29 +193,35 @@ internal abstract class SnowballRuntime
     /// <summary>Tests whether the previous character is outside the group <paramref name="s"/>, moving backward.</summary>
     protected int out_grouping_b(string s, int min, int max, bool repeat)
     {
+        SnowballGroup group = GroupOf(s, min, max);
         do
         {
             if (cursor <= limit_backward)
                 return -1;
-
-            char ch = _buffer[cursor - 1];
-            if (ch > max || ch < min)
-            {
-                cursor--;
-                continue;
-            }
-
-            if (!s.Contains(ch))
-            {
-                cursor--;
-                continue;
-            }
-
-            return 1;
+            if (group.Contains(_buffer[cursor - 1]))
+                return 1;
+            cursor--;
         }
         while (repeat);
 
         return 0;
+    }
+
+    /// <summary>
+    /// Finds the prepared form of a group. The generated code passes the same few constants every time, so they are told
+    /// apart by reference.
+    /// </summary>
+    private SnowballGroup GroupOf(string characters, int min, int max)
+    {
+        foreach (SnowballGroup group in _groups)
+        {
+            if (group.IsFor(characters, min, max))
+                return group;
+        }
+
+        var added = new SnowballGroup(characters, min, max);
+        _groups = [.. _groups, added];
+        return added;
     }
 
     /// <summary>Matches <paramref name="s"/> at the cursor and moves past it.</summary>
@@ -264,178 +264,51 @@ internal abstract class SnowballRuntime
     /// <summary>Finds the longest entry of <paramref name="v"/> at the cursor, moving forward.</summary>
     protected int find_among(SnowballAmong[] v)
     {
-        int i = 0;
-        int j = v.Length;
-
         int c = cursor;
-        int l = limit;
-
-        int common_i = 0;
-        int common_j = 0;
-
-        bool first_key_inspected = false;
-
-        while (true)
-        {
-            int k = i + ((j - i) >> 1);
-            int diff = 0;
-            int common = common_i < common_j ? common_i : common_j;
-
-            SnowballAmong w = v[k];
-
-            for (int i2 = common; i2 < w.SearchString.Length; i2++)
-            {
-                if (c + common == l)
-                {
-                    diff = -1;
-                    break;
-                }
-
-                diff = _buffer[c + common] - w.SearchString[i2];
-
-                if (diff != 0)
-                    break;
-
-                common++;
-            }
-
-            if (diff < 0)
-            {
-                j = k;
-                common_j = common;
-            }
-            else
-            {
-                i = k;
-                common_i = common;
-            }
-
-            if (j - i <= 1)
-            {
-                if (i > 0)
-                    break;
-
-                if (j == i)
-                    break;
-
-                if (first_key_inspected)
-                    break;
-
-                first_key_inspected = true;
-            }
-        }
-
-        while (true)
+        int i = v[0].TreeOf(v, backward: false).FindForward(_buffer.AsSpan(c, Math.Max(0, limit - c)));
+        while (i >= 0)
         {
             SnowballAmong w = v[i];
+            cursor = c + w.SearchString.Length;
+            if (w.Condition == 0)
+                return w.Result;
 
-            if (common_i >= w.SearchString.Length)
+            af = w.Condition;
+            if (among_condition())
             {
                 cursor = c + w.SearchString.Length;
-                if (w.Condition == 0)
-                    return w.Result;
-
-                af = w.Condition;
-                if (among_condition())
-                {
-                    cursor = c + w.SearchString.Length;
-                    return w.Result;
-                }
+                return w.Result;
             }
 
             i = w.MatchIndex;
-
-            if (i < 0)
-                return 0;
         }
+
+        return 0;
     }
 
     /// <summary>Finds the longest entry of <paramref name="v"/> ending at the cursor, moving backward.</summary>
     protected int find_among_b(SnowballAmong[] v)
     {
-        int i = 0;
-        int j = v.Length;
-
         int c = cursor;
-        int lb = limit_backward;
-
-        int common_i = 0;
-        int common_j = 0;
-
-        bool first_key_inspected = false;
-
-        while (true)
-        {
-            int k = i + ((j - i) >> 1);
-            int diff = 0;
-            int common = common_i < common_j ? common_i : common_j;
-            SnowballAmong w = v[k];
-
-            for (int i2 = w.SearchString.Length - 1 - common; i2 >= 0; i2--)
-            {
-                if (c - common == lb)
-                {
-                    diff = -1;
-                    break;
-                }
-
-                diff = _buffer[c - 1 - common] - w.SearchString[i2];
-
-                if (diff != 0)
-                    break;
-
-                common++;
-            }
-
-            if (diff < 0)
-            {
-                j = k;
-                common_j = common;
-            }
-            else
-            {
-                i = k;
-                common_i = common;
-            }
-
-            if (j - i <= 1)
-            {
-                if (i > 0)
-                    break;
-
-                if (j == i)
-                    break;
-
-                if (first_key_inspected)
-                    break;
-
-                first_key_inspected = true;
-            }
-        }
-
-        while (true)
+        int i = v[0].TreeOf(v, backward: true).FindBackward(_buffer.AsSpan(limit_backward, Math.Max(0, c - limit_backward)));
+        while (i >= 0)
         {
             SnowballAmong w = v[i];
+            cursor = c - w.SearchString.Length;
+            if (w.Condition == 0)
+                return w.Result;
 
-            if (common_i >= w.SearchString.Length)
+            af = w.Condition;
+            if (among_condition())
             {
                 cursor = c - w.SearchString.Length;
-                if (w.Condition == 0)
-                    return w.Result;
-
-                af = w.Condition;
-                if (among_condition())
-                {
-                    cursor = c - w.SearchString.Length;
-                    return w.Result;
-                }
+                return w.Result;
             }
 
             i = w.MatchIndex;
-
-            if (i < 0)
-                return 0;
         }
+
+        return 0;
     }
 
     /// <summary>Replaces <c>[c_bra, c_ket)</c> with <paramref name="s"/> and adjusts the limit and cursor.</summary>
@@ -531,6 +404,261 @@ internal sealed class SnowballAmong(string searchString, int matchIndex, int res
 
     /// <summary>The number of the condition that must hold as well, or 0 for none.</summary>
     public int Condition { get; } = condition;
+
+    private SnowballAmongTree? _tree;
+
+    /// <summary>
+    /// The tree for a table, kept by its first entry. Two threads may both build it, with the same result. The generated
+    /// code reads each table in one direction only.
+    /// </summary>
+    public SnowballAmongTree TreeOf(SnowballAmong[] table, bool backward)
+    {
+        SnowballAmongTree tree = Volatile.Read(ref _tree) ?? Build(table, backward);
+        Debug.Assert(tree.Backward == backward);
+        return tree;
+    }
+
+    private SnowballAmongTree Build(SnowballAmong[] table, bool backward)
+    {
+        var tree = new SnowballAmongTree(table, backward);
+        Volatile.Write(ref _tree, tree);
+        return tree;
+    }
+}
+
+/// <summary>
+/// The strings of an <c>among</c> table as a tree of letters, from the first letter on, or from the last one when the
+/// table is read backwards. Most words leave it at the first letter.
+/// </summary>
+internal sealed class SnowballAmongTree
+{
+    private const int None = -1;
+
+    // The children of a node are next to each other, and the letter of each is at the same index.
+    private readonly Node[] _nodes;
+    private readonly char[] _letters;
+
+    // The children of the root, by letter. 0 is the root itself, so it means there is none.
+    private readonly ushort[] _first;
+    private readonly char _firstLetter;
+
+    public SnowballAmongTree(SnowballAmong[] table, bool backward)
+    {
+        Backward = backward;
+        int size = 1;
+        foreach (SnowballAmong entry in table)
+            size += entry.SearchString.Length;
+
+        // First a tree in which each node points to a child and to a sibling, where 0 means there is none.
+        var letters = new char[size];
+        var child = new int[size];
+        var sibling = new int[size];
+        var entries = new int[size];
+        Array.Fill(entries, None);
+        int count = 1;
+        for (int index = 0; index < table.Length; index++)
+        {
+            string text = table[index].SearchString;
+            int node = 0;
+            for (int read = 0; read < text.Length; read++)
+            {
+                char letter = text[backward ? text.Length - 1 - read : read];
+                int found = child[node];
+                while (found != 0 && letters[found] != letter)
+                    found = sibling[found];
+                if (found == 0)
+                {
+                    found = count++;
+                    letters[found] = letter;
+                    sibling[found] = child[node];
+                    child[node] = found;
+                }
+
+                node = found;
+            }
+
+            entries[node] = index;
+        }
+
+        // Then the same nodes in an order that puts children next to each other.
+        _nodes = new Node[count];
+        _letters = new char[count];
+        var order = new int[count];
+        int next = 1;
+        for (int i = 0; i < count; i++)
+        {
+            int children = next;
+            for (int found = child[order[i]]; found != 0; found = sibling[found])
+            {
+                _letters[next] = letters[found];
+                order[next++] = found;
+            }
+
+            _nodes[i] = new Node(children, next - children, entries[order[i]]);
+        }
+
+        ReadOnlySpan<char> starts = _letters.AsSpan(_nodes[0].Children, _nodes[0].Count);
+        _first = [];
+        if (starts.IsEmpty)
+            return;
+
+        char last = starts[0];
+        _firstLetter = starts[0];
+        foreach (char letter in starts)
+        {
+            _firstLetter = (char)Math.Min(_firstLetter, letter);
+            last = (char)Math.Max(last, letter);
+        }
+
+        _first = new ushort[last - _firstLetter + 1];
+        for (int i = 0; i < starts.Length; i++)
+            _first[starts[i] - _firstLetter] = checked((ushort)(_nodes[0].Children + i));
+    }
+
+    public bool Backward { get; }
+
+    /// <summary>The index of the longest entry that <paramref name="text"/> starts with, or -1.</summary>
+    public int FindForward(ReadOnlySpan<char> text)
+    {
+        int found = _nodes[0].Entry;
+        int node = text.IsEmpty ? 0 : First(text[0]);
+        for (int read = 1; node != 0; read++)
+        {
+            ref readonly Node current = ref _nodes[node];
+            if (current.Entry != None)
+                found = current.Entry;
+            node = read < text.Length ? Next(current, text[read]) : 0;
+        }
+
+        return found;
+    }
+
+    /// <summary>The index of the longest entry that <paramref name="text"/> ends with, or -1.</summary>
+    public int FindBackward(ReadOnlySpan<char> text)
+    {
+        int found = _nodes[0].Entry;
+        int node = text.IsEmpty ? 0 : First(text[^1]);
+        for (int left = text.Length - 2; node != 0; left--)
+        {
+            ref readonly Node current = ref _nodes[node];
+            if (current.Entry != None)
+                found = current.Entry;
+            node = left >= 0 ? Next(current, text[left]) : 0;
+        }
+
+        return found;
+    }
+
+    private int First(char letter)
+    {
+        int index = letter - _firstLetter;
+        return (uint)index < (uint)_first.Length ? _first[index] : 0;
+    }
+
+    private int Next(in Node node, char letter)
+    {
+        int index = _letters.AsSpan(node.Children, node.Count).IndexOf(letter);
+        return index < 0 ? 0 : node.Children + index;
+    }
+
+    /// <summary>A letter of the tree.</summary>
+    /// <param name="Children">Where its children begin.</param>
+    /// <param name="Count">How many children it has.</param>
+    /// <param name="Entry">The entry of the table that ends here, or -1.</param>
+    private readonly record struct Node(int Children, int Count, int Entry);
+}
+
+/// <summary>
+/// Remembers the stems of words that were just seen. A text uses few different words, and running the algorithm takes
+/// far longer than looking a word up. A stem depends on nothing but its word, so this never changes a result.
+/// </summary>
+internal sealed class SnowballRecentStems
+{
+    // Two thirds of the words in an encyclopedia are found with this many, for 256 KB on each thread that stems a lot.
+    internal const int Slots = 4_096;
+
+    // A slot has the two lengths and then the two texts. Longer words are rare, and are not kept.
+    internal const int MaxLength = 15;
+    private const int SlotSize = 2 + (2 * MaxLength);
+
+    // A thread that only prepares a query stems a few words, and does not need the memory.
+    internal const int WordsBeforeUse = 256;
+
+    private char[]? _slots;
+    private int _seen;
+    private int _slot;
+
+    /// <summary>Finds the stem of <paramref name="word"/>, and otherwise the place for <see cref="Keep"/>.</summary>
+    public bool TryFind(ReadOnlySpan<char> word, out ReadOnlySpan<char> stem)
+    {
+        stem = default;
+        _slot = -1;
+        if (word.Length is 0 or > MaxLength || (_slots is null && !Begin()))
+            return false;
+
+        uint hash = (uint)word.Length;
+        foreach (char letter in word)
+            hash = (hash ^ letter) * 0x9E3779B1;
+        _slot = (int)((hash ^ (hash >> 15)) % Slots) * SlotSize;
+        ReadOnlySpan<char> slot = _slots.AsSpan(_slot, SlotSize);
+        if (slot[0] != word.Length || !slot.Slice(2, word.Length).SequenceEqual(word))
+            return false;
+
+        stem = slot.Slice(2 + MaxLength, slot[1]);
+        return true;
+    }
+
+    /// <summary>Keeps the stem of the word that was looked for last, in place of another word.</summary>
+    public void Keep(ReadOnlySpan<char> word, ReadOnlySpan<char> stem)
+    {
+        if (_slot < 0 || stem.Length > MaxLength)
+            return;
+
+        Span<char> slot = _slots.AsSpan(_slot, SlotSize);
+        slot[0] = (char)word.Length;
+        slot[1] = (char)stem.Length;
+        word.CopyTo(slot[2..]);
+        stem.CopyTo(slot[(2 + MaxLength)..]);
+    }
+
+    private bool Begin()
+    {
+        if (++_seen <= WordsBeforeUse)
+            return false;
+        _slots = new char[Slots * SlotSize];
+        return true;
+    }
+}
+
+/// <summary>A group of letters, such as the vowels, with one bit for each letter.</summary>
+internal sealed class SnowballGroup
+{
+    private readonly string _characters;
+    private readonly int _min;
+    private readonly int _max;
+    private readonly ulong[] _bits;
+
+    public SnowballGroup(string characters, int min, int max)
+    {
+        _characters = characters;
+        _min = min;
+        _max = max;
+        _bits = new ulong[((max - min) >> 6) + 1];
+        foreach (char letter in characters)
+        {
+            // The reference runtime checks the range first, so a letter outside it is not in the group.
+            if (letter >= min && letter <= max)
+                _bits[(letter - min) >> 6] |= 1UL << (letter - min);
+        }
+    }
+
+    public bool IsFor(string characters, int min, int max) => ReferenceEquals(_characters, characters) && _min == min && _max == max;
+
+    public bool Contains(char letter)
+    {
+        int index = letter - _min;
+        return (uint)(index >> 6) < (uint)_bits.Length && (_bits[index >> 6] >> index & 1) != 0;
+    }
 }
 
 /// <summary>
