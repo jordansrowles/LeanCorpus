@@ -57,7 +57,7 @@ public sealed class WorkbenchActions(LeanCorpusAdminAccess access)
 
     private static WorkbenchOutcome Outcome<TResponse>(ServiceResult<TResponse> result, JsonTypeInfo<TResponse> response) =>
         result.Failure is not null || result.Value is null
-            ? new WorkbenchOutcome(result.Failure ?? new ApiFailure("empty_response", "The server returned no result."), result.Metadata.RequestId, null)
+            ? new WorkbenchOutcome(result.Failure ?? new ApiFailure(ApiFailureCodes.EmptyResponse, "The server returned no result."), result.Metadata.RequestId, null)
             : new WorkbenchOutcome(null, result.Metadata.RequestId, JsonSerializer.SerializeToElement(result.Value, response));
 
     // The element already carries the contract's names and enum forms; this only indents it.

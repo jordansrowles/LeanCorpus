@@ -202,7 +202,7 @@ public sealed partial class LocalIndexHandle : IAsyncDisposable, IDisposable
         {
             ThrowIfClosing();
             if (!IsUsable)
-                throw new LocalExecutionException(new ApiFailure("index_unusable", "The local index is unusable after a committed-state installation failure."));
+                throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.IndexUnusable, "The local index is unusable after a committed-state installation failure."));
             return new OperationLease(_operationGate, _runtime.EnterPhysicalOperation());
         }
         catch

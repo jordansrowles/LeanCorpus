@@ -14,9 +14,9 @@ REST routes are under /v1:
 
 The full route list is in the Community OpenAPI document. [Search and explain](04-search-and-explain.md) and [Operations, backups and aliases](09-operations-backups-and-aliases.md) describe the request shapes.
 
-The normal REST response is an envelope containing isSuccess, metadata, and either value or failure. Responses include X-Request-ID and X-API-Version: 1. A body that is not valid JSON, or does not match the request contract, is refused with HTTP 400 and `invalid_request`; the message names the JSON path that failed, such as `$.query`.
+A successful REST response is an envelope containing isSuccess, metadata and value. A failed one is a problem document with a stable code; [Errors](11-errors.md) lists every code with its HTTP and gRPC status. Responses include X-Request-ID and X-API-Version: 1. A body that is not valid JSON, or does not match the request contract, is refused with HTTP 400 and `invalid_request`; the message names the JSON path that failed, such as `$.query`.
 
-Deleting an index and changing its schema or settings need confirmation. Send the request; the response is `confirmation_required` (HTTP 400) with the token in `failure.details.confirmationToken`. Send the same request again with that token, in the body's `confirmationToken` or the `X-LeanCorpus-Confirm` header:
+Deleting an index and changing its schema or settings need confirmation. Send the request; the response is `confirmation_required` (HTTP 400) with the token in `details.confirmationToken`. Send the same request again with that token, in the body's `confirmationToken` or the `X-LeanCorpus-Confirm` header:
 
 ~~~bash
 curl -X DELETE http://127.0.0.1:5080/v1/indices/books -H 'Authorization: ApiKey <key>'
@@ -52,7 +52,7 @@ foreach (SearchHit hit in response.Hits)
 
 Every message is typed: queries are a `Query` oneof, and schemas, settings, durability and consistency are protobuf messages and enums. Documents, inspection data, sort values and search-after cursors travel as UTF-8 JSON bytes, so Int64 values stay exact; `DocumentJson` converts them, including with source-generated `JsonTypeInfo` metadata.
 
-A failed call ends with a non-OK gRPC status: for example NotFound for index_not_found, PermissionDenied for forbidden, InvalidArgument for invalid requests and Unimplemented for unsupported Community features. The trailers carry `leancorpus-failure-code`, `leancorpus-retryable` and `leancorpus-request-id`; `LeanCorpusFailure.FromException` reads them. Per-item outcomes, such as a rejected document in a bulk request, are reported in the response rather than failing the call.
+A failed call ends with a non-OK gRPC status: for example NotFound for index_not_found, PermissionDenied for forbidden, InvalidArgument for invalid requests and Unimplemented for unsupported Community features. The trailers carry the code, whether a retry may succeed and the request identifier; `LeanCorpusFailure.FromException` reads them. See [Errors](11-errors.md). Per-item outcomes, such as a rejected document in a bulk request, are reported in the response rather than failing the call.
 
 Two streaming calls cover large reads and writes:
 

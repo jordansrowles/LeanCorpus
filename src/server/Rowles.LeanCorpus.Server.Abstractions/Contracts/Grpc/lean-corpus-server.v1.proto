@@ -3,8 +3,9 @@
 // Applications should use gRPC. Calls authenticate with "authorization: ApiKey <key>" metadata.
 //
 // Errors: a failed call ends with a non-OK gRPC status. The status detail is the human-readable message and the
-// trailers carry "leancorpus-failure-code", "leancorpus-retryable" and "leancorpus-request-id". Per-item outcomes
-// (bulk items, ingest batches) are reported in messages, not as call failures.
+// trailers carry "leancorpus-failure-code", "leancorpus-retryable" and "leancorpus-request-id", and with the code
+// "confirmation_required" also "leancorpus-confirmation-token". Per-item outcomes (bulk items, ingest batches) are
+// reported in messages, not as call failures. New codes can appear: act on the status for one that is not known.
 //
 // Documents, inspection payloads and sort cursors travel as UTF-8 JSON bytes. This keeps Int64 values exact (a
 // protobuf Struct number is a double) and avoids converting documents through Struct.

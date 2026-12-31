@@ -13,7 +13,7 @@ public sealed class LeanCorpusInspectionGrpcService(IInspectionService service) 
     public override async Task<V1.InspectionResponse> Inspect(V1.InspectionRequest request, ServerCallContext context)
     {
         if (!System.Enum.TryParse(request.Resource, ignoreCase: true, out InspectionResource resource) || !System.Enum.IsDefined(resource))
-            throw GrpcContractMapper.ToRpcException(new ApiFailure("invalid_inspection_resource", $"'{request.Resource}' is not an inspection resource."), null);
+            throw GrpcContractMapper.ToRpcException(new ApiFailure(ApiFailureCodes.InvalidInspectionResource, $"'{request.Resource}' is not an inspection resource."), null);
         InspectionRequest contract = new(resource, request.Limit == 0 ? 100 : request.Limit, request.Arguments);
         ServiceResult<InspectionResponse> result = await service.InspectAsync(request.IndexName, contract, context.CancellationToken).ConfigureAwait(false);
         return GrpcContractMapper.ToGrpc(result.Metadata, GrpcContractMapper.Unwrap(result));

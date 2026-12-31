@@ -18,7 +18,8 @@ public sealed partial class LocalServerCore
     /// </summary>
     private ValueTask<OperationStart> BeginAsync(OperationKind operation, string? indexName, string? correlationId, string? idempotencyKey, CancellationToken cancellationToken)
     {
-        string requestId = Guid.NewGuid().ToString("N");
+        string requestId = ServerRequestScope.NewRequestId();
+        ServerRequestScope.Record(requestId);
         long startedTimestamp = Stopwatch.GetTimestamp();
         RequestCounter.Add(1, new KeyValuePair<string, object?>("operation", Enum.IsDefined(operation) ? operation.ToString() : "other"));
         Activity? activity = StartRequestActivity(requestId, operation, indexName);
@@ -31,7 +32,7 @@ public sealed partial class LocalServerCore
         if (!observesLifecycleOnly && !TryEnterOperation())
         {
             OperationContext rejected = new(requestId, operation, CallerIdentity.Anonymous, DateTimeOffset.UtcNow, indexName, correlationId, idempotencyKey);
-            return new OperationStart(this, rejected, new ApiFailure("server_stopping", "The server is stopping and is not accepting new operations."), entered: false, startedTimestamp, activity);
+            return new OperationStart(this, rejected, new ApiFailure(ApiFailureCodes.ServerStopping, "The server is stopping and is not accepting new operations."), entered: false, startedTimestamp, activity);
         }
 
         AuthenticationResult authentication;
@@ -49,7 +50,7 @@ public sealed partial class LocalServerCore
         CallerIdentity caller = authentication.Caller ?? CallerIdentity.Anonymous;
         OperationContext context = new(requestId, operation, caller, DateTimeOffset.UtcNow, indexName, correlationId, idempotencyKey);
         return authentication.FailureReason is { Length: > 0 } reason
-            ? new OperationStart(this, context, new ApiFailure("unauthenticated", reason), !observesLifecycleOnly, startedTimestamp, activity)
+            ? new OperationStart(this, context, new ApiFailure(ApiFailureCodes.Unauthenticated, reason), !observesLifecycleOnly, startedTimestamp, activity)
             : new OperationStart(this, context, null, !observesLifecycleOnly, startedTimestamp, activity);
     }
 
@@ -126,8 +127,8 @@ public sealed partial class LocalServerCore
         if (decision.IsAllowed)
             return null;
         ApiFailure failure = context.Caller.IsAuthenticated
-            ? new ApiFailure("forbidden", "The caller is not authorised to perform this operation.")
-            : new ApiFailure("unauthenticated", "Authentication is required for this operation.");
+            ? new ApiFailure(ApiFailureCodes.Forbidden, "The caller is not authorised to perform this operation.")
+            : new ApiFailure(ApiFailureCodes.Unauthenticated, "Authentication is required for this operation.");
         // Denials are always audited so that probing and privilege errors are visible to administrators.
         await PublishAuditAsync(context, false, failure.Code, cancellationToken).ConfigureAwait(false);
         return failure;
@@ -143,7 +144,7 @@ public sealed partial class LocalServerCore
     private async ValueTask<ApiFailure?> RequireLocalFeatureAsync(CancellationToken cancellationToken)
     {
         EntitlementDecision entitlement = await _ports.Entitlements.EvaluateAsync(ServerFeature.LocalServer, cancellationToken).ConfigureAwait(false);
-        return entitlement.IsAllowed ? null : new ApiFailure("feature_unavailable", entitlement.Reason ?? "The local server feature is unavailable.");
+        return entitlement.IsAllowed ? null : new ApiFailure(ApiFailureCodes.FeatureUnavailable, entitlement.Reason ?? "The local server feature is unavailable.");
     }
 
     private async ValueTask PublishAuditAsync(OperationContext context, bool success, string? failureCode, CancellationToken cancellationToken) =>
@@ -161,6 +162,14 @@ public sealed partial class LocalServerCore
     {
         MarkRequestFailed(context.RequestId, failure.Code);
         return ServiceResult<T>.Failed(Metadata(context), failure);
+    }
+
+    /// <summary>Audits and answers a request the storage failed, and reports the cause for the server log.</summary>
+    private async ValueTask<ServiceResult<T>> StorageFailedAsync<T>(OperationContext context, Exception exception, CancellationToken cancellationToken)
+    {
+        ReportFault(new Diagnostics.ServerFault(context.RequestId, null, context.Operation, exception));
+        await PublishAuditAsync(context, false, StorageError, cancellationToken).ConfigureAwait(false);
+        return Failure<T>(context, Diagnostics.StorageFailure.From(exception));
     }
 
     private sealed class OperationStart(LocalServerCore owner, OperationContext context, ApiFailure? failure, bool entered, long startedTimestamp, Activity? activity) : IDisposable

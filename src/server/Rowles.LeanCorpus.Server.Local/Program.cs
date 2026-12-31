@@ -53,9 +53,9 @@ builder.Services
         options.BootstrapPasswordFile = options.BootstrapPasswordFile is { } file ? FromContentRoot(file) : null;
     })
     .AddLeanCorpusStudio();
-// Throw on malformed requests so the exception handler can answer them with the standard failure envelope.
+// Throw on malformed requests so the exception handler can answer them with the standard problem.
 builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
-builder.Services.AddGrpc();
+builder.Services.AddLeanCorpusServerGrpc();
 builder.Services.AddRequestDecompression();
 builder.Services.AddResponseCompression(options =>
 {
@@ -75,7 +75,7 @@ string[] effectiveListeners = hostOwnsListeners
 // Refuse plain HTTP beyond loopback before binding. SecurityBootstrapService re-checks the bound addresses after start.
 ListenerExposureGuard.Validate(effectiveListeners, application.Services.GetRequiredService<LeanCorpusSecurityOptions>().AllowInsecureHttp);
 
-application.UseExceptionHandler();
+application.UseLeanCorpusServerFailures();
 application.UseRequestDecompression();
 application.UseResponseCompression();
 application.UseStaticFiles();

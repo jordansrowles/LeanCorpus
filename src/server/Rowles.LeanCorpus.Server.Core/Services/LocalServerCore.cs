@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
@@ -15,8 +16,8 @@ namespace Rowles.LeanCorpus.Server.Core.Services;
 /// <summary>Implements the transport-neutral Community Server operations.</summary>
 public sealed partial class LocalServerCore : IIndexService, IHealthService, IDocumentService, ISearchService, IScanService, IInspectionService, IIndexMaintenanceService, IOperationService, IDiagnosticsService, IDisposable
 {
-    private const string StorageError = "storage_error";
-    private const string IndexNotFound = "index_not_found";
+    private const string StorageError = ApiFailureCodes.StorageError;
+    private const string IndexNotFound = ApiFailureCodes.IndexNotFound;
     private const string IndexNotFoundMessage = "The index does not exist.";
 
     private static readonly ActivitySource ActivitySource = new(ServerTelemetryIdentity.ActivitySourceName, ServerTelemetryIdentity.Version);
@@ -39,6 +40,7 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
     private readonly SearchDiagnostics _diagnostics;
     private readonly ServerTelemetry _telemetry;
     private readonly ConcurrentDictionary<string, Activity> _requestActivities = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<LocalIndexExecutor.LocalScanCursor, byte> _scans = new();
     private int _openScans;
     private int _activeOperations;
     private int _draining;
@@ -49,6 +51,7 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
         _registry = registry;
         _telemetry = telemetry;
         _operations = operations;
+        _operations.Faulted = ReportFault;
         _options = options;
         _ports = ports;
         _executor = executor;
@@ -133,6 +136,12 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
             // and keeps every index open, so a retried disposal waits for the same work instead of racing it.
             _operations.Shutdown(_options.ShutdownTimeout);
             _operations.Dispose();
+            // No request is left to close a scan its caller still holds, and an open one would keep its index open.
+            foreach (LocalIndexExecutor.LocalScanCursor scan in _scans.Keys)
+            {
+                if (!scan.TryStop(_options.ShutdownTimeout))
+                    throw new TimeoutException("Server shutdown is still waiting for a scan to finish reading a batch. Physical ownership is retained; retry disposal.");
+            }
             _sessions.Dispose();
             _registry.Dispose();
             // Telemetry stops last, after every index has closed; disposing records nothing, so a restart restores the switch.
@@ -142,6 +151,24 @@ public sealed partial class LocalServerCore : IIndexService, IHealthService, IDo
     }
 
     internal ServerTelemetry TelemetryForTesting => _telemetry;
+
+    /// <summary>
+    /// Raised with the cause of a storage failure or a failed operation, which callers are not told. Hosts log it.
+    /// Handlers run on the failing request or operation, and what they throw is ignored.
+    /// </summary>
+    public event Action<ServerFault>? Faulted;
+
+    private void ReportFault(ServerFault fault)
+    {
+        try
+        {
+            Faulted?.Invoke(fault);
+        }
+        catch (Exception)
+        {
+            // Reporting a failure must not replace the answer to it.
+        }
+    }
 
     /// <summary>
     /// Why the recorded telemetry switch was ignored when the server opened, or <see langword="null"/>. Collection then

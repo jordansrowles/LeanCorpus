@@ -118,21 +118,21 @@ internal sealed class LocalIndexRegistry : IDisposable
                 foreach ((bool add, string alias, string indexName) in actions)
                 {
                     if (!IndexName.IsValid(alias))
-                        return ("invalid_alias", $"Alias '{alias}' may contain only ASCII letters, digits, underscores, and hyphens.");
+                        return (ApiFailureCodes.InvalidAlias, $"Alias '{alias}' may contain only ASCII letters, digits, underscores, and hyphens.");
                     if (add)
                     {
                         if (_entries.ContainsKey(alias) || _reserved.Contains(alias))
-                            return ("alias_conflict", $"'{alias}' is the name of an index.");
+                            return (ApiFailureCodes.AliasConflict, $"'{alias}' is the name of an index.");
                         if (!_entries.ContainsKey(indexName))
-                            return ("index_not_found", $"Index '{indexName}' does not exist. Aliases point at index names, not at other aliases.");
+                            return (ApiFailureCodes.IndexNotFound, $"Index '{indexName}' does not exist. Aliases point at index names, not at other aliases.");
                         if (next.TryGetValue(alias, out string? current) && current != indexName)
-                            return ("alias_conflict", $"Alias '{alias}' points at '{current}'. Remove it from '{current}' earlier in the same request to swap it.");
+                            return (ApiFailureCodes.AliasConflict, $"Alias '{alias}' points at '{current}'. Remove it from '{current}' earlier in the same request to swap it.");
                         next[alias] = indexName;
                     }
                     else
                     {
                         if (!next.TryGetValue(alias, out string? current) || current != indexName)
-                            return ("alias_not_found", $"Alias '{alias}' does not point at '{indexName}'.");
+                            return (ApiFailureCodes.AliasNotFound, $"Alias '{alias}' does not point at '{indexName}'.");
                         next.Remove(alias);
                     }
                 }
@@ -392,7 +392,7 @@ internal sealed class LocalIndexRegistry : IDisposable
 
             IndexRegistration previous = entry.Registration;
             if (!string.Equals(previous.SchemaHash, expectedSchemaHash, StringComparison.Ordinal))
-                throw new LocalExecutionException(new ApiFailure("schema_incompatible", "The schema changed while this change was checked. Read the current schema and send the change again."));
+                throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.SchemaIncompatible, "The schema changed while this change was checked. Read the current schema and send the change again."));
             await entry.Handle.ReplaceSchemaAsync(schema, schemaHash, cancellationToken).ConfigureAwait(false);
             lock (_entries)
                 entry.Registration = previous with { Schema = schema, SchemaHash = schemaHash };

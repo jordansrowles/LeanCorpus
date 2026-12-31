@@ -36,7 +36,7 @@ The reference host reads `LeanCorpus:Listeners` and `LeanCorpus:GrpcListeners`, 
 
 ## Health and readiness
 
-Liveness is GET /v1/health; readiness is GET /v1/ready. Both return the normal metadata envelope and include request ID and API version headers.
+Liveness is GET /v1/health; readiness is GET /v1/ready. Both return the normal envelope and include request ID and API version headers.
 
 Health reports healthy, degraded, unhealthy or draining. It includes each index's mode, visible and durable generations, pending operations, commit failures and installation state. A failed commit or installation that leaves the last committed reader usable is degraded. An unrecoverable rollback is unhealthy.
 
@@ -52,7 +52,8 @@ Shutdown rejects new operations and waits for admitted requests before closing
 physical indexes. If `ShutdownTimeout` expires, disposal throws a timeout and
 retains the physical owners in the draining state. Finish or cancel the admitted
 requests, then retry disposal. A timeout does not mean the index files are free
-to rename or remove.
+to rename or remove. Scans that are still open end with `scan_expired` once the
+batch they are reading is finished, whether or not their callers closed them.
 
 Search leases and committed snapshot leases must be disposed before their
 physical runtime can close. Executing commit-timer callbacks are joined, and

@@ -34,6 +34,13 @@ internal sealed class LeanCorpusServerCoreHost(
         // Engine settings come from LeanCorpus:Defaults when LeanCorpus.Options is registered; code-set profiles win.
         configured.EngineProfile ??= engineSettings.Value.CreateProfile(LeanCorpusConfigurationProfile.CaptureProcessDefaults());
         LocalServerCore core = await LocalServerCore.OpenAsync(configured, ports, indexes, cancellationToken).ConfigureAwait(false);
+        core.Faulted += fault =>
+        {
+            if (fault.OperationId is null)
+                logger.LogError(fault.Exception, "{Operation} request {RequestId} failed.", fault.Operation, fault.RequestId);
+            else
+                logger.LogError(fault.Exception, "Operation {OperationId}, started by request {RequestId}, failed.", fault.OperationId, fault.RequestId);
+        };
         lock (_gate)
             _core = core;
         if (core.TelemetryStateWarning is { } warning)

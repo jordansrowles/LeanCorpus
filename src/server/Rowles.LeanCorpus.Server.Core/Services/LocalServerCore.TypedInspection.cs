@@ -66,7 +66,7 @@ public sealed partial class LocalServerCore
             {
                 first = UpperBound(window, after);
                 if (first == window.Count && window.Count == TermsWindow)
-                    throw new LocalExecutionException(new ApiFailure("inspection_window_exceeded", $"Term listings read at most {TermsWindow} terms; add or lengthen a prefix to continue past '{after}'."));
+                    throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.InspectionWindowExceeded, $"Term listings read at most {TermsWindow} terms; add or lengthen a prefix to continue past '{after}'."));
             }
             InspectedTerm[] page = window.Skip(first).Take(request.Limit).Select(term => new InspectedTerm(term.Term, term.DocumentFrequency, term.TotalTermFrequency)).ToArray();
             bool more = first + page.Length < window.Count || window.Count == TermsWindow;
@@ -85,7 +85,7 @@ public sealed partial class LocalServerCore
         if (InvertedField(entry!, request.Field) is { } fieldFailure)
             return Failure<PostingsInspectionResponse>(start.Context, fieldFailure);
         if (request.Term is null)
-            return Failure<PostingsInspectionResponse>(start.Context, new ApiFailure("invalid_inspection_request", "A term is required."));
+            return Failure<PostingsInspectionResponse>(start.Context, new ApiFailure(ApiFailureCodes.InvalidInspectionRequest, "A term is required."));
         return await InspectAsync(start, entry!, inspector =>
         {
             // Postings come back in document order, so read growing windows until the page past the cursor is full.
@@ -124,7 +124,7 @@ public sealed partial class LocalServerCore
         {
             IReadOnlyList<IndexInspectionPosting> match = inspector.GetPostings(ServerDocumentMapper.DocumentIdField, documentId, 1);
             if (match.Count == 0)
-                throw new LocalExecutionException(new ApiFailure("document_not_found", "The document is not in the latest commit."));
+                throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.DocumentNotFound, "The document is not in the latest commit."));
             IndexInspectionDocument document = inspector.GetDocument(match[0].DocumentId);
             int limit = _options.MaximumInspectionValueLength;
             bool truncated = false;
@@ -219,12 +219,12 @@ public sealed partial class LocalServerCore
         if (await AuthoriseAsync(start.Context, EndpointAccess.Administrative, cancellationToken).ConfigureAwait(false) is { } failure)
             return (failure, null);
         if (limit < 1 || limit > _options.MaximumInspectionItems)
-            return (new ApiFailure("invalid_inspection_limit", "The inspection limit is outside the configured bounds."), null);
+            return (new ApiFailure(ApiFailureCodes.InvalidInspectionLimit, "The inspection limit is outside the configured bounds."), null);
         InspectionDecision decision = await _ports.Inspection.EvaluateAsync(start.Context, new InspectionRequest(resource, limit), cancellationToken).ConfigureAwait(false);
         if (!decision.IsAllowed)
-            return (new ApiFailure("inspection_denied", decision.Reason ?? "The inspection request is not allowed."), null);
+            return (new ApiFailure(ApiFailureCodes.InspectionDenied, decision.Reason ?? "The inspection request is not allowed."), null);
         if (limit > decision.MaximumLimit)
-            return (new ApiFailure("invalid_inspection_limit", "The inspection limit is above what the inspection policy allows."), null);
+            return (new ApiFailure(ApiFailureCodes.InvalidInspectionLimit, "The inspection limit is above what the inspection policy allows."), null);
         return TryGetEntry(indexName, out IndexRuntimeEntry? entry)
             ? (null, entry)
             : (new ApiFailure(IndexNotFound, IndexNotFoundMessage), null);
@@ -245,7 +245,7 @@ public sealed partial class LocalServerCore
         }
         catch (Exception exception) when (exception is IOException or ObjectDisposedException)
         {
-            return Failure<T>(start.Context, new ApiFailure("inspection_unavailable", "The index changed or closed while it was being inspected. Retry.", true));
+            return Failure<T>(start.Context, new ApiFailure(ApiFailureCodes.InspectionUnavailable, "The index changed or closed while it was being inspected. Retry.", true));
         }
         await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
         return Success(start.Context, value);
@@ -260,7 +260,7 @@ public sealed partial class LocalServerCore
             && entry.Runtime.Schema.Fields.TryGetValue(field, out CompiledFieldDefinition? definition)
             && definition.Source is { Indexed: true, Type: IndexFieldType.Text or IndexFieldType.Keyword or IndexFieldType.Boolean }
             ? null
-            : new ApiFailure("invalid_inspection_field", $"Field '{field}' has no inspectable terms; use an indexed text, keyword or boolean field, or _id.");
+            : new ApiFailure(ApiFailureCodes.InvalidInspectionField, $"Field '{field}' has no inspectable terms; use an indexed text, keyword or boolean field, or _id.");
     }
 
     /// <summary>The index of the first term after <paramref name="after"/> in an ordinally sorted list.</summary>

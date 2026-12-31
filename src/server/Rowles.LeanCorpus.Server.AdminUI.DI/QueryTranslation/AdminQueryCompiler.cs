@@ -13,7 +13,7 @@ namespace Rowles.LeanCorpus.Server.AdminUI.DependencyInjection.QueryTranslation;
 /// </summary>
 internal sealed class AdminQueryCompiler(LeanCorpusIndexAdminOptions options)
 {
-    private const string Unavailable = "feature_unavailable";
+    private const string Unavailable = ApiFailureCodes.FeatureUnavailable;
     private readonly LeanCorpusIndexAdminOptions _options = options;
 
     /// <summary>Compiles the query subset that needs no schema, or returns why it cannot.</summary>
@@ -30,7 +30,7 @@ internal sealed class AdminQueryCompiler(LeanCorpusIndexAdminOptions options)
         }
         catch (QueryParseException exception)
         {
-            string code = exception.IsLimitExceeded ? "query_too_complex" : "invalid_query";
+            string code = exception.IsLimitExceeded ? ApiFailureCodes.QueryTooComplex : ApiFailureCodes.InvalidQuery;
             return (null, new ApiFailure(code, exception.Message));
         }
     }
@@ -38,9 +38,9 @@ internal sealed class AdminQueryCompiler(LeanCorpusIndexAdminOptions options)
     private Query Compile(QueryDefinition? definition, int depth, ref int clauses)
     {
         if (definition is null)
-            throw new QueryCompileException("invalid_query", "A query is required.");
+            throw new QueryCompileException(ApiFailureCodes.InvalidQuery, "A query is required.");
         if (depth > _options.MaximumQueryDepth || ++clauses > _options.MaximumQueryClauses)
-            throw new QueryCompileException("query_too_complex", $"Queries may nest {_options.MaximumQueryDepth} levels and contain {_options.MaximumQueryClauses} clauses.");
+            throw new QueryCompileException(ApiFailureCodes.QueryTooComplex, $"Queries may nest {_options.MaximumQueryDepth} levels and contain {_options.MaximumQueryClauses} clauses.");
         switch (definition)
         {
             case MatchAllQueryDefinition:
@@ -52,13 +52,13 @@ internal sealed class AdminQueryCompiler(LeanCorpusIndexAdminOptions options)
             case TermsQueryDefinition terms when terms.Values is { Count: > 0 }:
                 clauses += terms.Values.Count;
                 if (clauses > _options.MaximumQueryClauses)
-                    throw new QueryCompileException("query_too_complex", $"Queries may contain {_options.MaximumQueryClauses} clauses.");
+                    throw new QueryCompileException(ApiFailureCodes.QueryTooComplex, $"Queries may contain {_options.MaximumQueryClauses} clauses.");
                 return new TermInSetQuery(RequireField(terms.Field), terms.Values.Distinct(StringComparer.Ordinal));
             case PrefixQueryDefinition prefix:
                 return new PrefixQuery(RequireField(prefix.Field), prefix.Prefix ?? string.Empty);
             case QueryStringDefinition text:
                 string field = text.DefaultField ?? _options.DefaultSearchField
-                    ?? throw new QueryCompileException("invalid_query", "Name a default field in the query string, or configure DefaultSearchField.");
+                    ?? throw new QueryCompileException(ApiFailureCodes.InvalidQuery, "Name a default field in the query string, or configure DefaultSearchField.");
                 return ParseQueryString(field, text.Text ?? string.Empty, depth, ref clauses);
             case BooleanQueryDefinition boolean:
                 BooleanQuery.Builder builder = new();
@@ -68,7 +68,7 @@ internal sealed class AdminQueryCompiler(LeanCorpusIndexAdminOptions options)
                 if (boolean.MinimumShouldMatch is int minimum)
                 {
                     if (minimum < 0)
-                        throw new QueryCompileException("invalid_query", "MinimumShouldMatch cannot be negative.");
+                        throw new QueryCompileException(ApiFailureCodes.InvalidQuery, "MinimumShouldMatch cannot be negative.");
                     builder.SetMinimumNumberShouldMatch(minimum);
                 }
                 return builder.Build();
@@ -97,7 +97,7 @@ internal sealed class AdminQueryCompiler(LeanCorpusIndexAdminOptions options)
         (int parsedClauses, int parsedDepth) = Measure(parsed);
         clauses += parsedClauses - 1;
         if (clauses > _options.MaximumQueryClauses || depth + parsedDepth - 1 > _options.MaximumQueryDepth)
-            throw new QueryCompileException("query_too_complex", $"Queries may nest {_options.MaximumQueryDepth} levels and contain {_options.MaximumQueryClauses} clauses.");
+            throw new QueryCompileException(ApiFailureCodes.QueryTooComplex, $"Queries may nest {_options.MaximumQueryDepth} levels and contain {_options.MaximumQueryClauses} clauses.");
         return parsed;
     }
 
@@ -129,7 +129,7 @@ internal sealed class AdminQueryCompiler(LeanCorpusIndexAdminOptions options)
     }
 
     private static string RequireField(string? field) =>
-        string.IsNullOrWhiteSpace(field) ? throw new QueryCompileException("invalid_query", "The query needs a field.") : field;
+        string.IsNullOrWhiteSpace(field) ? throw new QueryCompileException(ApiFailureCodes.InvalidQuery, "The query needs a field.") : field;
 
     private sealed class QueryCompileException(string code, string message) : Exception(message)
     {

@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -12,7 +13,7 @@ namespace Rowles.LeanCorpus.Server.Core.Runtime;
 /// <summary>Maps Community JSON documents using the persisted index schema.</summary>
 internal static class ServerDocumentMapper
 {
-    private const string SchemaValidation = "schema_validation";
+    private const string SchemaValidation = ApiFailureCodes.SchemaValidation;
 
     internal const string DocumentIdField = "_id";
     internal const string RawDocumentField = "_raw";
@@ -31,20 +32,20 @@ internal static class ServerDocumentMapper
         code = string.Empty;
         message = string.Empty;
         if (string.IsNullOrWhiteSpace(documentId))
-            return Fail("invalid_document_id", "Document IDs are required.", out code, out message);
+            return Fail(ApiFailureCodes.InvalidDocumentId, "Document IDs are required.", out code, out message);
         if (document.ValueKind != JsonValueKind.Object)
-            return Fail("invalid_document", "Documents must be JSON objects.", out code, out message);
+            return Fail(ApiFailureCodes.InvalidDocument, "Documents must be JSON objects.", out code, out message);
         if (Encoding.UTF8.GetByteCount(document.GetRawText()) > maximumDocumentBytes)
-            return Fail("document_too_large", "The document exceeds the configured size limit.", out code, out message);
+            return Fail(ApiFailureCodes.DocumentTooLarge, "The document exceeds the configured size limit.", out code, out message);
 
         LeanDocument mapped = new();
         mapped.Add(new StringField(DocumentIdField, documentId));
         foreach (JsonProperty property in document.EnumerateObject())
         {
             if (!TryGetName(property, out string name))
-                return Fail("invalid_document", "A field name is not valid Unicode text.", out code, out message);
+                return Fail(ApiFailureCodes.InvalidDocument, "A field name is not valid Unicode text.", out code, out message);
             if (!schema.Fields.TryGetValue(name, out CompiledFieldDefinition? field))
-                return Fail("unknown_field", $"Field '{name}' is not present in the index schema.", out code, out message);
+                return Fail(ApiFailureCodes.UnknownField, $"Field '{name}' is not present in the index schema.", out code, out message);
             if (!TryMapValue(mapped, name, property.Value, field, maximumShapePoints, out code, out message))
                 return false;
         }
@@ -78,7 +79,7 @@ internal static class ServerDocumentMapper
         if (value.ValueKind == JsonValueKind.Array && field.Source.Type is not (ServerFieldType.Vector or ServerFieldType.GeoPoint))
         {
             if (!field.Source.MultiValued)
-                return Fail("multi_value_not_allowed", $"Field '{name}' does not accept arrays.", out code, out message);
+                return Fail(ApiFailureCodes.MultiValueNotAllowed, $"Field '{name}' does not accept arrays.", out code, out message);
             foreach (JsonElement item in value.EnumerateArray())
             {
                 if (!TryMapScalar(target, name, item, field, maximumShapePoints, out code, out message))

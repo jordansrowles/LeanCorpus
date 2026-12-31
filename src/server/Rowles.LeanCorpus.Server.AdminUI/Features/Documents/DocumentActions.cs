@@ -28,7 +28,7 @@ public sealed class DocumentActions(LeanCorpusAdminAccess access, IDocumentServi
     /// <summary>Reads one document by its identifier.</summary>
     public ValueTask<ServiceResult<DocumentResponse>> GetAsync(string indexName, string documentId, CancellationToken cancellationToken = default) =>
         string.IsNullOrWhiteSpace(documentId)
-            ? ValueTask.FromResult(AdminResults.Invalid<DocumentResponse>("invalid_request", "Enter a document identifier."))
+            ? ValueTask.FromResult(AdminResults.Invalid<DocumentResponse>(ApiFailureCodes.InvalidRequest, "Enter a document identifier."))
             : access.RunAsync(AdminPermission.View, token => documents.GetAsync(indexName, documentId, token), cancellationToken);
 
     /// <summary>Indexes or replaces one JSON document.</summary>
@@ -49,7 +49,7 @@ public sealed class DocumentActions(LeanCorpusAdminAccess access, IDocumentServi
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(documentId))
-            return ValueTask.FromResult(AdminResults.Invalid<BulkDocumentsResponse>("invalid_request", "Enter a document identifier."));
+            return ValueTask.FromResult(AdminResults.Invalid<BulkDocumentsResponse>(ApiFailureCodes.InvalidRequest, "Enter a document identifier."));
         if (!AdminResults.TryParseObject(documentJson, "document", out JsonElement document, out ApiFailure? invalid))
             return ValueTask.FromResult(AdminResults.Invalid<BulkDocumentsResponse>(invalid!));
         BulkDocumentsRequest request = new(indexName, [new BulkDocumentOperation(DocumentOperationKind.Index, documentId, document)], refresh, idempotencyKey, durability);
@@ -60,7 +60,7 @@ public sealed class DocumentActions(LeanCorpusAdminAccess access, IDocumentServi
     public ValueTask<ServiceResult<BulkDocumentsResponse>> DeleteAsync(string indexName, string documentId, bool refresh, string idempotencyKey, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(documentId))
-            return ValueTask.FromResult(AdminResults.Invalid<BulkDocumentsResponse>("invalid_request", "Enter a document identifier."));
+            return ValueTask.FromResult(AdminResults.Invalid<BulkDocumentsResponse>(ApiFailureCodes.InvalidRequest, "Enter a document identifier."));
         BulkDocumentsRequest request = new(indexName, [new BulkDocumentOperation(DocumentOperationKind.Delete, documentId)], refresh, idempotencyKey);
         return access.RunAsync(AdminPermission.Operate, token => documents.BulkAsync(request, token), cancellationToken);
     }

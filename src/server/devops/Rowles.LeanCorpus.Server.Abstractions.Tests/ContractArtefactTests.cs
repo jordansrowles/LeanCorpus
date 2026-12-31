@@ -28,6 +28,19 @@ public sealed class ContractArtefactTests
         Assert.Contains("LocalFsync", schemas.GetProperty("BulkDocumentsRequest").GetProperty("properties").GetProperty("durability").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
     }
 
+    [Theory]
+    [InlineData("lean-corpus-server.v1.openapi.json")]
+    [InlineData("lean-corpus-server.community.v1.openapi.json")]
+    public void EveryOperationDeclaresTheProblemAnswer(string file)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Contracts", "OpenApi", file)));
+
+        Assert.All(document.RootElement.GetProperty("paths").EnumerateObject().SelectMany(static path => path.Value.EnumerateObject()), static operation =>
+            Assert.Equal("#/components/responses/Failure", operation.Value.GetProperty("responses").GetProperty("default").GetProperty("$ref").GetString()));
+        JsonElement components = document.RootElement.GetProperty("components");
+        Assert.Equal("#/components/schemas/Problem", components.GetProperty("responses").GetProperty("Failure").GetProperty("content").GetProperty("application/problem+json").GetProperty("schema").GetProperty("$ref").GetString());
+    }
+
     [Fact]
     public void ProtobufContractDeclaresTheCustomerServices()
     {

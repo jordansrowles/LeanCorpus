@@ -18,7 +18,7 @@ public sealed partial class LeanCorpusIndexAdminServices
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Size < 1 || request.Size > _options.MaximumResults)
-            return Failed<SearchResponse>(new ApiFailure("invalid_search_request", $"The result size must be between 1 and {_options.MaximumResults}."));
+            return Failed<SearchResponse>(new ApiFailure(ApiFailureCodes.InvalidSearchRequest, $"The result size must be between 1 and {_options.MaximumResults}."));
         if (request.Sort is { Count: > 0 } || request.SearchAfter is not null || request.Facets is { Count: > 0 } || request.Aggregations is { Count: > 0 }
             || request.Collapse is not null || request.Rescore is not null || request.SessionId is not null || request.IncludeHighlights || request.Highlight is not null)
             return Failed<SearchResponse>(new ApiFailure(Unavailable, "Code-registered indexes support relevance-ordered searches only: no sorting, paging cursors, facets, aggregations, collapse, rescoring, sessions or highlights."));
@@ -71,7 +71,7 @@ public sealed partial class LeanCorpusIndexAdminServices
             return Failed<ExplainResponse>(failure);
         using SearcherLease lease = index!.AcquireSearcher();
         if (FindDocument(lease, request.DocumentId) is not int document)
-            return Failed<ExplainResponse>(new ApiFailure("document_not_found", "No document has that identifier."));
+            return Failed<ExplainResponse>(new ApiFailure(ApiFailureCodes.DocumentNotFound, "No document has that identifier."));
         Explanation? explanation = lease.Searcher.Explain(new TermQuery(term.Field, term.Value), document);
         return Success(explanation is null ? new ExplainResponse(false, null, "The query does not match the document.") : ToExplainResponse(explanation));
     }

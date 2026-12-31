@@ -41,7 +41,7 @@ public sealed partial class LocalServerCore
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
             return Failure<RankEvaluationResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         if (ValidateRankEvaluation(request) is { } invalid)
-            return Failure<RankEvaluationResponse>(start.Context, new ApiFailure("invalid_rank_evaluation_request", invalid));
+            return Failure<RankEvaluationResponse>(start.Context, new ApiFailure(ApiFailureCodes.InvalidRankEvaluationRequest, invalid));
 
         List<RankEvaluationQueryResult> details = new(request.Requests.Count);
         foreach (RatedQuery rated in request.Requests)
@@ -57,7 +57,7 @@ public sealed partial class LocalServerCore
             }
             catch (Rowles.LeanCorpus.Search.QueryExpansionLimitException exception)
             {
-                details.Add(new RankEvaluationQueryResult(rated.Id, 0, [], new ApiFailure("query_too_complex", exception.Message)));
+                details.Add(new RankEvaluationQueryResult(rated.Id, 0, [], new ApiFailure(ApiFailureCodes.QueryTooComplex, exception.Message)));
             }
         }
         double[] scored = details.Where(detail => detail.Failure is null).Select(detail => detail.Score).ToArray();

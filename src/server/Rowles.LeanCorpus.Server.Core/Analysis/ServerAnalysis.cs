@@ -96,7 +96,7 @@ internal static class ServerAnalysis
     private static AnalysedTerm[] Map(TokenCollector collector) =>
         collector.Tokens.Select(token => new AnalysedTerm(token.Term, token.Position, token.StartOffset, token.EndOffset, token.Type, token.PositionLength)).ToArray();
 
-    private static LocalExecutionException Invalid(string message) => new(new ApiFailure("invalid_analyse_request", message));
+    private static LocalExecutionException Invalid(string message) => new(new ApiFailure(ApiFailureCodes.InvalidAnalyseRequest, message));
 
     private sealed record NamedChain(string Name, AnalysisDefinition Definition);
 }

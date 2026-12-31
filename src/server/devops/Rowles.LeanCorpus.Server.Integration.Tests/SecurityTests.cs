@@ -28,7 +28,7 @@ public sealed class SecurityTests
         await SendAsync(anonymous, HttpMethod.Get, "/v1/ready", null, HttpStatusCode.OK);
 
         using JsonDocument list = await SendAsync(anonymous, HttpMethod.Get, "/v1/indices", null, HttpStatusCode.Unauthorized);
-        Assert.Equal("unauthenticated", list.RootElement.GetProperty("failure").GetProperty("code").GetString());
+        Assert.Equal("unauthenticated", list.RootElement.GetProperty("code").GetString());
         await SendAsync(anonymous, HttpMethod.Post, "/v1/indices/secret-index/search", new { query = new { kind = "term", field = "isbn", value = "x" } }, HttpStatusCode.Unauthorized);
 
         using HttpClient forged = host.CreateHttpClient();
@@ -48,7 +48,7 @@ public sealed class SecurityTests
         using HttpClient administrator = host.CreateHttpClient(LeanCorpusRoles.Administrator);
 
         using JsonDocument denied = await SendAsync(viewer, HttpMethod.Put, "/v1/indices/books", CreateIndexPayload("books"), HttpStatusCode.Forbidden);
-        Assert.Equal("forbidden", denied.RootElement.GetProperty("failure").GetProperty("code").GetString());
+        Assert.Equal("forbidden", denied.RootElement.GetProperty("code").GetString());
         await SendAsync(@operator, HttpMethod.Put, "/v1/indices/books", CreateIndexPayload("books"), HttpStatusCode.Forbidden);
         await SendAsync(administrator, HttpMethod.Put, "/v1/indices/books", CreateIndexPayload("books"), HttpStatusCode.OK);
 

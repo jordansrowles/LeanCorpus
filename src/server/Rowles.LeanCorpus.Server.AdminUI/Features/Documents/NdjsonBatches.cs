@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Server.Abstractions.Serialisation;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -57,7 +58,7 @@ public static class NdjsonBatches
             }
             if (damaged)
             {
-                yield return (null, new ApiFailure("invalid_request", $"The file is not valid UTF-8, somewhere after line {lineNumber}."));
+                yield return (null, new ApiFailure(ApiFailureCodes.InvalidRequest, $"The file is not valid UTF-8, somewhere after line {lineNumber}."));
                 yield break;
             }
             if (next is not { } line)
@@ -65,7 +66,7 @@ public static class NdjsonBatches
             lineNumber++;
             if (line.TooLong)
             {
-                yield return (null, new ApiFailure("invalid_request", $"Line {lineNumber} is longer than {MaximumLineCharacters:N0} characters."));
+                yield return (null, new ApiFailure(ApiFailureCodes.InvalidRequest, $"Line {lineNumber} is longer than {MaximumLineCharacters:N0} characters."));
                 yield break;
             }
             if (string.IsNullOrWhiteSpace(line.Text))
@@ -98,7 +99,7 @@ public static class NdjsonBatches
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {
-                failure = new ApiFailure("invalid_request", $"Line {lineNumber} is not a JSON object.");
+                failure = new ApiFailure(ApiFailureCodes.InvalidRequest, $"Line {lineNumber} is not a JSON object.");
                 return false;
             }
             string? identifier = root.TryGetProperty(identifierField, out JsonElement id) ? id.ValueKind switch
@@ -109,7 +110,7 @@ public static class NdjsonBatches
             } : null;
             if (string.IsNullOrWhiteSpace(identifier))
             {
-                failure = new ApiFailure("invalid_request", $"Line {lineNumber} has no '{identifierField}' text or number to use as the document identifier.");
+                failure = new ApiFailure(ApiFailureCodes.InvalidRequest, $"Line {lineNumber} has no '{identifierField}' text or number to use as the document identifier.");
                 return false;
             }
             operation = new BulkDocumentOperation(DocumentOperationKind.Index, identifier, root.Clone());
@@ -117,7 +118,7 @@ public static class NdjsonBatches
         }
         catch (JsonException exception)
         {
-            failure = new ApiFailure("invalid_request", $"Line {lineNumber} is not valid JSON: {exception.Message}");
+            failure = new ApiFailure(ApiFailureCodes.InvalidRequest, $"Line {lineNumber} is not valid JSON. {JsonFailureText.Describe(exception)}");
             return false;
         }
     }

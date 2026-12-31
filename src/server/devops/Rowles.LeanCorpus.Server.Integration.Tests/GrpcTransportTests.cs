@@ -424,6 +424,35 @@ public sealed class GrpcTransportTests
     }
 
     [Fact]
+    public async Task IngestNamesTheRequestOfABatchItCannotRead()
+    {
+        await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);
+        using LeanCorpusClient client = host.CreateGrpcClient();
+        await client.Indices.CreateIndexAsync(BooksIndex(), cancellationToken: Ct);
+
+        static async IAsyncEnumerable<IngestBatch> Batches()
+        {
+            foreach (string id in (string[])["unreadable", "good"])
+            {
+                IngestBatch message = new() { BatchId = id, IndexName = "books" };
+                message.Operations.Add(Book(1));
+                if (id == "unreadable")
+                    message.Operations[0].DocumentJson = DocumentJson.FromJson("{broken");
+                yield return message;
+                await Task.Yield();
+            }
+        }
+
+        List<IngestAck> acks = await client.IngestAsync(Batches(), cancellationToken: Ct).ToListAsync(cancellationToken: Ct);
+
+        Assert.Equal(["unreadable", "good"], acks.Select(static ack => ack.BatchId));
+        Assert.Equal("invalid_document", acks[0].Failure?.Code);
+        Assert.True(acks[1].Acknowledged);
+        Assert.All(acks, static ack => Assert.Matches("^[0-9a-f]{32}$", ack.RequestId));
+        Assert.NotEqual(acks[0].RequestId, acks[1].RequestId);
+    }
+
+    [Fact]
     public async Task IngestSurfacesAProducerFailureInsteadOfWaitingForever()
     {
         await using ServerHostScope host = await ServerHostScope.StartAsync(HttpProtocols.Http2);

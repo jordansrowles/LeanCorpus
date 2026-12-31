@@ -2,7 +2,7 @@
 adr: ADR-S009
 title: "gRPC client API and streaming semantics"
 date: 2026-12-04
-last-updated: 2026-12-06
+last-updated: 2026-12-31
 status: Proposed
 version-added: vNext
 summary: "Makes gRPC the application API with typed messages, JSON-bytes documents, gRPC status failures, a separate client package and bounded point-in-time Scan and ordered Ingest streams."
@@ -23,14 +23,14 @@ Applications call the Server over gRPC. REST `/v1` stays for management, scripts
 
 **Messages.** Queries are a `Query` oneof mirroring the transport-owned query hierarchy. Schemas, settings, durability and consistency are typed messages and enums. Documents, inspection data, sort values and search-after cursors are UTF-8 JSON bytes, so values keep their JSON form and Int64 values stay exact.
 
-**Failures.** A failed call ends with a non-OK status mapped from the contract failure code (for example NotFound, PermissionDenied, InvalidArgument, FailedPrecondition, Unavailable, Unimplemented). Trailers carry `leancorpus-failure-code`, `leancorpus-retryable` and `leancorpus-request-id`. Per-item outcomes (bulk items, ingest batches) stay in messages.
+**Failures.** A failed call ends with a non-OK status mapped from the category of the contract failure code in the catalogue ([ADR-S002](ADR-S002-versioned-transport-neutral-contracts.md)) (for example NotFound, PermissionDenied, InvalidArgument, FailedPrecondition, Unavailable, Unimplemented). Trailers carry `leancorpus-failure-code`, `leancorpus-retryable` and `leancorpus-request-id`, and `leancorpus-confirmation-token` with `confirmation_required`. An unexpected exception ends the call as `internal_error`, with its cause in the server log only. Per-item outcomes (bulk items, ingest batches) stay in messages.
 
 **Packages.** The contract is generated once, in `LeanCorpus.Server.Client`: messages, client stubs and service base classes, API key credentials, query builders and stream helpers, with no ASP.NET Core dependency and Native AOT compatible. `LeanCorpus.Server.Grpc` references it and contains only the service implementations. Other languages generate from the published `.proto`.
 
 **Scan** (server streaming) returns every match in a stable order: the requested sort fields, then `_id`, defaulting to `_id` ascending. Score ordering is rejected.
 
 1. One searcher lease is held for the stream's lifetime, so every batch reads the same point-in-time snapshot.
-2. The lease is released on completion, cancellation, disconnect or when `MaximumScanDuration` (default 10 minutes) elapses, including while the server waits for a slow client to accept a write. At most `MaximumConcurrentScans` (default 16) are open; more fail with ResourceExhausted.
+2. The lease is released on completion, cancellation, disconnect or when `MaximumScanDuration` (default 10 minutes) elapses, including while the server waits for a slow client to accept a write, and when the server closes, once a batch being read is finished. At most `MaximumConcurrentScans` (default 16) are open; more fail with ResourceExhausted.
 3. The server awaits each write, so HTTP/2 flow control slows the scan instead of buffering it.
 4. Each batch carries a cursor. Resuming with it reads a fresh snapshot; a scan is not point-in-time across reconnects. An expired scan ends with `scan_expired`, which the client helper resumes.
 
@@ -48,3 +48,4 @@ The same rules cover the later streams. `Watch` streams a long-running operation
 | --- | --- | --- | --- |
 | 2026-12-04 | Proposed | Original decision proposed with the Server and Studio CE workstream. | Uncommitted |
 | 2026-12-06 | Proposed | Recorded `Watch`, streamed inspection, `Count` and `MultiGet` as implemented. | Uncommitted |
+| 2026-12-31 | Proposed | Statuses follow the failure category; added the confirmation token trailer and the answer to unexpected exceptions. | [#170](https://github.com/jordansrowles/LeanCorpus/issues/170) |

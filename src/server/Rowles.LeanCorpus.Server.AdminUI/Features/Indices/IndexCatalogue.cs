@@ -35,7 +35,7 @@ public sealed class IndexCatalogue(
         {
             ServiceResult<IReadOnlyList<IndexSummary>> list = await indices.ListAsync(token).ConfigureAwait(false);
             if (list.Value is not { } summaries)
-                return ServiceResult<IReadOnlyList<IndexRow>>.Failed(list.Metadata, list.Failure ?? new ApiFailure("index_list_unavailable", "The index list is unavailable."));
+                return ServiceResult<IReadOnlyList<IndexRow>>.Failed(list.Metadata, list.Failure ?? new ApiFailure(ApiFailureCodes.IndexListUnavailable, "The index list is unavailable."));
 
             List<IndexRow> rows = new(summaries.Count);
             foreach (IndexSummary summary in summaries.OrderBy(static summary => summary.IndexName, StringComparer.Ordinal))
@@ -58,7 +58,7 @@ public sealed class IndexCatalogue(
     public async ValueTask<ServiceResult<IndexSummary>> CreateAsync(string name, string schemaJson, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(name))
-            return AdminResults.Invalid<IndexSummary>("invalid_index_name", "Enter a name for the index.");
+            return AdminResults.Invalid<IndexSummary>(ApiFailureCodes.InvalidIndexName, "Enter a name for the index.");
         if (!AdminResults.TryParse(schemaJson, ServerJsonSerialiserContext.Default.IndexSchema, "schema", out IndexSchema? schema, out ApiFailure? invalid))
             return AdminResults.Invalid<IndexSummary>(invalid!);
         CreateIndexRequest request = new(name.Trim(), schema!, new IndexTopologySettings(1, 0), new MutableIndexSettings(null, null, null, null));
@@ -69,7 +69,7 @@ public sealed class IndexCatalogue(
     public async ValueTask<ServiceResult<bool>> DeleteAsync(string name, string? typedName, CancellationToken cancellationToken = default)
     {
         if (!string.Equals(name, typedName, StringComparison.Ordinal))
-            return AdminResults.Invalid<bool>("confirmation_mismatch", "Type the index name exactly to confirm deletion.");
+            return AdminResults.Invalid<bool>(ApiFailureCodes.ConfirmationMismatch, "Type the index name exactly to confirm deletion.");
         DeleteIndexRequest request = new(name, ConfirmationTokens.Create("delete-index", name));
         return await access.RunAsync(AdminPermission.Administer, token => indices.DeleteAsync(request, token), cancellationToken).ConfigureAwait(false);
     }
@@ -81,7 +81,7 @@ public sealed class IndexCatalogue(
         {
             ServiceResult<IndexStatisticsResponse> statistics = await indices.GetStatisticsAsync(name, token).ConfigureAwait(false);
             if (statistics.Value is not { } stats)
-                return ServiceResult<IndexOverview>.Failed(statistics.Metadata, statistics.Failure ?? new ApiFailure("index_not_found", "The index was not found."));
+                return ServiceResult<IndexOverview>.Failed(statistics.Metadata, statistics.Failure ?? new ApiFailure(ApiFailureCodes.IndexNotFound, "The index was not found."));
 
             ServiceResult<IndexSchemaResponse> schema = await indices.GetSchemaAsync(name, token).ConfigureAwait(false);
             (IReadOnlyList<SegmentSummary> segments, bool truncated, ApiFailure? segmentFailure) = await ReadSegmentsAsync(name, token).ConfigureAwait(false);

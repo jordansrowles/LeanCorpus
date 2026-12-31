@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Server.Abstractions.Serialisation;
 using System.Buffers;
 using System.Globalization;
 using System.Text.Json;
@@ -51,7 +52,7 @@ internal static partial class GrpcContractMapper
         }
         catch (JsonException exception)
         {
-            throw ToRpcException(new ApiFailure("invalid_document", $"Document '{documentId}' is not valid JSON: {exception.Message}"), null);
+            throw ToRpcException(new ApiFailure(ApiFailureCodes.InvalidDocument, $"Document '{documentId}' is not valid JSON. {JsonFailureText.Describe(exception)}"), null);
         }
     }
 
@@ -118,14 +119,14 @@ internal static partial class GrpcContractMapper
         {
             using JsonDocument document = JsonDocument.Parse(json.Memory);
             if (document.RootElement.ValueKind != JsonValueKind.Array)
-                throw ToRpcException(new ApiFailure("invalid_search_after", "Search-after must be a JSON array."), null);
+                throw ToRpcException(new ApiFailure(ApiFailureCodes.InvalidSearchAfter, "Search-after must be a JSON array."), null);
             return document.RootElement.EnumerateArray()
                 .Select(static element => element.ValueKind == JsonValueKind.Null ? null : (object?)element.Clone())
                 .ToArray();
         }
         catch (JsonException exception)
         {
-            throw ToRpcException(new ApiFailure("invalid_search_after", $"Search-after is not valid JSON: {exception.Message}"), null);
+            throw ToRpcException(new ApiFailure(ApiFailureCodes.InvalidSearchAfter, $"Search-after is not valid JSON. {JsonFailureText.Describe(exception)}"), null);
         }
     }
 

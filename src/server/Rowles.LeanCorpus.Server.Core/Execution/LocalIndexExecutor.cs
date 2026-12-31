@@ -105,7 +105,7 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
                     if (string.IsNullOrWhiteSpace(operation.DocumentId))
                     {
                         FlushPendingReplacements();
-                        results.Add(new BulkDocumentResult(operation.DocumentId, false, new ApiFailure("invalid_document_id", "Document IDs are required.")));
+                        results.Add(new BulkDocumentResult(operation.DocumentId, false, new ApiFailure(ApiFailureCodes.InvalidDocumentId, "Document IDs are required.")));
                         continue;
                     }
 
@@ -116,7 +116,7 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
                             if (operation.Document is not { ValueKind: System.Text.Json.JsonValueKind.Object } document)
                             {
                                 FlushPendingReplacements();
-                                results.Add(new BulkDocumentResult(operation.DocumentId, false, new ApiFailure("invalid_document", "Index and update operations require a JSON object.")));
+                                results.Add(new BulkDocumentResult(operation.DocumentId, false, new ApiFailure(ApiFailureCodes.InvalidDocument, "Index and update operations require a JSON object.")));
                                 continue;
                             }
                             if (!ServerDocumentMapper.TryMap(operation.DocumentId, document, runtime.Schema, _options.MaximumDocumentBytes, _options.MaximumGeoShapePoints, out LeanDocument? mapped, out string code, out string message))
@@ -147,7 +147,7 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
                             break;
                         default:
                             FlushPendingReplacements();
-                            results.Add(new BulkDocumentResult(operation.DocumentId, false, new ApiFailure("invalid_operation", "The document operation is not recognised.")));
+                            results.Add(new BulkDocumentResult(operation.DocumentId, false, new ApiFailure(ApiFailureCodes.InvalidOperation, "The document operation is not recognised.")));
                             break;
                     }
                 }
@@ -272,7 +272,7 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
             else if (request.SearchAfter is not null)
             {
                 if (!TryDecodeSearchAfter(request.SearchAfter, sorts, out SearchAfterValue[] after))
-                    throw new LocalExecutionException(new ApiFailure("invalid_search_after", "Search-after is not a valid cursor for the requested sort order."));
+                    throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.InvalidSearchAfter, "Search-after is not a valid cursor for the requested sort order."));
                 documents = lease.Searcher.SearchAfter(after, query!, request.Size, sorts);
             }
             else
@@ -303,162 +303,20 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
     private void ValidateSearchRequest(SearchRequest request)
     {
         if (request.Size < 1 || request.Size > _options.MaximumSearchResults)
-            throw new LocalExecutionException(new ApiFailure("invalid_search_request", "The requested result size is outside the configured limit."));
+            throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.InvalidSearchRequest, "The requested result size is outside the configured limit."));
         if (IsRankOnly(request.Query) && (request.Sort is { Count: > 0 } || request.SearchAfter is { Count: > 0 } || request.Facets is { Count: > 0 } || request.Aggregations is { Count: > 0 } || request.Collapse is not null))
-            throw new LocalExecutionException(new ApiFailure("unsupported_search", "Hybrid and more-like-this queries return a ranked list; they cannot be sorted, paged with search-after, faceted, aggregated or collapsed."));
+            throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.UnsupportedSearch, "Hybrid and more-like-this queries return a ranked list; they cannot be sorted, paged with search-after, faceted, aggregated or collapsed."));
         if (request.Rescore is { } rescore)
         {
             if (request.Sort is { Count: > 0 } || request.SearchAfter is not null || request.Collapse is not null || IsRankOnly(request.Query) || IsRankOnly(rescore.Query))
-                throw new LocalExecutionException(new ApiFailure("unsupported_search", "Rescoring re-ranks a relevance-ordered window; it cannot be combined with sort, search-after, collapse, hybrid or more-like-this queries."));
+                throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.UnsupportedSearch, "Rescoring re-ranks a relevance-ordered window; it cannot be combined with sort, search-after, collapse, hybrid or more-like-this queries."));
             if (rescore.WindowSize < request.Size || rescore.WindowSize > _options.MaximumRescoreWindow)
-                throw new LocalExecutionException(new ApiFailure("invalid_search_request", $"The rescore window must be at least the result size and at most {_options.MaximumRescoreWindow}."));
+                throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.InvalidSearchRequest, $"The rescore window must be at least the result size and at most {_options.MaximumRescoreWindow}."));
             if (!float.IsFinite(rescore.QueryWeight) || !float.IsFinite(rescore.RescoreQueryWeight))
-                throw new LocalExecutionException(new ApiFailure("invalid_search_request", "Rescore weights must be finite numbers."));
+                throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.InvalidSearchRequest, "Rescore weights must be finite numbers."));
         }
         if ((request.Facets?.Count ?? 0) + (request.Aggregations?.Count ?? 0) > _options.MaximumAggregations)
-            throw new LocalExecutionException(new ApiFailure("invalid_search_request", $"A search may request at most {_options.MaximumAggregations} facets and aggregations together."));
-    }
-
-    /// <summary>
-    /// Opens a point-in-time scan: a physical runtime pin and one searcher lease are held until the cursor is disposed,
-    /// and every batch pages with search-after over that same snapshot.
-    /// </summary>
-    /// <remarks>
-    /// The index's exclusive operation gate is held only while the pin and lease are taken. A cursor can stay open for
-    /// the whole scan duration, for example while a gRPC stream waits on HTTP/2 back-pressure, and holding the gate
-    /// for that time would block every search and write on the index.
-    /// </remarks>
-    internal async ValueTask<IScanCursor> OpenScanAsync(LocalIndexHandle index, ScanRequest request, Action onClosed, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(index);
-        ArgumentNullException.ThrowIfNull(request);
-        if (request.BatchSize < 1 || request.BatchSize > _options.MaximumScanBatchSize)
-            throw new LocalExecutionException(new ApiFailure("invalid_scan_request", "The requested batch size is outside the configured limit."));
-        IndexRuntime runtime = index.Runtime;
-        if (IsRankOnly(request.Query))
-            throw new LocalExecutionException(new ApiFailure("unsupported_query", "Hybrid and more-like-this queries return a ranked list and cannot be scanned."));
-        if (!ServerQueryTranslator.TryTranslate(request.Query, runtime.Schema, _options, index.Descriptor.Settings.DefaultField, index.Descriptor.Settings.MaximumQueryClauses, out Query? query, out ApiFailure? queryFailure))
-            throw new LocalExecutionException(queryFailure!);
-        List<SortField> sorts;
-        try
-        {
-            sorts = BuildSorts(request.Sort is { Count: > 0 } ? request.Sort : [new SortDefinition("_id", SortDirection.Ascending)], runtime.Schema);
-        }
-        catch (ArgumentException exception)
-        {
-            throw new LocalExecutionException(new ApiFailure("invalid_sort", exception.Message));
-        }
-        if (sorts.Any(static sort => sort.Type == SortFieldType.Score))
-            throw new LocalExecutionException(new ApiFailure("invalid_sort", "Scans cannot sort by score; use stored fields and _id."));
-        SearchAfterValue[]? after = null;
-        if (request.SearchAfter is { Count: > 0 } && !TryDecodeSearchAfter(request.SearchAfter, sorts, out after))
-            throw new LocalExecutionException(new ApiFailure("invalid_search_after", "Search-after is not a valid cursor for the requested sort order."));
-
-        IDisposable pin;
-        SearcherLease lease;
-        using (await index.EnterOperationAsync(cancellationToken).ConfigureAwait(false))
-        {
-            IndexRuntime admitted = index.Runtime;
-            pin = admitted.EnterPhysicalOperation();
-            try
-            {
-                lease = admitted.Searchers.AcquireLease();
-            }
-            catch
-            {
-                pin.Dispose();
-                throw;
-            }
-        }
-
-        try
-        {
-            return new LocalScanCursor(lease, pin, query!, sorts, after, request, DateTimeOffset.UtcNow + _options.MaximumScanDuration, onClosed);
-        }
-        catch
-        {
-            // Counting can fail, for example on an expansion limit or a read failure. A leaked lease would pin its
-            // generation and stop the physical runtime from closing.
-            try { lease.Dispose(); }
-            finally { pin.Dispose(); }
-            throw;
-        }
-    }
-
-    private sealed class LocalScanCursor : IScanCursor
-    {
-        private readonly SearcherLease _lease;
-        private readonly IDisposable _pin;
-        private readonly Query _query;
-        private readonly List<SortField> _sorts;
-        private readonly ScanRequest _request;
-        private readonly DateTimeOffset _deadline;
-        private readonly Action _onClosed;
-        private SearchAfterValue[]? _after;
-        private bool _exhausted;
-        private int _disposed;
-
-        internal LocalScanCursor(SearcherLease lease, IDisposable pin, Query query, List<SortField> sorts, SearchAfterValue[]? after, ScanRequest request, DateTimeOffset deadline, Action onClosed)
-        {
-            _lease = lease;
-            _pin = pin;
-            _query = query;
-            _sorts = sorts;
-            _after = after;
-            _request = request;
-            _deadline = deadline;
-            _onClosed = onClosed;
-            // Count once on the held snapshot; every batch reads the same searcher.
-            TotalHits = lease.Searcher.Count(query);
-            CommitGeneration = lease.CommitGeneration;
-        }
-
-        public long TotalHits { get; }
-
-        public long CommitGeneration { get; }
-
-        public DateTimeOffset ExpiresUtc => _deadline;
-
-        public ValueTask<ScanBatch?> ReadNextAsync(CancellationToken cancellationToken = default)
-        {
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (_exhausted)
-                return ValueTask.FromResult<ScanBatch?>(null);
-            if (DateTimeOffset.UtcNow > _deadline)
-                throw new ScanExpiredException("The scan exceeded the maximum scan duration. Resume with the last cursor.");
-
-            TopDocs page = _after is null
-                ? _lease.Searcher.Search(_query, _request.BatchSize, _sorts, SearchOptions.Default)
-                : _lease.Searcher.SearchAfter(_after, _query, _request.BatchSize, _sorts);
-            if (page.ScoreDocs.Length == 0)
-            {
-                _exhausted = true;
-                return ValueTask.FromResult<ScanBatch?>(null);
-            }
-            ScoreDoc last = page.ScoreDocs[^1];
-            SearchHit[] hits = page.ScoreDocs.Select(score => ToSearchHit(_lease, score, _request.IncludeDocuments, _sorts, highlight: null)).ToArray();
-            _after = _lease.Searcher.CaptureSortValues(last, _sorts);
-            if (page.ScoreDocs.Length < _request.BatchSize)
-                _exhausted = true;
-            return ValueTask.FromResult<ScanBatch?>(new ScanBatch(hits, CreateSearchAfter(_lease, last, _sorts)));
-        }
-
-        public ValueTask DisposeAsync()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
-                return ValueTask.CompletedTask;
-            try
-            {
-                _lease.Dispose();
-            }
-            finally
-            {
-                try { _pin.Dispose(); }
-                finally { _onClosed(); }
-            }
-            return ValueTask.CompletedTask;
-        }
+            throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.InvalidSearchRequest, $"A search may request at most {_options.MaximumAggregations} facets and aggregations together."));
     }
 
     /// <inheritdoc />
@@ -470,7 +328,7 @@ public sealed partial class LocalIndexExecutor(ServerCoreOptions options) : ILoc
         cancellationToken.ThrowIfCancellationRequested();
         using IDisposable operation = await index.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(request.DocumentId))
-            throw new LocalExecutionException(new ApiFailure("invalid_document_id", "A document ID is required for explanations."));
+            throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.InvalidDocumentId, "A document ID is required for explanations."));
         IndexRuntime runtime = index.Runtime;
         using SearcherLease lease = runtime.Searchers.AcquireLease();
         Func<string, int?> resolveDocument = DocumentResolver(lease, cancellationToken);

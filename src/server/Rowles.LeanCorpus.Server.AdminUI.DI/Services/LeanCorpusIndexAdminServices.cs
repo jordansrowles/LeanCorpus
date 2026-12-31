@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Buffers;
 using System.Text.Json;
 using Rowles.LeanCorpus.Server.AdminUI.DependencyInjection.QueryTranslation;
@@ -17,17 +19,19 @@ namespace Rowles.LeanCorpus.Server.AdminUI.DependencyInjection;
 /// </summary>
 public sealed partial class LeanCorpusIndexAdminServices : IIndexService, IInspectionService, IHealthService, IIndexMaintenanceService, ISearchService, IDocumentService
 {
-    private const string Unavailable = "feature_unavailable";
+    private const string Unavailable = ApiFailureCodes.FeatureUnavailable;
     private readonly ILeanCorpusIndexProvider _indexes;
     private readonly LeanCorpusIndexAdminOptions _options;
     private readonly TimeProvider _time;
+    private readonly ILogger _logger;
     private readonly AdminQueryCompiler _queries;
 
     /// <summary>Creates the services over the registered indexes.</summary>
     /// <param name="indexes">The indexes registered with <c>AddLeanCorpus</c>.</param>
     /// <param name="options">How documents are identified and queries are read.</param>
     /// <param name="time">The clock for response metadata.</param>
-    public LeanCorpusIndexAdminServices(ILeanCorpusIndexProvider indexes, LeanCorpusIndexAdminOptions options, TimeProvider time)
+    /// <param name="logger">Receives why an index could not be opened, which users are not told.</param>
+    public LeanCorpusIndexAdminServices(ILeanCorpusIndexProvider indexes, LeanCorpusIndexAdminOptions options, TimeProvider time, ILogger<LeanCorpusIndexAdminServices>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(indexes);
         ArgumentNullException.ThrowIfNull(options);
@@ -36,6 +40,7 @@ public sealed partial class LeanCorpusIndexAdminServices : IIndexService, IInspe
         _indexes = indexes;
         _options = options;
         _time = time;
+        _logger = logger ?? (ILogger)NullLogger.Instance;
         _queries = new AdminQueryCompiler(options);
     }
 
@@ -141,17 +146,22 @@ public sealed partial class LeanCorpusIndexAdminServices : IIndexService, IInspe
 
     #region Helpers
 
+    [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Index {IndexName} could not be opened.")]
+    private static partial void LogUnavailable(ILogger logger, string indexName, Exception exception);
+
     private async ValueTask<(LeanCorpusIndexReference? Index, ApiFailure? Failure)> AcquireAsync(string? indexName, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(indexName) || !_indexes.Names.Contains(indexName, StringComparer.Ordinal))
-            return (null, new ApiFailure("index_not_found", "No index with that name is registered."));
+            return (null, new ApiFailure(ApiFailureCodes.IndexNotFound, "No index with that name is registered."));
         try
         {
             return (await _indexes.AcquireAsync(indexName, cancellationToken).ConfigureAwait(false), null);
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
         {
-            return (null, new ApiFailure("index_unavailable", $"The index could not be opened: {exception.Message}", true));
+            // The message can contain paths, so only the log gets it.
+            LogUnavailable(_logger, indexName, exception);
+            return (null, new ApiFailure(ApiFailureCodes.IndexUnavailable, "The index could not be opened. The application's log has the details.", true));
         }
     }
 
@@ -159,7 +169,7 @@ public sealed partial class LeanCorpusIndexAdminServices : IIndexService, IInspe
     {
         (LeanCorpusIndexReference? index, ApiFailure? failure) = await AcquireAsync(indexName, cancellationToken).ConfigureAwait(false);
         if (failure is null && !index!.GetDiagnostics().WritesAllowed)
-            return (null, new ApiFailure("index_read_only", "The index is registered read-only or its writer has failed."));
+            return (null, new ApiFailure(ApiFailureCodes.IndexReadOnly, "The index is registered read-only or its writer has failed."));
         return (index, failure);
     }
 

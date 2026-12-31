@@ -225,6 +225,8 @@
           href: server/09-operations-backups-and-aliases.md
         - name: Telemetry
           href: server/10-telemetry.md
+        - name: Errors
+          href: server/11-errors.md
         - name: Orchard Core search provider
           href: server/orchard-core-search-provider.md
 - name: Reference

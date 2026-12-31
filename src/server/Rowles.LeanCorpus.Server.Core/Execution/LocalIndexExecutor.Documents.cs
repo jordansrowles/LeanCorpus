@@ -60,9 +60,9 @@ public sealed partial class LocalIndexExecutor
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(request);
         if (request.Query is null)
-            throw new LocalExecutionException(new ApiFailure("invalid_delete_request", "A query is required."));
+            throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.InvalidDeleteRequest, "A query is required."));
         if (IsRankOnly(request.Query))
-            throw new LocalExecutionException(new ApiFailure("invalid_delete_request", "Hybrid and more-like-this queries rank a top-k window and cannot select documents to delete."));
+            throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.InvalidDeleteRequest, "Hybrid and more-like-this queries rank a top-k window and cannot select documents to delete."));
         using LocalIndexHandle.OperationLease operationLease = await index.EnterOperationWithLeaseAsync(cancellationToken).ConfigureAwait(false);
         if (index.Mode != LocalIndexOpenMode.ReadWrite)
             throw new InvalidOperationException("The selected local index is read-only.");
@@ -96,7 +96,7 @@ public sealed partial class LocalIndexExecutor
             if (!current)
             {
                 if (attempt >= DeleteByQueryAttempts)
-                    throw new LocalExecutionException(new ApiFailure("write_conflict", "Concurrent writes kept the index changing; retry the delete.", Retryable: true));
+                    throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.WriteConflict, "Concurrent writes kept the index changing; retry the delete.", Retryable: true));
                 // Publish pending writes so the next attempt sees every document the writer holds.
                 _ = Commit(runtime, refresh: true, operationLease);
                 continue;
@@ -116,10 +116,10 @@ public sealed partial class LocalIndexExecutor
         TopKDetector detector = new();
         query!.Visit(detector);
         if (detector.Found)
-            throw new LocalExecutionException(new ApiFailure("invalid_delete_request", "Vector queries rank a top-k window and cannot select documents to delete."));
+            throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.InvalidDeleteRequest, "Vector queries rank a top-k window and cannot select documents to delete."));
         int count = lease.Searcher.Count(query);
         if (count > _options.MaximumDeleteByQueryDocuments)
-            throw new LocalExecutionException(new ApiFailure("delete_by_query_too_large",
+            throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.DeleteByQueryTooLarge,
                 $"The query matches {count} documents; delete-by-query removes at most {_options.MaximumDeleteByQueryDocuments}. Narrow the query and repeat."));
         if (count == 0)
             return [];

@@ -65,7 +65,7 @@ public sealed partial class LocalIndexExecutor
         return new SuggestResponse(entries);
     }
 
-    private static LocalExecutionException InvalidSuggest(string message) => new(new ApiFailure("invalid_suggest_request", message));
+    private static LocalExecutionException InvalidSuggest(string message) => new(new ApiFailure(ApiFailureCodes.InvalidSuggestRequest, message));
 
     #endregion
 }

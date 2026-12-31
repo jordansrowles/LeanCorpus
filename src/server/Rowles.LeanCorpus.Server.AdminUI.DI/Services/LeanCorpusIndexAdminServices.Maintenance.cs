@@ -27,7 +27,7 @@ public sealed partial class LeanCorpusIndexAdminServices
     public async ValueTask<ServiceResult<IndexMaintenanceResponse>> ForceMergeAsync(string indexName, int maxSegments, CancellationToken cancellationToken = default)
     {
         if (maxSegments < 1)
-            return Failed<IndexMaintenanceResponse>(new ApiFailure("invalid_request", "The maximum segment count must be at least 1."));
+            return Failed<IndexMaintenanceResponse>(new ApiFailure(ApiFailureCodes.InvalidRequest, "The maximum segment count must be at least 1."));
         (LeanCorpusIndexReference? index, ApiFailure? failure) = await AcquireWritableAsync(indexName, cancellationToken).ConfigureAwait(false);
         if (failure is not null)
             return Failed<IndexMaintenanceResponse>(failure);

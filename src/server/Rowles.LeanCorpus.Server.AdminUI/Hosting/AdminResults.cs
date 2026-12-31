@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Server.Abstractions.Serialisation;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
@@ -25,12 +26,12 @@ internal static class AdminResults
         failure = null;
         if (string.IsNullOrWhiteSpace(json))
         {
-            failure = new ApiFailure("invalid_request", $"Enter the {subject} as JSON.");
+            failure = new ApiFailure(ApiFailureCodes.InvalidRequest, $"Enter the {subject} as JSON.");
             return false;
         }
         if (json.Length > MaximumJsonCharacters)
         {
-            failure = new ApiFailure("request_too_large", $"The {subject} is larger than {MaximumJsonCharacters:N0} characters.");
+            failure = new ApiFailure(ApiFailureCodes.RequestTooLarge, $"The {subject} is larger than {MaximumJsonCharacters:N0} characters.");
             return false;
         }
         try
@@ -40,12 +41,12 @@ internal static class AdminResults
         }
         catch (JsonException exception)
         {
-            failure = new ApiFailure("invalid_json", $"The {subject} is not valid: {exception.Message}");
+            failure = new ApiFailure(ApiFailureCodes.InvalidJson, $"The {subject} is not valid. {JsonFailureText.Describe(exception)}");
             return false;
         }
         if (value is null)
         {
-            failure = new ApiFailure("invalid_request", $"Enter the {subject} as a JSON object.");
+            failure = new ApiFailure(ApiFailureCodes.InvalidRequest, $"Enter the {subject} as a JSON object.");
             return false;
         }
         return true;
@@ -58,7 +59,7 @@ internal static class AdminResults
         failure = null;
         if (string.IsNullOrWhiteSpace(json) || json.Length > MaximumJsonCharacters)
         {
-            failure = new ApiFailure("invalid_request", $"Enter the {subject} as a JSON object of at most {MaximumJsonCharacters:N0} characters.");
+            failure = new ApiFailure(ApiFailureCodes.InvalidRequest, $"Enter the {subject} as a JSON object of at most {MaximumJsonCharacters:N0} characters.");
             return false;
         }
         try
@@ -66,7 +67,7 @@ internal static class AdminResults
             using JsonDocument document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = MaximumJsonDepth });
             if (document.RootElement.ValueKind != JsonValueKind.Object)
             {
-                failure = new ApiFailure("invalid_request", $"The {subject} must be a JSON object.");
+                failure = new ApiFailure(ApiFailureCodes.InvalidRequest, $"The {subject} must be a JSON object.");
                 return false;
             }
             value = document.RootElement.Clone();
@@ -74,7 +75,7 @@ internal static class AdminResults
         }
         catch (JsonException exception)
         {
-            failure = new ApiFailure("invalid_json", $"The {subject} is not valid JSON: {exception.Message}");
+            failure = new ApiFailure(ApiFailureCodes.InvalidJson, $"The {subject} is not valid JSON. {JsonFailureText.Describe(exception)}");
             return false;
         }
     }

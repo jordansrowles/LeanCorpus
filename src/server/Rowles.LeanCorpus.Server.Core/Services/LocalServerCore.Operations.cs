@@ -37,7 +37,7 @@ public sealed partial class LocalServerCore
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
             return Failure<OperationStatus>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         if (request.MaxSegments < 1)
-            return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_operation", "maxSegments must be at least 1."));
+            return Failure<OperationStatus>(start.Context, new ApiFailure(ApiFailureCodes.InvalidOperation, "maxSegments must be at least 1."));
         return await StartOperationAsync(start, OperationType.ForceMerge, request.IndexName, [TargetKey(entry!)],
             (run, token) => Task.Run(() => RunForceMerge(run, entry!, request, token), token)).ConfigureAwait(false);
     }
@@ -52,20 +52,20 @@ public sealed partial class LocalServerCore
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
             return Failure<OperationStatus>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         if (!IndexName.IsValid(request.BackupName))
-            return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_backup_name", "Backup names may contain only ASCII letters, digits, underscores, and hyphens."));
+            return Failure<OperationStatus>(start.Context, new ApiFailure(ApiFailureCodes.InvalidBackupName, "Backup names may contain only ASCII letters, digits, underscores, and hyphens."));
         if (Directory.Exists(BackupPath(request.BackupName)))
-            return Failure<OperationStatus>(start.Context, new ApiFailure("backup_exists", "A backup with that name already exists."));
+            return Failure<OperationStatus>(start.Context, new ApiFailure(ApiFailureCodes.BackupExists, "A backup with that name already exists."));
         if (request.ParentBackupName is { } parentName)
         {
             ServerBackupDescriptor? parent = TryReadBackup(parentName);
             if (parent is null)
-                return Failure<OperationStatus>(start.Context, new ApiFailure("backup_not_found", $"The parent backup '{parentName}' does not exist."));
+                return Failure<OperationStatus>(start.Context, new ApiFailure(ApiFailureCodes.BackupNotFound, $"The parent backup '{parentName}' does not exist."));
             if (parent.Registration.Id != entry!.Registration.Id)
-                return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_backup_parent", "An incremental backup's parent must be a backup of the same index."));
+                return Failure<OperationStatus>(start.Context, new ApiFailure(ApiFailureCodes.InvalidBackupParent, "An incremental backup's parent must be a backup of the same index."));
             try
             {
                 if (ResolveBackupChain(parent).Count >= MaximumBackupChainDepth)
-                    return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_backup_chain", $"The parent backup is the last of {MaximumBackupChainDepth} backups in a chain, and a longer chain cannot be restored. Make a full backup."));
+                    return Failure<OperationStatus>(start.Context, new ApiFailure(ApiFailureCodes.InvalidBackupChain, $"The parent backup is the last of {MaximumBackupChainDepth} backups in a chain, and a longer chain cannot be restored. Make a full backup."));
             }
             catch (LocalExecutionException exception)
             {
@@ -84,11 +84,11 @@ public sealed partial class LocalServerCore
         if (await AdmitManagementAsync(start, cancellationToken).ConfigureAwait(false) is { } refused)
             return Failure<OperationStatus>(start.Context, refused);
         if (!IndexName.IsValid(request.IndexName))
-            return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_index_name", "Index names may contain only ASCII letters, digits, underscores, and hyphens."));
+            return Failure<OperationStatus>(start.Context, new ApiFailure(ApiFailureCodes.InvalidIndexName, "Index names may contain only ASCII letters, digits, underscores, and hyphens."));
         if (TryGetEntry(request.IndexName, out _))
-            return Failure<OperationStatus>(start.Context, new ApiFailure("index_exists", "An index or alias with that name already exists."));
+            return Failure<OperationStatus>(start.Context, new ApiFailure(ApiFailureCodes.IndexExists, "An index or alias with that name already exists."));
         if (!IndexName.IsValid(request.BackupName) || TryReadBackup(request.BackupName) is null)
-            return Failure<OperationStatus>(start.Context, new ApiFailure("backup_not_found", "The backup does not exist."));
+            return Failure<OperationStatus>(start.Context, new ApiFailure(ApiFailureCodes.BackupNotFound, "The backup does not exist."));
         return await StartOperationAsync(start, OperationType.Restore, request.IndexName, ["name:" + request.IndexName],
             (run, token) => RunRestoreAsync(run, request, token)).ConfigureAwait(false);
     }
@@ -116,14 +116,14 @@ public sealed partial class LocalServerCore
         if (!TryGetEntry(request.SourceIndex, out IndexRuntimeEntry? source) || !TryGetEntry(request.DestinationIndex, out IndexRuntimeEntry? destination))
             return Failure<OperationStatus>(start.Context, new ApiFailure(IndexNotFound, "The source and destination indexes must both exist."));
         if (ReferenceEquals(source, destination))
-            return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_reindex_request", "The source and destination must be different indexes."));
+            return Failure<OperationStatus>(start.Context, new ApiFailure(ApiFailureCodes.InvalidReindexRequest, "The source and destination must be different indexes."));
         int maximumBatch = Math.Min(_options.MaximumScanBatchSize, _options.MaximumBulkOperations);
         if (request.BatchSize < 1 || request.BatchSize > maximumBatch)
-            return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_reindex_request", $"The batch size must be between 1 and {maximumBatch}."));
+            return Failure<OperationStatus>(start.Context, new ApiFailure(ApiFailureCodes.InvalidReindexRequest, $"The batch size must be between 1 and {maximumBatch}."));
         if (_executor is not LocalIndexExecutor)
-            return Failure<OperationStatus>(start.Context, new ApiFailure("feature_unavailable", "Reindex needs the built-in local executor."));
+            return Failure<OperationStatus>(start.Context, new ApiFailure(ApiFailureCodes.FeatureUnavailable, "Reindex needs the built-in local executor."));
         if (request.SwapAlias is { } alias && (!IndexName.IsValid(alias) || (TryGetEntry(alias, out _) && !_registry.IsAlias(alias))))
-            return Failure<OperationStatus>(start.Context, new ApiFailure("invalid_alias", $"'{alias}' cannot be used as an alias: it is invalid or names an index."));
+            return Failure<OperationStatus>(start.Context, new ApiFailure(ApiFailureCodes.InvalidAlias, $"'{alias}' cannot be used as an alias: it is invalid or names an index."));
         // Both indexes are resolved once, here: an alias that moves later does not retarget the copy.
         return await StartOperationAsync(start, OperationType.Reindex, request.DestinationIndex, [TargetKey(source!), TargetKey(destination!)],
             (run, token) => RunReindexAsync(run, source!, destination!, request, token)).ConfigureAwait(false);
@@ -170,7 +170,7 @@ public sealed partial class LocalServerCore
         string name = retained.Registration.Name;
         if (_registry.TryGet(name, out IndexRuntimeEntry? current) && ReferenceEquals(current, retained))
             return retained;
-        throw new LocalExecutionException(new ApiFailure("operation_target_changed", $"Index '{name}' was deleted or replaced while the operation was running."));
+        throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.OperationTargetChanged, $"Index '{name}' was deleted or replaced while the operation was running."));
     }
 
     #endregion
@@ -248,7 +248,7 @@ public sealed partial class LocalServerCore
         return await AuthoriseAsync(start.Context, EndpointAccess.Administrative, cancellationToken).ConfigureAwait(false);
     }
 
-    private static ApiFailure OperationNotFound() => new("operation_not_found", "The operation does not exist or is no longer retained.");
+    private static ApiFailure OperationNotFound() => new(ApiFailureCodes.OperationNotFound, "The operation does not exist or is no longer retained.");
 
     #endregion
 
@@ -275,7 +275,7 @@ public sealed partial class LocalServerCore
         IndexRuntimeEntry entry = Current(target);
         string final = BackupPath(request.BackupName);
         if (Directory.Exists(final))
-            throw new LocalExecutionException(new ApiFailure("backup_exists", "A backup with that name already exists."));
+            throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.BackupExists, "A backup with that name already exists."));
         run.Report(0, 2, "committing");
         if (entry.Handle.Mode == LocalIndexOpenMode.ReadWrite)
             entry.Runtime.CommitOrThrow(refresh: false);
@@ -305,7 +305,7 @@ public sealed partial class LocalServerCore
             }
             catch (IOException) when (Directory.Exists(final))
             {
-                throw new LocalExecutionException(new ApiFailure("backup_exists", "A backup with that name already exists."));
+                throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.BackupExists, "A backup with that name already exists."));
             }
             run.Report(2, 2, "published");
             return JsonSerializer.SerializeToElement(new BackupResult(ToSummary(descriptor), backup.CopiedFiles.Count), ServerJsonSerialiserContext.Default.BackupResult);
@@ -320,7 +320,7 @@ public sealed partial class LocalServerCore
     private async Task<JsonElement?> RunRestoreAsync(OperationRun run, StartRestoreRequest request, CancellationToken cancellationToken)
     {
         ServerBackupDescriptor backup = TryReadBackup(request.BackupName)
-            ?? throw new LocalExecutionException(new ApiFailure("backup_not_found", "The backup does not exist."));
+            ?? throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.BackupNotFound, "The backup does not exist."));
         IReadOnlyList<string> chain = ResolveBackupChain(backup);
         run.Report(0, 2, "creating index");
         IndexRegistration registration = backup.Registration with
@@ -333,7 +333,7 @@ public sealed partial class LocalServerCore
         // The name is reserved and the storage created unpublished: no request can read or write the index, and the
         // registry does not record it, until the restore has finished. A crash leaves only unregistered storage.
         LocalIndexHandle handle = await _registry.CreateReservedAsync(registration, cancellationToken).ConfigureAwait(false)
-            ?? throw new LocalExecutionException(new ApiFailure("index_exists", "An index or alias with that name already exists."));
+            ?? throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.IndexExists, "An index or alias with that name already exists."));
         IndexRestoreResult restored;
         try
         {
@@ -381,7 +381,7 @@ public sealed partial class LocalServerCore
                 return IndexCodecMigrator.Migrate(directory, new IndexCodecMigrationOptions { DryRun = false });
             }, cancellationToken).ConfigureAwait(false);
             if (!migrated.Succeeded)
-                throw new LocalExecutionException(new ApiFailure("codec_migration_failed",
+                throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.CodecMigrationFailed,
                     string.Join(" ", migrated.Issues.Select(issue => $"{issue.Code}: {issue.Message}").DefaultIfEmpty("The codec migration did not complete."))));
             result = new CodecMigrationResult(false, true,
                 migrated.ExecutedActions.Select(action => action.Description).ToArray(),
@@ -407,11 +407,11 @@ public sealed partial class LocalServerCore
             bool progressed = false;
             try
             {
-                cursor = await local.OpenScanAsync(Current(source).Handle, new ScanRequest(query, request.BatchSize, SearchAfter: after), static () => { }, cancellationToken).ConfigureAwait(false);
+                cursor = await local.OpenScanAsync(Current(source).Handle, new ScanRequest(query, request.BatchSize, SearchAfter: after), static _ => { }, cancellationToken).ConfigureAwait(false);
             }
             catch (Rowles.LeanCorpus.Search.QueryExpansionLimitException exception)
             {
-                throw new LocalExecutionException(new ApiFailure("query_too_complex", exception.Message));
+                throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.QueryTooComplex, exception.Message));
             }
             await using (cursor.ConfigureAwait(false))
             {
@@ -450,7 +450,7 @@ public sealed partial class LocalServerCore
                 {
                     // Resume from the last cursor. A scan that ended before its first batch would end there every time.
                     if (!progressed)
-                        throw new LocalExecutionException(new ApiFailure("scan_expired", "The maximum scan duration is too short to read one batch of this index. Raise it, or lower the batch size."));
+                        throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.ScanExpired, "The maximum scan duration is too short to read one batch of this index. Raise it, or lower the batch size."));
                 }
             }
         }
@@ -466,7 +466,7 @@ public sealed partial class LocalServerCore
             // An incomplete copy never takes live traffic: the alias stays where it was, and the operation fails with
             // the copy's counts so the refusals can be fixed and the reindex run again.
             JsonElement partial = JsonSerializer.SerializeToElement(new ReindexResult(copied, failed, failures), ServerJsonSerialiserContext.Default.ReindexResult);
-            throw new LocalExecutionException(new ApiFailure("reindex_incomplete",
+            throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.ReindexIncomplete,
                 $"{failed} document(s) were not copied, so alias '{alias}' was not moved to '{destination.Registration.Name}'."))
             {
                 Result = partial,
@@ -515,12 +515,12 @@ public sealed partial class LocalServerCore
         for (ServerBackupDescriptor? current = backup; current is not null;)
         {
             if (!seen.Add(current.Name) || chain.Count >= MaximumBackupChainDepth)
-                throw new LocalExecutionException(new ApiFailure("invalid_backup_chain", "The backup chain is circular or too deep."));
+                throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.InvalidBackupChain, "The backup chain is circular or too deep."));
             chain.Add(Path.Combine(BackupPath(current.Name), BackupIndexFolder));
             if (current.ParentBackupName is not { } parent)
                 break;
             current = TryReadBackup(parent)
-                ?? throw new LocalExecutionException(new ApiFailure("backup_not_found", $"The parent backup '{parent}' is missing."));
+                ?? throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.BackupNotFound, $"The parent backup '{parent}' is missing."));
         }
         chain.Reverse();
         return chain;

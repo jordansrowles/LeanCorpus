@@ -61,7 +61,7 @@ public sealed partial class LocalIndexExecutor
         using SessionUse use = SessionUse.Enter(session, clock);
         IndexRuntime runtime = session?.Runtime ?? index.Runtime;
         if (IsRankOnly(request.Query))
-            throw new LocalExecutionException(new ApiFailure("unsupported_search", "Hybrid and more-like-this queries return a ranked list and cannot be counted."));
+            throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.UnsupportedSearch, "Hybrid and more-like-this queries return a ranked list and cannot be counted."));
         SearcherLease? owned = session is null ? runtime.Searchers.AcquireLease() : null;
         try
         {
@@ -82,7 +82,7 @@ public sealed partial class LocalIndexExecutor
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(request);
         if (request.Query is null)
-            return new ValidateQueryResponse(false, null, new ApiFailure("invalid_query", "A query is required."));
+            return new ValidateQueryResponse(false, null, new ApiFailure(ApiFailureCodes.InvalidQuery, "A query is required."));
         using IDisposable operationLease = await index.EnterOperationAsync(cancellationToken).ConfigureAwait(false);
         IndexRuntime runtime = index.Runtime;
         // A more-like-this source document is resolved on the current snapshot, as a search would.
@@ -95,7 +95,7 @@ public sealed partial class LocalIndexExecutor
         }
         catch (QueryExpansionLimitException exception)
         {
-            return new ValidateQueryResponse(false, null, new ApiFailure("query_too_complex", exception.Message));
+            return new ValidateQueryResponse(false, null, new ApiFailure(ApiFailureCodes.QueryTooComplex, exception.Message));
         }
     }
 
@@ -124,7 +124,7 @@ public sealed partial class LocalIndexExecutor
     }
 
     internal static ApiFailure SessionNotFound() =>
-        new("search_session_not_found", "The search session does not exist, has expired, or was closed because its index changed.");
+        new(ApiFailureCodes.SearchSessionNotFound, "The search session does not exist, has expired, or was closed because its index changed.");
 
     #endregion
 
@@ -146,7 +146,7 @@ public sealed partial class LocalIndexExecutor
             if (definition.Size is < 1 || definition.Size > _options.MaximumAggregationBuckets)
                 throw InvalidFacet($"Facet '{definition.Name}' asks for a size outside 1 to {_options.MaximumAggregationBuckets}.");
             if (!schema.Fields.TryGetValue(definition.Field ?? string.Empty, out CompiledFieldDefinition? field) || !field.DocValues)
-                throw new LocalExecutionException(new ApiFailure("invalid_facet_field", $"Field '{definition.Field}' cannot be faceted; facets need an indexed field with doc values."));
+                throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.InvalidFacetField, $"Field '{definition.Field}' cannot be faceted; facets need an indexed field with doc values."));
             try
             {
                 requests[i] = definition.Kind switch
@@ -154,7 +154,7 @@ public sealed partial class LocalIndexExecutor
                     FacetKind.Terms => new FacetRequest(field.Source.Name, limit: definition.Size ?? _options.MaximumAggregationBuckets, name: definition.Name),
                     FacetKind.Range => BuildRangeFacet(definition, field),
                     FacetKind.DateHistogram => BuildDateHistogram(definition, field),
-                    _ => throw new LocalExecutionException(new ApiFailure("unsupported_facet", $"Facet kind '{definition.Kind}' is not supported.")),
+                    _ => throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.UnsupportedFacet, $"Facet kind '{definition.Kind}' is not supported.")),
                 };
             }
             catch (ArgumentException exception)
@@ -177,7 +177,7 @@ public sealed partial class LocalIndexExecutor
             case IndexFieldType.DateTime:
                 return new Int64RangeFacetRequest(field.Source.Name, ranges.Select(range => new Int64Range(range.Key, WholeBound(definition, range.From), WholeBound(definition, range.To))).ToArray(), limit: ranges.Count, name: definition.Name);
             default:
-                throw new LocalExecutionException(new ApiFailure("invalid_facet_field", $"Range facets need an Int64, Double or DateTime field; '{field.Source.Name}' is {field.Source.Type}."));
+                throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.InvalidFacetField, $"Range facets need an Int64, Double or DateTime field; '{field.Source.Name}' is {field.Source.Type}."));
         }
     }
 
@@ -193,7 +193,7 @@ public sealed partial class LocalIndexExecutor
     private IFacetRequest BuildDateHistogram(FacetDefinition definition, CompiledFieldDefinition field)
     {
         if (field.Source.Type != IndexFieldType.DateTime)
-            throw new LocalExecutionException(new ApiFailure("invalid_facet_field", $"Date histograms need a DateTime field; '{field.Source.Name}' is {field.Source.Type}."));
+            throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.InvalidFacetField, $"Date histograms need a DateTime field; '{field.Source.Name}' is {field.Source.Type}."));
         DateHistogramInterval interval = ParseInterval(definition);
         // One extra bucket is requested so that a histogram that would exceed the budget can be detected and refused.
         return new DateHistogramFacetRequest(field.Source.Name, interval, limit: (definition.Size ?? _options.MaximumAggregationBuckets) + 1, name: definition.Name);
@@ -250,7 +250,7 @@ public sealed partial class LocalIndexExecutor
             {
                 int limit = definition.Size ?? _options.MaximumAggregationBuckets;
                 if (definition.Kind == FacetKind.DateHistogram && definition.Size is null && buckets.Count > limit)
-                    throw new LocalExecutionException(new ApiFailure("aggregation_too_large", $"Date histogram '{definition.Name}' has more than {limit} buckets; use a wider interval or a narrower query."));
+                    throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.AggregationTooLarge, $"Date histogram '{definition.Name}' has more than {limit} buckets; use a wider interval or a narrower query."));
                 mapped = buckets.Take(limit).Select(bucket => new ServerFacetBucket(bucket.Value, bucket.Count)).ToArray();
             }
             result.Add(new ServerFacetResult(definition.Name, FacetCompleteness.Complete, mapped));
@@ -258,7 +258,7 @@ public sealed partial class LocalIndexExecutor
         return result;
     }
 
-    private static LocalExecutionException InvalidFacet(string message) => new(new ApiFailure("invalid_facet", message));
+    private static LocalExecutionException InvalidFacet(string message) => new(new ApiFailure(ApiFailureCodes.InvalidFacet, message));
 
     #endregion
 
@@ -357,14 +357,14 @@ public sealed partial class LocalIndexExecutor
         {
             IReadOnlyList<HistogramBucket> source = numeric.Buckets ?? [];
             if (source.Count > _options.MaximumAggregationBuckets)
-                throw new LocalExecutionException(new ApiFailure("aggregation_too_large", $"Histogram '{definition.Name}' has more than {_options.MaximumAggregationBuckets} buckets; use a wider interval or a narrower query."));
+                throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.AggregationTooLarge, $"Histogram '{definition.Name}' has more than {_options.MaximumAggregationBuckets} buckets; use a wider interval or a narrower query."));
             buckets = source.Select(bucket => new AggregationBucket(bucket.LowerBound, bucket.UpperBound, bucket.Count)).ToArray();
         }
         return new ServerAggregationResult(definition.Name, definition.Field, definition.Kind, numeric.Count,
             any ? numeric.Min : null, any ? numeric.Max : null, any ? numeric.Sum : null, any ? numeric.Avg : null, buckets);
     }
 
-    private static LocalExecutionException InvalidAggregation(string message) => new(new ApiFailure("invalid_aggregation", message));
+    private static LocalExecutionException InvalidAggregation(string message) => new(new ApiFailure(ApiFailureCodes.InvalidAggregation, message));
 
     #endregion
 
@@ -457,7 +457,7 @@ public sealed partial class LocalIndexExecutor
         }
     }
 
-    private static LocalExecutionException InvalidHighlight(string message) => new(new ApiFailure("invalid_highlight", message));
+    private static LocalExecutionException InvalidHighlight(string message) => new(new ApiFailure(ApiFailureCodes.InvalidHighlight, message));
 
     /// <summary>Collects the terms a query targets, by field, ignoring prohibited clauses.</summary>
     private sealed class FieldTermCollector : QueryVisitor
@@ -495,10 +495,10 @@ public sealed partial class LocalIndexExecutor
         if (request.Collapse is null)
             return null;
         if (request.Sort is { Count: > 0 } || request.SearchAfter is not null)
-            throw new LocalExecutionException(new ApiFailure("unsupported_search", "Collapsed results are ordered by score; they cannot be sorted or paged with search-after."));
+            throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.UnsupportedSearch, "Collapsed results are ordered by score; they cannot be sorted or paged with search-after."));
         if (!schema.Fields.TryGetValue(request.Collapse.Field ?? string.Empty, out CompiledFieldDefinition? field)
             || field.Source.Type != IndexFieldType.Keyword || !field.DocValues || field.Source.MultiValued)
-            throw new LocalExecutionException(new ApiFailure("invalid_collapse", $"Field '{request.Collapse.Field}' cannot collapse results; collapse needs a single-valued keyword field with doc values."));
+            throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.InvalidCollapse, $"Field '{request.Collapse.Field}' cannot collapse results; collapse needs a single-valued keyword field with doc values."));
         return new CollapseField(field.Source.Name);
     }
 

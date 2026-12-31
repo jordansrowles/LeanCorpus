@@ -65,9 +65,11 @@ public sealed class LeanCorpusDocumentGrpcService(IDocumentService documents) : 
             }
             catch (RpcException exception)
             {
+                // The batch never reached the service that names requests.
+                ack.RequestId = ServerRequestScope.NewRequestId();
                 ack.Failure = new V1.ContractFailure
                 {
-                    Code = exception.Trailers.GetValue(GrpcContractMapper.FailureCodeTrailer) ?? "invalid_request",
+                    Code = exception.Trailers.GetValue(GrpcContractMapper.FailureCodeTrailer) ?? ApiFailureCodes.InvalidRequest,
                     Message = exception.Status.Detail,
                 };
                 await responseStream.WriteAsync(ack, context.CancellationToken).ConfigureAwait(false);
@@ -76,7 +78,7 @@ public sealed class LeanCorpusDocumentGrpcService(IDocumentService documents) : 
 
             ServiceResult<BulkDocumentsResponse> result = await documents.BulkAsync(contract, context.CancellationToken).ConfigureAwait(false);
             ack.RequestId = result.Metadata.RequestId;
-            if (result.Failure is { Code: "unauthenticated" or "forbidden" } denied)
+            if (result.Failure is { Code: ApiFailureCodes.Unauthenticated or ApiFailureCodes.Forbidden } denied)
                 throw GrpcContractMapper.ToRpcException(denied, result.Metadata.RequestId);
             if (result.Failure is { } failure)
             {

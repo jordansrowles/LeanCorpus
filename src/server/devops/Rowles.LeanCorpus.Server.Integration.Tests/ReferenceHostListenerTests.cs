@@ -52,9 +52,9 @@ public sealed class ReferenceHostListenerTests
 
             // A body that cannot be bound is answered with the standard envelope, naming the JSON location when known.
             using JsonDocument notJson = await RefusedBodyAsync(browser, "/v1/indices/books/search", "not json");
-            Assert.Equal("invalid_request", notJson.RootElement.GetProperty("failure").GetProperty("code").GetString());
+            Assert.Equal("invalid_request", notJson.RootElement.GetProperty("code").GetString());
             using JsonDocument wrongKind = await RefusedBodyAsync(browser, "/v1/indices/books/search", """{"query":{"kind":"NoSuchKind"}}""");
-            Assert.Contains("$.query", wrongKind.RootElement.GetProperty("failure").GetProperty("message").GetString(), StringComparison.Ordinal);
+            Assert.Contains("$.query", wrongKind.RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
 
             using LeanCorpusClient grpc = new(new Uri($"http://127.0.0.1:{grpcPort}"));
             Assert.True((await grpc.Health.GetHealthAsync(new Empty(), cancellationToken: Ct)).IsHealthy);

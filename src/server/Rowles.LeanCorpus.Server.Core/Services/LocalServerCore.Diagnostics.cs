@@ -64,7 +64,7 @@ public sealed partial class LocalServerCore
             return Failure<TelemetryStatusResponse>(start.Context, failure);
         if (!await _telemetry.SetAsync(request.Enabled, cancellationToken).ConfigureAwait(false))
         {
-            ApiFailure refused = new("telemetry_not_allowed", "The host does not allow telemetry collection.");
+            ApiFailure refused = new(ApiFailureCodes.TelemetryNotAllowed, "The host does not allow telemetry collection.");
             await PublishAuditAsync(start.Context, false, refused.Code, cancellationToken).ConfigureAwait(false);
             return Failure<TelemetryStatusResponse>(start.Context, refused);
         }
@@ -82,7 +82,7 @@ public sealed partial class LocalServerCore
         if (await AuthoriseAsync(start.Context, EndpointAccess.Administrative, cancellationToken).ConfigureAwait(false) is { } failure)
             return Failure<TelemetrySeriesResponse>(start.Context, failure);
         if (request.Instrument is { Length: > MaximumTelemetryInstrumentPrefixChars })
-            return Failure<TelemetrySeriesResponse>(start.Context, new ApiFailure("invalid_telemetry_request", $"The instrument prefix is longer than {MaximumTelemetryInstrumentPrefixChars} characters."));
+            return Failure<TelemetrySeriesResponse>(start.Context, new ApiFailure(ApiFailureCodes.InvalidTelemetryRequest, $"The instrument prefix is longer than {MaximumTelemetryInstrumentPrefixChars} characters."));
         await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
         return Success(start.Context, _telemetry.Series(request));
     }

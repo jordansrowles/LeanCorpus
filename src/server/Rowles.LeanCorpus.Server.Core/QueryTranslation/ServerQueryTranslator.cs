@@ -12,9 +12,9 @@ namespace Rowles.LeanCorpus.Server.Core.QueryTranslation;
 
 internal static partial class ServerQueryTranslator
 {
-    private const string QueryTooComplex = "query_too_complex";
-    private const string InvalidQuery = "invalid_query";
-    private const string InvalidQueryField = "invalid_query_field";
+    private const string QueryTooComplex = ApiFailureCodes.QueryTooComplex;
+    private const string InvalidQuery = ApiFailureCodes.InvalidQuery;
+    private const string InvalidQueryField = ApiFailureCodes.InvalidQueryField;
 
     internal static bool TryTranslate(
         QueryDefinition definition,
@@ -123,7 +123,7 @@ internal static partial class ServerQueryTranslator
                 default:
                     if (ValidateExtended(definition, depth))
                         break;
-                    throw new QueryTranslationException("unsupported_query", $"Query type '{definition.GetType().Name}' is not supported.");
+                    throw new QueryTranslationException(ApiFailureCodes.UnsupportedQuery, $"Query type '{definition.GetType().Name}' is not supported.");
             }
         }
 
@@ -279,7 +279,7 @@ internal static partial class ServerQueryTranslator
                     return;
 
                 default:
-                    throw new QueryTranslationException("unsupported_query", $"Query syntax '{syntax.GetType().Name}' is not supported.");
+                    throw new QueryTranslationException(ApiFailureCodes.UnsupportedQuery, $"Query syntax '{syntax.GetType().Name}' is not supported.");
             }
         }
 
@@ -359,7 +359,7 @@ internal static partial class ServerQueryTranslator
             foreach (QueryDefinition clause in definition.Clauses)
             {
                 if (clause is not TermQueryDefinition term)
-                    throw new QueryTranslationException("unsupported_query", "SpanNear currently supports term clauses only.");
+                    throw new QueryTranslationException(ApiFailureCodes.UnsupportedQuery, "SpanNear currently supports term clauses only.");
                 _budget.CountClause(depth + 1);
                 ValidateTextField(term.Field);
                 field ??= term.Field;
@@ -374,7 +374,7 @@ internal static partial class ServerQueryTranslator
             if (field.Source.Type != Rowles.LeanCorpus.Server.Abstractions.Contracts.Indexing.IndexFieldType.Vector)
                 throw new QueryTranslationException(InvalidQueryField, $"Vector field '{definition.Field}' is not a vector field.");
             if (definition.Vector is null || definition.Vector.Count != field.Source.VectorDimensions || definition.Vector.Any(component => !float.IsFinite(component)))
-                throw new QueryTranslationException("invalid_vector", $"Vector queries require exactly {field.Source.VectorDimensions} finite values.");
+                throw new QueryTranslationException(ApiFailureCodes.InvalidVector, $"Vector queries require exactly {field.Source.VectorDimensions} finite values.");
             if (definition.CandidateCount is < 1 or > 100_000)
                 throw new QueryTranslationException(InvalidQuery, "Vector candidate count must be between 1 and 100000.");
             if (definition.Filter is not null)

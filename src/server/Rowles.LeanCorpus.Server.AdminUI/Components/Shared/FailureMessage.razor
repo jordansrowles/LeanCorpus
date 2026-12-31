@@ -19,9 +19,9 @@
                 {
                     <dt>Request</dt><dd><code>@RequestId</code></dd>
                 }
-                @if (Failure.Retryable)
+                @if (RetryAdvice(Failure) is { } advice)
                 {
-                    <dt>Retry</dt><dd>Retrying may succeed.</dd>
+                    <dt>Retry</dt><dd>@advice</dd>
                 }
                 @if (Failure.Details is { Count: > 0 } details)
                 {
@@ -45,14 +45,18 @@
     /// <summary>Optional sentence describing the action that failed, shown before the server's message.</summary>
     [Parameter] public string? Summary { get; set; }
 
+    private static string? RetryAdvice(ApiFailure failure) => ApiFailureCatalog.Find(failure.Code)?.Retry == ApiFailureRetry.CheckFirst
+        ? "Some of the work may have been done. Check the result before trying again."
+        : failure.Retryable ? "Retrying may succeed." : null;
+
     /// <summary>
     /// The sentence shown first. An ended session or a changed role says so, whatever the action was, so the user knows
     /// to sign in again or reload rather than retry.
     /// </summary>
     private string Lead(ApiFailure failure) => failure.Code switch
     {
-        "session_expired" or "unauthenticated" => "Your session has ended or your account changed. Sign in again to continue.",
-        "forbidden" => "Your role does not allow this action. If an administrator changed your role, reload the page to see what you can do.",
+        ApiFailureCodes.SessionExpired or ApiFailureCodes.Unauthenticated => "Your session has ended or your account changed. Sign in again to continue.",
+        ApiFailureCodes.Forbidden => "Your role does not allow this action. If an administrator changed your role, reload the page to see what you can do.",
         _ => Summary ?? failure.Message,
     };
 }

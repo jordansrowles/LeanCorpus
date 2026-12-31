@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Rowles.LeanCorpus.Server.AspNetCore;
@@ -16,7 +17,7 @@ internal sealed class CrossOriginSessionGuard(RequestDelegate next)
     /// <param name="context">The request, after authentication.</param>
     public Task InvokeAsync(HttpContext context) =>
         IsRefused(context)
-            ? ServiceResultHttpExtensions.ToHttpFailure("forbidden", "A signed-in session cannot make changes for another site. Use an API key.").ExecuteAsync(context)
+            ? ServiceResultHttpExtensions.ToHttpFailure(ApiFailureCodes.Forbidden, "A signed-in session cannot make changes for another site. Use an API key.").ExecuteAsync(context)
             : next(context);
 
     private static bool IsRefused(HttpContext context)

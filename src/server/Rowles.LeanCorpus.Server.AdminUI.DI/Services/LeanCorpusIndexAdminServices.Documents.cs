@@ -21,7 +21,7 @@ public sealed partial class LeanCorpusIndexAdminServices
             return Failed<DocumentResponse>(failure);
         using SearcherLease lease = index!.AcquireSearcher();
         DocumentResponse document = ReadDocument(lease, documentId);
-        return document.Found ? Success(document) : Failed<DocumentResponse>(new ApiFailure("document_not_found", "No document has that identifier."));
+        return document.Found ? Success(document) : Failed<DocumentResponse>(new ApiFailure(ApiFailureCodes.DocumentNotFound, "No document has that identifier."));
     }
 
     /// <inheritdoc />
@@ -29,7 +29,7 @@ public sealed partial class LeanCorpusIndexAdminServices
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.DocumentIds is null || request.DocumentIds.Count < 1 || request.DocumentIds.Count > _options.MaximumResults)
-            return Failed<MultiGetResponse>(new ApiFailure("invalid_multi_get_request", $"Request between 1 and {_options.MaximumResults} document IDs."));
+            return Failed<MultiGetResponse>(new ApiFailure(ApiFailureCodes.InvalidMultiGetRequest, $"Request between 1 and {_options.MaximumResults} document IDs."));
         (LeanCorpusIndexReference? index, ApiFailure? failure) = await AcquireAsync(indexName, cancellationToken).ConfigureAwait(false);
         if (failure is not null)
             return Failed<MultiGetResponse>(failure);

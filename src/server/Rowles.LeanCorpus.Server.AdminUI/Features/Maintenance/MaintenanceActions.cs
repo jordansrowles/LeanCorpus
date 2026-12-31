@@ -19,6 +19,6 @@ public sealed class MaintenanceActions(LeanCorpusAdminAccess access, IIndexServi
     /// <summary>Merges the index down to at most the given number of segments, waiting for the merge.</summary>
     public ValueTask<ServiceResult<IndexMaintenanceResponse>> ForceMergeAsync(string name, int maximumSegments, CancellationToken cancellationToken = default) =>
         maximumSegments < 1
-            ? ValueTask.FromResult(AdminResults.Invalid<IndexMaintenanceResponse>("invalid_request", "Merge to at least one segment."))
+            ? ValueTask.FromResult(AdminResults.Invalid<IndexMaintenanceResponse>(ApiFailureCodes.InvalidRequest, "Merge to at least one segment."))
             : access.RunAsync(AdminPermission.Operate, token => maintenance.ForceMergeAsync(name, maximumSegments, token), cancellationToken);
 }

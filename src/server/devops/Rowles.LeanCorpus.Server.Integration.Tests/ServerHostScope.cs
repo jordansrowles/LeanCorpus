@@ -83,7 +83,8 @@ internal sealed class ServerHostScope : IAsyncDisposable
         bool deleteRoot = true,
         bool secured = false,
         Action<LeanCorpusSecurityOptions>? configureSecurity = null,
-        Action<ServerCoreOptions>? configureCore = null)
+        Action<ServerCoreOptions>? configureCore = null,
+        Action<IServiceCollection>? configureServices = null)
     {
         string root = dataRoot ?? RepositoryTemporaryStorage.NewPath("server-tests", "lean-corpus-server-integration-");
         WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -105,9 +106,12 @@ internal sealed class ServerHostScope : IAsyncDisposable
         // Studio needs the Server-owned security services, so it is only hosted on secured scopes.
         if (secured)
             builder.Services.AddLeanCorpusServerSecurity(root, configureSecurity).AddLeanCorpusStudio();
-        builder.Services.AddGrpc();
+        builder.Services.AddLeanCorpusServerGrpc();
+        builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(static options => options.ThrowOnBadRequest = true);
+        configureServices?.Invoke(builder.Services);
 
         WebApplication application = builder.Build();
+        application.UseLeanCorpusServerFailures();
         application.UseStaticFiles();
         if (secured)
         {

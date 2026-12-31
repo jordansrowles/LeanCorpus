@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Rowles.LeanCorpus.Tests.Architecture.Infrastructure;
 
@@ -12,6 +13,30 @@ public sealed class ServerLayeringTests
         AssertDoesNotReference(client, "Rowles.LeanCorpus.Server.Core", "Rowles.LeanCorpus.Server.AspNetCore", "core/Rowles.LeanCorpus/");
         Assert.DoesNotContain(LoadProject(client).Descendants("FrameworkReference"),
             reference => (string?)reference.Attribute("Include") == "Microsoft.AspNetCore.App");
+    }
+
+    [Fact]
+    public void Failure_codes_are_written_out_only_in_the_catalogue()
+    {
+        string server = RepositoryPaths.FromRoot("src", "server");
+        string catalogue = Path.Combine(server, "Rowles.LeanCorpus.Server.Abstractions", "Contracts", "Common", "ApiFailureCodes.cs");
+        string[] codes = [.. Regex.Matches(File.ReadAllText(catalogue), "const string \\w+ = (\"[a-z_]+\");", RegexOptions.None, TimeSpan.FromSeconds(5)).Select(static match => match.Groups[1].Value)];
+        Assert.NotEmpty(codes);
+        // The client does not reference the contracts, and the audit log names a file after who wrote to it.
+        string[] allowed = ["ApiFailureCodes.cs", "LeanCorpusClient.cs", "AuditFileSet.cs"];
+
+        var failures = Directory.EnumerateDirectories(server, "Rowles.LeanCorpus.Server.*")
+            .SelectMany(static project => Directory.EnumerateFiles(project, "*", SearchOption.AllDirectories))
+            .Where(static file => Path.GetExtension(file) is ".cs" or ".razor")
+            .Where(file => !allowed.Contains(Path.GetFileName(file)))
+            .Where(file => !Path.GetRelativePath(server, file).Split(Path.DirectorySeparatorChar).Any(static part => part is "obj" or "bin"))
+            .SelectMany(file =>
+            {
+                string source = File.ReadAllText(file);
+                return codes.Where(code => source.Contains(code, StringComparison.Ordinal)).Select(code => $"{Path.GetRelativePath(server, file)}: {code}");
+            });
+
+        RuleAssert.Empty("Use the ApiFailureCodes constant instead of writing out:", failures);
     }
 
     [Fact]

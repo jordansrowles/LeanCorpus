@@ -26,9 +26,9 @@ public sealed class SearchActions(LeanCorpusAdminAccess access, ISearchService s
         if (!AdminResults.TryParse(requestJson, ServerJsonSerialiserContext.Default.SearchRequest, "search request", out SearchRequest? request, out ApiFailure? invalid))
             return AdminResults.Invalid<SearchRequest>(invalid!);
         if (request!.Query is null)
-            return AdminResults.Invalid<SearchRequest>("invalid_request", "The search request needs a query.");
+            return AdminResults.Invalid<SearchRequest>(ApiFailureCodes.InvalidRequest, "The search request needs a query.");
         if (request.Size is < 0 or > MaximumSize)
-            return AdminResults.Invalid<SearchRequest>("invalid_request", $"The workbench returns at most {MaximumSize} hits; set size between 0 and {MaximumSize}.");
+            return AdminResults.Invalid<SearchRequest>(ApiFailureCodes.InvalidRequest, $"The workbench returns at most {MaximumSize} hits; set size between 0 and {MaximumSize}.");
         return ServiceResult<SearchRequest>.Success(new ResponseMetadata(string.Empty, ServerApiVersions.V1, DateTimeOffset.UtcNow), request);
     }
 

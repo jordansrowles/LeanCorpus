@@ -18,7 +18,7 @@ public sealed partial class LeanCorpusIndexAdminServices
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Limit is < 1 or > 1_000)
-            return Failed<InspectionResponse>(new ApiFailure("inspection_window_exceeded", "The inspection limit must be between 1 and 1000."));
+            return Failed<InspectionResponse>(new ApiFailure(ApiFailureCodes.InspectionWindowExceeded, "The inspection limit must be between 1 and 1000."));
         (LeanCorpusIndexReference? index, ApiFailure? failure) = await AcquireAsync(indexName, cancellationToken).ConfigureAwait(false);
         if (failure is not null)
             return Failed<InspectionResponse>(failure);
@@ -104,7 +104,7 @@ public sealed partial class LeanCorpusIndexAdminServices
                 break;
             }
             default:
-                return Failed<InspectionResponse>(new ApiFailure("inspection_not_supported", $"Inspection resource '{request.Resource}' is not available for code-registered indexes."));
+                return Failed<InspectionResponse>(new ApiFailure(ApiFailureCodes.InspectionNotSupported, $"Inspection resource '{request.Resource}' is not available for code-registered indexes."));
         }
         return Success(new InspectionResponse(request.Resource, data, truncated));
     }

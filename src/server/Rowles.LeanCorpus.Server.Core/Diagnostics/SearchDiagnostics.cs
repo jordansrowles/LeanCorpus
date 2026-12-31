@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using System.Text.Json;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Diagnostics;
 using Rowles.LeanCorpus.Server.Abstractions.Contracts.Search;
@@ -35,8 +36,8 @@ internal sealed class SearchDiagnostics(TimeSpan? slowThreshold, int maximumSlow
         if (failureCode is not null)
             ServerMetrics.SearchFailures.Add(1, new KeyValuePair<string, object?>("code", failureCode switch
             {
-                "timeout" or "cancelled" or "invalid_query" or "index_not_found" or "query_too_complex"
-                    or "unsupported_search" or "invalid_sort" or "invalid_search_request" => failureCode,
+                "timeout" or "cancelled" or ApiFailureCodes.InvalidQuery or ApiFailureCodes.IndexNotFound or ApiFailureCodes.QueryTooComplex
+                    or ApiFailureCodes.UnsupportedSearch or ApiFailureCodes.InvalidSort or ApiFailureCodes.InvalidSearchRequest => failureCode,
                 _ => "other",
             }));
         if (zeroHits)

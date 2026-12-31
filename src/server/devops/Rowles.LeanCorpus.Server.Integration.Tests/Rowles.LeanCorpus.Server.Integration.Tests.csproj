@@ -37,4 +37,8 @@
     <Using Include="Rowles.LeanCorpus.Tests.Shared.Fixtures" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="../../../../docs/content/server/11-errors.md" Link="Docs/11-errors.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../Rowles.LeanCorpus.Server.Abstractions/Contracts/OpenApi/lean-corpus-server.community.v1.openapi.json" Link="Docs/lean-corpus-server.community.v1.openapi.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

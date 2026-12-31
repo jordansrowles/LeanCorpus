@@ -11,7 +11,7 @@ builder.Services
 builder.Services
     .AddLeanCorpusServerSecurity(dataRoot)
     .AddLeanCorpusStudio();
-builder.Services.AddGrpc();
+builder.Services.AddLeanCorpusServerGrpc();
 
 app.UseLeanCorpusServerSecurity();
 app.UseLeanCorpusStudio();
@@ -21,7 +21,7 @@ app.MapLeanCorpusServerGrpc();
 app.MapLeanCorpusStudio();
 ~~~
 
-AddLeanCorpusServerAspNetCore registers the Core service interfaces used by the REST adapter. MapLeanCorpusServerGrpc maps the gRPC services over those same interfaces. AddLeanCorpusServerSecurity adds the Server-owned users, API keys, roles and audit log and plugs them into the Core authentication and authorisation ports. AddLeanCorpusStudio registers Studio's Blazor components and the Admin UI; UseLeanCorpusStudio adds Studio's security headers and antiforgery, MapStaticAssets serves the Fluent UI, Admin UI and Studio assets, and MapLeanCorpusStudio maps the pages at /studio with interactive server rendering. Studio requires the Server-owned security. If the host project has no `.razor` files of its own, set `<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>` in its project file so that `_framework/blazor.web.js` is published, as Server.Local does. When running from build output outside Development, call `builder.WebHost.UseStaticWebAssets()` so that package assets resolve; a published host needs nothing extra. A REST request whose body cannot be bound gets an empty 400 from ASP.NET Core by default; to answer it with the `invalid_request` envelope as the reference host does, set `RouteHandlerOptions.ThrowOnBadRequest` to true and call `app.UseExceptionHandler()`.
+AddLeanCorpusServerAspNetCore registers the Core service interfaces used by the REST adapter. MapLeanCorpusServerGrpc maps the gRPC services over those same interfaces. AddLeanCorpusServerSecurity adds the Server-owned users, API keys, roles and audit log and plugs them into the Core authentication and authorisation ports. AddLeanCorpusStudio registers Studio's Blazor components and the Admin UI; UseLeanCorpusStudio adds Studio's security headers and antiforgery, MapStaticAssets serves the Fluent UI, Admin UI and Studio assets, and MapLeanCorpusStudio maps the pages at /studio with interactive server rendering. Studio requires the Server-owned security. If the host project has no `.razor` files of its own, set `<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>` in its project file so that `_framework/blazor.web.js` is published, as Server.Local does. When running from build output outside Development, call `builder.WebHost.UseStaticWebAssets()` so that package assets resolve; a published host needs nothing extra. AddLeanCorpusServerGrpc calls AddGrpc and gives the LeanCorpus services their [failure handling](11-errors.md); your own gRPC services keep theirs. A REST request that no endpoint accepts, such as one whose body cannot be bound, gets an empty answer from ASP.NET Core by default. To answer it with a problem document as the reference host does, set `RouteHandlerOptions.ThrowOnBadRequest` to true and call `app.UseLeanCorpusServerFailures()` before the rest of the pipeline. It calls `UseExceptionHandler` for the whole application and changes no answer outside `/v1`.
 
 Without AddLeanCorpusServerSecurity, Core keeps its anonymous default so that a host can supply its own identity through ServerPortSet. To put index management inside an existing application instead of hosting Studio, use the Admin UI package described on the [Studio](06-studio.md) page.
 

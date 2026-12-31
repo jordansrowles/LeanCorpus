@@ -30,7 +30,7 @@ public sealed partial class LocalServerCore
         if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<AliasesResponse>(start.Context, featureFailure);
         if (request.Actions is null || request.Actions.Count == 0 || request.Actions.Any(action => action is null || !Enum.IsDefined(action.Kind)))
-            return Failure<AliasesResponse>(start.Context, new ApiFailure("invalid_alias_request", "Send at least one add or remove action."));
+            return Failure<AliasesResponse>(start.Context, new ApiFailure(ApiFailureCodes.InvalidAliasRequest, "Send at least one add or remove action."));
 
         if (await ApplyAliasActionsAsync(request.Actions, cancellationToken).ConfigureAwait(false) is { } refused)
         {
@@ -64,7 +64,7 @@ public sealed partial class LocalServerCore
 
     /// <summary>Index administration takes an index's own name; an alias would make the target ambiguous after a swap.</summary>
     private ApiFailure? AliasRefusal(string name) => _registry.IsAlias(name)
-        ? new ApiFailure("invalid_index_name", $"'{name}' is an alias. Administer the index by its own name.")
+        ? new ApiFailure(ApiFailureCodes.InvalidIndexName, $"'{name}' is an alias. Administer the index by its own name.")
         : null;
 
     #endregion

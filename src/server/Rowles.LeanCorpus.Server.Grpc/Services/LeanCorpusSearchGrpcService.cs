@@ -145,11 +145,11 @@ public sealed class LeanCorpusSearchGrpcService(ISearchService search, IScanServ
         }
         catch (ScanExpiredException exception)
         {
-            throw GrpcContractMapper.ToRpcException(new ApiFailure("scan_expired", exception.Message, Retryable: true), opened.Metadata.RequestId);
+            throw GrpcContractMapper.ToRpcException(new ApiFailure(ApiFailureCodes.ScanExpired, exception.Message, Retryable: true), opened.Metadata.RequestId);
         }
         catch (OperationCanceledException) when (!context.CancellationToken.IsCancellationRequested)
         {
-            throw GrpcContractMapper.ToRpcException(new ApiFailure("scan_expired", "The scan exceeded the maximum scan duration. Resume with the last cursor.", Retryable: true), opened.Metadata.RequestId);
+            throw GrpcContractMapper.ToRpcException(new ApiFailure(ApiFailureCodes.ScanExpired, "The scan exceeded the maximum scan duration. Resume with the last cursor.", Retryable: true), opened.Metadata.RequestId);
         }
     }
 }

@@ -35,7 +35,7 @@ public sealed class TelemetryTransportTests
             Assert.Equal(0, empty.RootElement.GetProperty("value").GetProperty("series").GetArrayLength());
 
         using (JsonDocument denied = await SendAsync(@operator, HttpMethod.Post, "/v1/diagnostics/telemetry:enable", HttpStatusCode.Forbidden))
-            Assert.Equal("forbidden", denied.RootElement.GetProperty("failure").GetProperty("code").GetString());
+            Assert.Equal("forbidden", denied.RootElement.GetProperty("code").GetString());
         using (JsonDocument on = await SendAsync(administrator, HttpMethod.Post, "/v1/diagnostics/telemetry:enable", HttpStatusCode.OK))
             Assert.True(on.RootElement.GetProperty("value").GetProperty("enabled").GetBoolean());
 

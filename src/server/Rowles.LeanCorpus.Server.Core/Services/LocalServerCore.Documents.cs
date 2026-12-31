@@ -21,12 +21,12 @@ public sealed partial class LocalServerCore
         if (await AdmitDocumentReadAsync(start, indexName, cancellationToken).ConfigureAwait(false) is { } refused)
             return Failure<DocumentResponse>(start.Context, refused.Failure);
         if (string.IsNullOrWhiteSpace(documentId))
-            return Failure<DocumentResponse>(start.Context, new ApiFailure("invalid_document_id", "A document ID is required."));
+            return Failure<DocumentResponse>(start.Context, new ApiFailure(ApiFailureCodes.InvalidDocumentId, "A document ID is required."));
         MultiGetResponse read = await LocalExecutor.GetDocumentsAsync(Entry(indexName).Handle, [documentId], cancellationToken).ConfigureAwait(false);
         DocumentResponse document = read.Documents[0];
         return document.Found
             ? Success(start.Context, document)
-            : Failure<DocumentResponse>(start.Context, new ApiFailure("document_not_found", "The document does not exist."));
+            : Failure<DocumentResponse>(start.Context, new ApiFailure(ApiFailureCodes.DocumentNotFound, "The document does not exist."));
     }
 
     /// <inheritdoc />
@@ -37,7 +37,7 @@ public sealed partial class LocalServerCore
         if (await AdmitDocumentReadAsync(start, indexName, cancellationToken).ConfigureAwait(false) is { } refused)
             return Failure<MultiGetResponse>(start.Context, refused.Failure);
         if (request.DocumentIds is null || request.DocumentIds.Count < 1 || request.DocumentIds.Count > _options.MaximumMultiGetDocuments)
-            return Failure<MultiGetResponse>(start.Context, new ApiFailure("invalid_multi_get_request", $"Request between 1 and {_options.MaximumMultiGetDocuments} document IDs."));
+            return Failure<MultiGetResponse>(start.Context, new ApiFailure(ApiFailureCodes.InvalidMultiGetRequest, $"Request between 1 and {_options.MaximumMultiGetDocuments} document IDs."));
         MultiGetResponse read = await LocalExecutor.GetDocumentsAsync(Entry(indexName).Handle, request.DocumentIds, cancellationToken).ConfigureAwait(false);
         return Success(start.Context, read);
     }
@@ -68,15 +68,15 @@ public sealed partial class LocalServerCore
             return Failure<DeleteByQueryResponse>(start.Context, failure);
         OperationRoute route = await _ports.Router.RouteAsync(new OperationRouteRequest(start.Context, true), cancellationToken).ConfigureAwait(false);
         if (route is RejectedRoute or RemoteRoute)
-            return Failure<DeleteByQueryResponse>(start.Context, new ApiFailure("route_unavailable", "The write cannot execute on this server."));
+            return Failure<DeleteByQueryResponse>(start.Context, new ApiFailure(ApiFailureCodes.RouteUnavailable, "The write cannot execute on this server."));
         if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<DeleteByQueryResponse>(start.Context, featureFailure);
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
             return Failure<DeleteByQueryResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         if (!Enum.IsDefined(request.Durability))
-            return Failure<DeleteByQueryResponse>(start.Context, new ApiFailure("invalid_durability", "The requested write durability is not recognised."));
+            return Failure<DeleteByQueryResponse>(start.Context, new ApiFailure(ApiFailureCodes.InvalidDurability, "The requested write durability is not recognised."));
         if (request.Durability is RequestedWriteDurability.Quorum or RequestedWriteDurability.Replicated)
-            return Failure<DeleteByQueryResponse>(start.Context, new ApiFailure("durability_not_supported", "Community Server supports Memory and LocalFsync write durability only."));
+            return Failure<DeleteByQueryResponse>(start.Context, new ApiFailure(ApiFailureCodes.DurabilityNotSupported, "Community Server supports Memory and LocalFsync write durability only."));
 
         LocalWriteResult local;
         int deleted;
@@ -95,7 +95,7 @@ public sealed partial class LocalServerCore
         WriteToken? token = deleted == 0
             ? null
             : new WriteToken(1, entry.Registration.Id, local.SequenceNumber, local.Receipt?.CommitGeneration, local.Receipt?.ContentToken);
-        await PublishAuditAsync(start.Context, acknowledgement.IsAcknowledged, acknowledgement.IsAcknowledged ? null : "write_not_acknowledged", cancellationToken).ConfigureAwait(false);
+        await PublishAuditAsync(start.Context, acknowledgement.IsAcknowledged, acknowledgement.IsAcknowledged ? null : ApiFailureCodes.WriteNotAcknowledged, cancellationToken).ConfigureAwait(false);
         return Success(start.Context, new DeleteByQueryResponse(deleted, acknowledgement.IsAcknowledged, local.Receipt?.CommitGeneration ?? local.VisibleGeneration, token));
     }
 
@@ -103,7 +103,7 @@ public sealed partial class LocalServerCore
 
     /// <summary>The built-in executor; document reads and delete-by-query are not part of the public executor contract.</summary>
     private LocalIndexExecutor LocalExecutor => _executor as LocalIndexExecutor
-        ?? throw new LocalExecutionException(new ApiFailure("feature_unavailable", "This operation needs the built-in local executor."));
+        ?? throw new LocalExecutionException(new ApiFailure(ApiFailureCodes.FeatureUnavailable, "This operation needs the built-in local executor."));
 
     private IndexRuntimeEntry Entry(string indexName) =>
         TryGetEntry(indexName, out IndexRuntimeEntry? entry) ? entry! : throw new LocalExecutionException(new ApiFailure(IndexNotFound, IndexNotFoundMessage));
@@ -124,17 +124,17 @@ public sealed partial class LocalServerCore
 
         OperationRoute route = await _ports.Router.RouteAsync(new OperationRouteRequest(start.Context, true), cancellationToken).ConfigureAwait(false);
         if (route is RejectedRoute or RemoteRoute)
-            return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure("route_unavailable", "The write cannot execute on this server."));
+            return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure(ApiFailureCodes.RouteUnavailable, "The write cannot execute on this server."));
         if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<BulkDocumentsResponse>(start.Context, featureFailure);
         if (!TryGetEntry(request.IndexName, out IndexRuntimeEntry? entry))
             return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         if (request.Operations is null || request.Operations.Count < 1 || request.Operations.Count > _options.MaximumBulkOperations)
-            return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure("invalid_bulk_request", "The request contains an invalid number of document operations."));
+            return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure(ApiFailureCodes.InvalidBulkRequest, "The request contains an invalid number of document operations."));
         if (!Enum.IsDefined(request.Durability))
-            return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure("invalid_durability", "The requested write durability is not recognised."));
+            return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure(ApiFailureCodes.InvalidDurability, "The requested write durability is not recognised."));
         if (request.Durability is RequestedWriteDurability.Quorum or RequestedWriteDurability.Replicated)
-            return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure("durability_not_supported", "Community Server supports Memory and LocalFsync write durability only."));
+            return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure(ApiFailureCodes.DurabilityNotSupported, "Community Server supports Memory and LocalFsync write durability only."));
 
         IdempotencyStore.Reservation? reservation = null;
         if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
@@ -148,7 +148,7 @@ public sealed partial class LocalServerCore
                 // and a different request with the same key is refused before it changes anything.
                 IdempotencyStore.Lookup lookup = idempotency.Claim(scopedKey, fingerprint);
                 if (lookup.Conflict)
-                    return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure("idempotency_conflict", "The idempotency key was already used for a different request."));
+                    return Failure<BulkDocumentsResponse>(start.Context, new ApiFailure(ApiFailureCodes.IdempotencyConflict, "The idempotency key was already used for a different request."));
                 if (lookup.Pending is { } pending)
                 {
                     if (await pending.WaitAsync(cancellationToken).ConfigureAwait(false) is { } replay)
@@ -173,7 +173,7 @@ public sealed partial class LocalServerCore
             : new WriteToken(1, entry.Registration.Id, local.SequenceNumber, local.Receipt?.CommitGeneration, local.Receipt?.ContentToken);
         BulkDocumentsResponse response = new(local.Items, acknowledgement.IsAcknowledged, local.Receipt?.CommitGeneration ?? local.VisibleGeneration, token);
         claimed?.Complete(response);
-        await PublishAuditAsync(start.Context, acknowledgement.IsAcknowledged, acknowledgement.IsAcknowledged ? null : "write_not_acknowledged", cancellationToken).ConfigureAwait(false);
+        await PublishAuditAsync(start.Context, acknowledgement.IsAcknowledged, acknowledgement.IsAcknowledged ? null : ApiFailureCodes.WriteNotAcknowledged, cancellationToken).ConfigureAwait(false);
         return Success(start.Context, response);
     }
 

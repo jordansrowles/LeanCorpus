@@ -61,12 +61,12 @@ public sealed class LeanCorpusAdminAccess(
         string correlationId = Guid.NewGuid().ToString("N");
         ClaimsPrincipal principal = (await authentication.GetAuthenticationStateAsync().ConfigureAwait(false)).User;
         if (principal.Identity?.IsAuthenticated != true)
-            return AdminInvocation.Refused(new ApiFailure("unauthenticated", "Sign in to continue."), correlationId);
+            return AdminInvocation.Refused(new ApiFailure(ApiFailureCodes.Unauthenticated, "Sign in to continue."), correlationId);
 
         foreach (ILeanCorpusAdminCallerValidator validator in _validators)
         {
             if (!await validator.IsCurrentAsync(principal, cancellationToken).ConfigureAwait(false))
-                return AdminInvocation.Refused(new ApiFailure("session_expired", "Your sign-in is no longer valid. Sign in again to continue."), correlationId);
+                return AdminInvocation.Refused(new ApiFailure(ApiFailureCodes.SessionExpired, "Your sign-in is no longer valid. Sign in again to continue."), correlationId);
         }
 
         string policy = permission switch
@@ -76,7 +76,7 @@ public sealed class LeanCorpusAdminAccess(
             _ => options.AdministerPolicy,
         };
         if (!await MeetsAsync(principal, policy).ConfigureAwait(false))
-            return AdminInvocation.Refused(new ApiFailure("forbidden", "You do not have permission to do this."), correlationId);
+            return AdminInvocation.Refused(new ApiFailure(ApiFailureCodes.Forbidden, "You do not have permission to do this."), correlationId);
 
         CallerIdentity caller = new(
             principal.FindFirstValue(ClaimTypes.NameIdentifier) ?? principal.FindFirstValue("sub") ?? principal.Identity.Name ?? "authenticated",
@@ -111,7 +111,7 @@ public sealed class LeanCorpusAdminAccess(
             logger.LogError(exception, "Admin UI action {CorrelationId} failed.", invocation.CorrelationId);
             return ServiceResult<T>.Failed(
                 new ResponseMetadata(invocation.CorrelationId, ServerApiVersions.V1, DateTimeOffset.UtcNow),
-                new ApiFailure("internal_error", "The action failed unexpectedly. The server log has the details."));
+                new ApiFailure(ApiFailureCodes.InternalError, "The action failed unexpectedly. The server log has the details."));
         }
     }
 

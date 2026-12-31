@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Rowles.LeanCorpus.DependencyInjection;
 using Rowles.LeanCorpus.Server.Abstractions.Services;
@@ -26,7 +27,7 @@ public static class LeanCorpusIndexAdminServiceCollectionExtensions
         configure?.Invoke(options);
         LeanCorpusIndexAdminServices.Validate(options);
 
-        services.AddSingleton(provider => new LeanCorpusIndexAdminServices(provider.GetRequiredService<ILeanCorpusIndexProvider>(), options, TimeProvider.System));
+        services.AddSingleton(provider => new LeanCorpusIndexAdminServices(provider.GetRequiredService<ILeanCorpusIndexProvider>(), options, TimeProvider.System, provider.GetService<ILogger<LeanCorpusIndexAdminServices>>()));
         services.AddSingleton<IIndexService>(static provider => provider.GetRequiredService<LeanCorpusIndexAdminServices>());
         services.AddSingleton<IInspectionService>(static provider => provider.GetRequiredService<LeanCorpusIndexAdminServices>());
         services.AddSingleton<IHealthService>(static provider => provider.GetRequiredService<LeanCorpusIndexAdminServices>());

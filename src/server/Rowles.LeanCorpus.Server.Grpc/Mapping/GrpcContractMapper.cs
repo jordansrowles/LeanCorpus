@@ -11,9 +11,9 @@ namespace Rowles.LeanCorpus.Server.Grpc;
 /// <summary>Maps between the typed version-one protobuf contract and the transport-neutral Abstractions contracts.</summary>
 internal static partial class GrpcContractMapper
 {
-    internal const string FailureCodeTrailer = "leancorpus-failure-code";
-    internal const string RetryableTrailer = "leancorpus-retryable";
-    internal const string RequestIdTrailer = "leancorpus-request-id";
+    internal const string FailureCodeTrailer = Client.LeanCorpusFailure.CodeTrailer;
+    internal const string RetryableTrailer = Client.LeanCorpusFailure.RetryableTrailer;
+    internal const string RequestIdTrailer = Client.LeanCorpusFailure.RequestIdTrailer;
 
     #region Failures
 
@@ -34,31 +34,31 @@ internal static partial class GrpcContractMapper
         };
         if (!string.IsNullOrEmpty(requestId))
             trailers.Add(RequestIdTrailer, requestId);
+        if (failure.Details?.GetValueOrDefault(ApiFailureCatalog.ConfirmationTokenDetail) is { } token)
+            trailers.Add(Client.LeanCorpusFailure.ConfirmationTokenTrailer, token);
         return new RpcException(new Status(StatusFor(failure.Code), failure.Message), trailers);
     }
 
-    /// <summary>Maps contract failure codes to gRPC status codes, mirroring the REST status mapping.</summary>
-    internal static StatusCode StatusFor(string code) => code switch
+    /// <summary>The gRPC status of a failure code. Every category has one, and a code nobody knows is a server failure.</summary>
+    internal static StatusCode StatusFor(string code) => ApiFailureCatalog.CategoryOf(code) switch
     {
-        "index_not_found" or "document_not_found" or "search_session_not_found" or "operation_not_found" or "backup_not_found" or "alias_not_found" => StatusCode.NotFound,
-        "index_exists" or "backup_exists" => StatusCode.AlreadyExists,
-        "schema_incompatible" or "alias_conflict" => StatusCode.FailedPrecondition,
-        "idempotency_conflict" or "scan_expired" or "write_conflict" => StatusCode.Aborted,
-        "unauthenticated" => StatusCode.Unauthenticated,
-        "forbidden" or "inspection_denied" or "feature_unavailable" or "telemetry_not_allowed" => StatusCode.PermissionDenied,
-        "route_unavailable" or "consistency_unavailable" or "consistency_wait_cancelled" or "server_stopping" or "inspection_unavailable" or "operation_store_unavailable" => StatusCode.Unavailable,
-        "consistency_wait_timeout" => StatusCode.DeadlineExceeded,
-        "document_too_large" or "scan_limit_reached" or "search_session_limit_reached" or "operation_queue_full" => StatusCode.ResourceExhausted,
-        "confirmation_required" or "write_token_required" => StatusCode.FailedPrecondition,
-        "unsupported_query" or "unsupported_search" or "unsupported_facet" or "explain_not_supported"
-            or "inspection_not_supported" or "durability_not_supported" or "scan_not_supported" => StatusCode.Unimplemented,
-        _ when code.StartsWith("invalid_", StringComparison.Ordinal) => StatusCode.InvalidArgument,
-        "unknown_field" or "multi_value_not_allowed" or "schema_validation" or "query_too_complex" or "aggregation_too_large" or "inspection_window_exceeded" or "delete_by_query_too_large" => StatusCode.InvalidArgument,
+        ApiFailureCategory.Validation => StatusCode.InvalidArgument,
+        ApiFailureCategory.ConfirmationRequired or ApiFailureCategory.Precondition => StatusCode.FailedPrecondition,
+        ApiFailureCategory.Unauthenticated => StatusCode.Unauthenticated,
+        ApiFailureCategory.Forbidden => StatusCode.PermissionDenied,
+        ApiFailureCategory.NotFound => StatusCode.NotFound,
+        ApiFailureCategory.AlreadyExists => StatusCode.AlreadyExists,
+        ApiFailureCategory.Conflict => StatusCode.Aborted,
+        ApiFailureCategory.TooLarge or ApiFailureCategory.CapacityReached => StatusCode.ResourceExhausted,
+        ApiFailureCategory.Unavailable => StatusCode.Unavailable,
+        ApiFailureCategory.Timeout => StatusCode.DeadlineExceeded,
+        ApiFailureCategory.Cancelled => StatusCode.Cancelled,
+        ApiFailureCategory.Unsupported => StatusCode.Unimplemented,
         _ => StatusCode.Internal,
     };
 
     internal static RpcException InvalidArgument(string message) =>
-        ToRpcException(new ApiFailure("invalid_request", message), null);
+        ToRpcException(new ApiFailure(ApiFailureCodes.InvalidRequest, message), null);
 
     internal static V1.ContractFailure? ToGrpc(ApiFailure? failure)
     {

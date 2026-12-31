@@ -21,7 +21,7 @@ internal sealed class OperationRegistry : IDisposable
 {
     private const string FileName = "operations.json";
     private const int FormatVersion = 1;
-    private static readonly ApiFailure Interrupted = new("operation_interrupted", "The server stopped before the operation finished. Check the target, then start the operation again.", Retryable: true);
+    private static readonly ApiFailure Interrupted = new(ApiFailureCodes.OperationInterrupted, "The server stopped before the operation finished. Check the target, then start the operation again.", Retryable: true);
     private readonly string _path;
     private readonly OperationLimits _limits;
     private readonly Dictionary<string, OperationEntry> _entries = new(StringComparer.Ordinal);
@@ -33,6 +33,9 @@ internal sealed class OperationRegistry : IDisposable
     private readonly TimeProvider _time;
     private int _running;
     private bool _drained;
+
+    /// <summary>Receives the cause of a failed operation. It must not throw.</summary>
+    internal Action<ServerFault>? Faulted { private get; set; }
 
     private OperationRegistry(string dataRoot, OperationLimits limits, TimeProvider time)
     {
@@ -135,8 +138,9 @@ internal sealed class OperationRegistry : IDisposable
                 lock (_entries)
                     _entries.Remove(entry.Status.OperationId);
             }
+            Report(entry, queued.Context, exception);
             throw new LocalExecutionException(new ApiFailure(
-                "operation_store_unavailable",
+                ApiFailureCodes.OperationStoreUnavailable,
                 "The operation could not be recorded, so it was not started. Retry once the data root is writable.",
                 Retryable: true));
         }
@@ -312,9 +316,16 @@ internal sealed class OperationRegistry : IDisposable
         }
         catch (Exception exception)
         {
-            await CompleteAsync(entry, OperationState.Failed, null, new ApiFailure("operation_failed", exception.Message)).ConfigureAwait(false);
+            Report(entry, queued.Context, exception);
+            ApiFailure failure = StorageFailure.Is(exception)
+                ? StorageFailure.From(exception)
+                : new ApiFailure(ApiFailureCodes.OperationFailed, "The operation failed unexpectedly. The server log has the details.");
+            await CompleteAsync(entry, OperationState.Failed, null, failure).ConfigureAwait(false);
         }
     }
+
+    private void Report(OperationEntry entry, OperationContext context, Exception exception) =>
+        Faulted?.Invoke(new ServerFault(context.RequestId, entry.Status.OperationId, context.Operation, exception));
 
     private async ValueTask CompleteAsync(OperationEntry entry, OperationState state, JsonElement? result, ApiFailure? failure)
     {
@@ -341,7 +352,7 @@ internal sealed class OperationRegistry : IDisposable
     }
 
     private static LocalExecutionException QueueFull(string detail) =>
-        new(new ApiFailure("operation_queue_full", $"The operation queue is full: {detail} Retry once some have finished.", Retryable: true));
+        new(new ApiFailure(ApiFailureCodes.OperationQueueFull, $"The operation queue is full: {detail} Retry once some have finished.", Retryable: true));
 
     /// <summary>Drops the oldest finished operations beyond the retention limit. Callers hold the entries lock.</summary>
     private void Trim()

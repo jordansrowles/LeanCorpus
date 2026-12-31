@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Server.Abstractions.Contracts.Common;
 using System.Globalization;
 using System.Net;
 using Rowles.LeanCorpus.Analysis.Analysers;
@@ -275,7 +276,7 @@ internal static partial class ServerQueryTranslator
                     long from = definition.From is null ? long.MinValue : ParseInt64Bound(definition.Field, definition.From);
                     long to = definition.To is null ? long.MaxValue : ParseInt64Bound(definition.Field, definition.To);
                     if (from > to)
-                        throw new QueryTranslationException("invalid_range", "The lower bound is greater than the upper bound.");
+                        throw new QueryTranslationException(ApiFailureCodes.InvalidRange, "The lower bound is greater than the upper bound.");
                     return new Int64RangeQuery(definition.Field, from, to, definition.IncludeFrom || definition.From is null, definition.IncludeTo || definition.To is null);
                 }
 
@@ -284,7 +285,7 @@ internal static partial class ServerQueryTranslator
                     double from = definition.From is null ? double.MinValue : ParseDoubleBound(definition.Field, definition.From);
                     double to = definition.To is null ? double.MaxValue : ParseDoubleBound(definition.Field, definition.To);
                     if (from > to)
-                        throw new QueryTranslationException("invalid_range", "The lower bound is greater than the upper bound.");
+                        throw new QueryTranslationException(ApiFailureCodes.InvalidRange, "The lower bound is greater than the upper bound.");
                     return new RangeQuery(definition.Field, from, to, definition.IncludeFrom || definition.From is null, definition.IncludeTo || definition.To is null);
                 }
 
@@ -293,7 +294,7 @@ internal static partial class ServerQueryTranslator
                     string? from = definition.From is null ? null : NormaliseTerm(definition.Field, definition.From);
                     string? to = definition.To is null ? null : NormaliseTerm(definition.Field, definition.To);
                     if (from is not null && to is not null && string.CompareOrdinal(from, to) > 0)
-                        throw new QueryTranslationException("invalid_range", "The lower bound is greater than the upper bound.");
+                        throw new QueryTranslationException(ApiFailureCodes.InvalidRange, "The lower bound is greater than the upper bound.");
                     return new TermRangeQuery(definition.Field, from, to, definition.IncludeFrom, definition.IncludeTo);
                 }
 
@@ -304,9 +305,9 @@ internal static partial class ServerQueryTranslator
                     IPAddress lower = from ?? FieldValueCodec.LowestAddress(to!);
                     IPAddress upper = to ?? FieldValueCodec.HighestAddress(from!);
                     if (lower.AddressFamily != upper.AddressFamily)
-                        throw new QueryTranslationException("invalid_range", "Both bounds of an IP range must be IPv4 or both IPv6.");
+                        throw new QueryTranslationException(ApiFailureCodes.InvalidRange, "Both bounds of an IP range must be IPv4 or both IPv6.");
                     if (CompareAddresses(lower, upper) > 0)
-                        throw new QueryTranslationException("invalid_range", "The lower bound is greater than the upper bound.");
+                        throw new QueryTranslationException(ApiFailureCodes.InvalidRange, "The lower bound is greater than the upper bound.");
                     return new InetAddressRangeQuery(definition.Field, lower, upper, definition.IncludeFrom || from is null, definition.IncludeTo || to is null);
                 }
 
@@ -347,18 +348,18 @@ internal static partial class ServerQueryTranslator
                 && GetField(field, schema).Source is { Type: IndexFieldType.DateTime } dateField)
             {
                 if (!FieldValueCodec.TryParseDate(dateField, value, out long milliseconds, out string error))
-                    throw new QueryTranslationException("invalid_range", error);
+                    throw new QueryTranslationException(ApiFailureCodes.InvalidRange, error);
                 return milliseconds;
             }
             if (!long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long number))
-                throw new QueryTranslationException("invalid_range", $"'{value}' is not an integer for field '{field}'.");
+                throw new QueryTranslationException(ApiFailureCodes.InvalidRange, $"'{value}' is not an integer for field '{field}'.");
             return number;
         }
 
         private static IPAddress ParseIp(string field, string value) =>
             FieldValueCodec.TryParseIp(value, out IPAddress address)
                 ? address
-                : throw new QueryTranslationException("invalid_range", $"'{value}' is not an IPv4 or IPv6 address for field '{field}'.");
+                : throw new QueryTranslationException(ApiFailureCodes.InvalidRange, $"'{value}' is not an IPv4 or IPv6 address for field '{field}'.");
 
         private static int CompareAddresses(IPAddress left, IPAddress right) =>
             left.GetAddressBytes().AsSpan().SequenceCompareTo(right.GetAddressBytes());
@@ -366,7 +367,7 @@ internal static partial class ServerQueryTranslator
         private static double ParseDoubleBound(string field, string value)
         {
             if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double number) || !double.IsFinite(number))
-                throw new QueryTranslationException("invalid_range", $"'{value}' is not a finite number for field '{field}'.");
+                throw new QueryTranslationException(ApiFailureCodes.InvalidRange, $"'{value}' is not a finite number for field '{field}'.");
             return number;
         }
 
@@ -417,7 +418,7 @@ internal static partial class ServerQueryTranslator
         private static void RequireTopLevel(string name, int depth)
         {
             if (depth != 0)
-                throw new QueryTranslationException("unsupported_query", $"{name} queries rank the whole index and must be the top-level query.");
+                throw new QueryTranslationException(ApiFailureCodes.UnsupportedQuery, $"{name} queries rank the whole index and must be the top-level query.");
         }
 
         private void ValidateMoreLikeThis(MoreLikeThisQueryDefinition definition)
@@ -437,14 +438,14 @@ internal static partial class ServerQueryTranslator
             if (definition.MinTermFrequency < 1 || definition.MinDocumentFrequency < 1 || definition.MinWordLength < 0)
                 throw new QueryTranslationException(InvalidQuery, "More-like-this frequencies must be at least 1 and the word length non-negative.");
             if (resolveDocument is null)
-                throw new QueryTranslationException("unsupported_query", "More-like-this queries are not available for this operation.");
+                throw new QueryTranslationException(ApiFailureCodes.UnsupportedQuery, "More-like-this queries are not available for this operation.");
             _budget.CountGeneratedClauses(definition.MaxQueryTerms);
         }
 
         private Query CompileMoreLikeThis(MoreLikeThisQueryDefinition definition)
         {
             int documentId = resolveDocument!(definition.DocumentId)
-                ?? throw new QueryTranslationException("document_not_found", $"The more-like-this source document '{definition.DocumentId}' does not exist.");
+                ?? throw new QueryTranslationException(ApiFailureCodes.DocumentNotFound, $"The more-like-this source document '{definition.DocumentId}' does not exist.");
             return new MoreLikeThisQuery(documentId, definition.Fields.ToArray(), new MoreLikeThisParameters
             {
                 MaxQueryTerms = definition.MaxQueryTerms,
@@ -488,7 +489,7 @@ internal static partial class ServerQueryTranslator
                     ValidateRules(field, allOf.Rules, depth);
                     break;
                 default:
-                    throw new QueryTranslationException("unsupported_query", $"Intervals rule '{rule.GetType().Name}' is not supported.");
+                    throw new QueryTranslationException(ApiFailureCodes.UnsupportedQuery, $"Intervals rule '{rule.GetType().Name}' is not supported.");
             }
         }
 

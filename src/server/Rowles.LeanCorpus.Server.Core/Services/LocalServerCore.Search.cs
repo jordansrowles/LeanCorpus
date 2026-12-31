@@ -32,21 +32,21 @@ public sealed partial class LocalServerCore
             return Failure<SearchResponse>(start.Context, failure);
         OperationRoute route = await _ports.Router.RouteAsync(new OperationRouteRequest(start.Context, false), cancellationToken).ConfigureAwait(false);
         if (route is RejectedRoute or RemoteRoute)
-            return Failure<SearchResponse>(start.Context, new ApiFailure("route_unavailable", "The search cannot execute on this server."));
+            return Failure<SearchResponse>(start.Context, new ApiFailure(ApiFailureCodes.RouteUnavailable, "The search cannot execute on this server."));
         if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<SearchResponse>(start.Context, featureFailure);
         ConsistencyDecision consistency = await _ports.Consistency.ResolveAsync(start.Context, request.Consistency, cancellationToken).ConfigureAwait(false);
         if (!consistency.IsAllowed)
-            return Failure<SearchResponse>(start.Context, new ApiFailure("consistency_unavailable", consistency.Reason ?? "The requested consistency is unavailable."));
+            return Failure<SearchResponse>(start.Context, new ApiFailure(ApiFailureCodes.ConsistencyUnavailable, consistency.Reason ?? "The requested consistency is unavailable."));
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
             return Failure<SearchResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         LocalSearchSession? session = null;
         if (request.SessionId is not null)
         {
             if (_executor is not LocalIndexExecutor)
-                return Failure<SearchResponse>(start.Context, new ApiFailure("unsupported_search", "Search sessions need the local index executor."));
+                return Failure<SearchResponse>(start.Context, new ApiFailure(ApiFailureCodes.UnsupportedSearch, "Search sessions need the local index executor."));
             if (request.Consistency == RequestedConsistency.ReadYourWrites)
-                return Failure<SearchResponse>(start.Context, new ApiFailure("invalid_search_request", "A search session reads a fixed snapshot and cannot wait for a write."));
+                return Failure<SearchResponse>(start.Context, new ApiFailure(ApiFailureCodes.InvalidSearchRequest, "A search session reads a fixed snapshot and cannot wait for a write."));
             session = _sessions.Find(indexName, request.SessionId);
             if (session is null)
                 return Failure<SearchResponse>(start.Context, LocalIndexExecutor.SessionNotFound());
@@ -54,9 +54,9 @@ public sealed partial class LocalServerCore
         if (request.Consistency == RequestedConsistency.ReadYourWrites)
         {
             if (request.ReadToken is not { } token)
-                return Failure<SearchResponse>(start.Context, new ApiFailure("write_token_required", "ReadYourWrites consistency requires a write token."));
+                return Failure<SearchResponse>(start.Context, new ApiFailure(ApiFailureCodes.WriteTokenRequired, "ReadYourWrites consistency requires a write token."));
             if (token.Version != 1 || token.SequenceNumber <= 0 || !string.Equals(token.IndexId, entry!.Registration.Id, StringComparison.Ordinal))
-                return Failure<SearchResponse>(start.Context, new ApiFailure("invalid_write_token", "The write token does not belong to this index."));
+                return Failure<SearchResponse>(start.Context, new ApiFailure(ApiFailureCodes.InvalidWriteToken, "The write token does not belong to this index."));
             try
             {
                 using CancellationTokenSource consistencyWait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -66,7 +66,7 @@ public sealed partial class LocalServerCore
             }
             catch (OperationCanceledException)
             {
-                return Failure<SearchResponse>(start.Context, new ApiFailure(cancellationToken.IsCancellationRequested ? "consistency_wait_cancelled" : "consistency_wait_timeout", "Waiting for the requested write did not complete within the configured limit.", true));
+                return Failure<SearchResponse>(start.Context, new ApiFailure(cancellationToken.IsCancellationRequested ? ApiFailureCodes.ConsistencyWaitCancelled : ApiFailureCodes.ConsistencyWaitTimeout, "Waiting for the requested write did not complete within the configured limit.", true));
             }
         }
         Stopwatch stopwatch = Stopwatch.StartNew();
@@ -89,15 +89,15 @@ public sealed partial class LocalServerCore
         }
         catch (Rowles.LeanCorpus.Search.QueryExpansionLimitException exception)
         {
-            return SearchFailed(start.Context, entry!, request, stopwatch, new ApiFailure("query_too_complex", exception.Message));
+            return SearchFailed(start.Context, entry!, request, stopwatch, new ApiFailure(ApiFailureCodes.QueryTooComplex, exception.Message));
         }
         catch (NotSupportedException exception)
         {
-            return SearchFailed(start.Context, entry!, request, stopwatch, new ApiFailure("unsupported_search", exception.Message));
+            return SearchFailed(start.Context, entry!, request, stopwatch, new ApiFailure(ApiFailureCodes.UnsupportedSearch, exception.Message));
         }
         catch (ArgumentException exception)
         {
-            return SearchFailed(start.Context, entry!, request, stopwatch, new ApiFailure("invalid_sort", exception.Message));
+            return SearchFailed(start.Context, entry!, request, stopwatch, new ApiFailure(ApiFailureCodes.InvalidSort, exception.Message));
         }
     }
 
@@ -105,6 +105,13 @@ public sealed partial class LocalServerCore
     {
         _diagnostics.RecordSearch(entry.Registration.Name, context.Caller.SubjectId, request.Query, stopwatch.Elapsed, null, failure.Code);
         return Failure<SearchResponse>(context, failure);
+    }
+
+    /// <summary>Gives back a scan's place, once, when its snapshot is released.</summary>
+    private void ScanClosed(LocalIndexExecutor.LocalScanCursor cursor)
+    {
+        _scans.TryRemove(cursor, out _);
+        Interlocked.Decrement(ref _openScans);
     }
 
     /// <inheritdoc />
@@ -119,23 +126,27 @@ public sealed partial class LocalServerCore
         if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<IScanCursor>(start.Context, featureFailure);
         if (_executor is not LocalIndexExecutor local)
-            return Failure<IScanCursor>(start.Context, new ApiFailure("scan_not_supported", "Scans need the local index executor."));
+            return Failure<IScanCursor>(start.Context, new ApiFailure(ApiFailureCodes.ScanNotSupported, "Scans need the local index executor."));
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
             return Failure<IScanCursor>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         if (Interlocked.Increment(ref _openScans) > _options.MaximumConcurrentScans)
         {
             Interlocked.Decrement(ref _openScans);
-            return Failure<IScanCursor>(start.Context, new ApiFailure("scan_limit_reached", "Too many scans are open. Retry after one completes.", true));
+            return Failure<IScanCursor>(start.Context, new ApiFailure(ApiFailureCodes.ScanLimitReached, "Too many scans are open. Retry after one completes.", true));
         }
 
-        IScanCursor? cursor = null;
+        LocalIndexExecutor.LocalScanCursor? cursor = null;
         bool returned = false;
         try
         {
-            cursor = await local.OpenScanAsync(entry!.Handle, request, () => Interlocked.Decrement(ref _openScans), cancellationToken).ConfigureAwait(false);
+            cursor = await local.OpenScanAsync(entry!.Handle, request, ScanClosed, cancellationToken).ConfigureAwait(false);
             await PublishAuditAsync(start.Context, true, null, cancellationToken).ConfigureAwait(false);
+            _scans.TryAdd(cursor, 0);
+            // A very short scan can run out of time before it is listed.
+            if (cursor.IsReleased)
+                _scans.TryRemove(cursor, out _);
             returned = true;
-            return Success(start.Context, cursor);
+            return Success<IScanCursor>(start.Context, cursor);
         }
         catch (LocalExecutionException exception)
         {
@@ -143,7 +154,7 @@ public sealed partial class LocalServerCore
         }
         catch (Rowles.LeanCorpus.Search.QueryExpansionLimitException exception)
         {
-            return Failure<IScanCursor>(start.Context, new ApiFailure("query_too_complex", exception.Message));
+            return Failure<IScanCursor>(start.Context, new ApiFailure(ApiFailureCodes.QueryTooComplex, exception.Message));
         }
         finally
         {
@@ -166,7 +177,7 @@ public sealed partial class LocalServerCore
             return Failure<ExplainResponse>(start.Context, failure);
         OperationRoute route = await _ports.Router.RouteAsync(new OperationRouteRequest(start.Context, false), cancellationToken).ConfigureAwait(false);
         if (route is RejectedRoute or RemoteRoute)
-            return Failure<ExplainResponse>(start.Context, new ApiFailure("route_unavailable", "The explanation cannot execute on this server."));
+            return Failure<ExplainResponse>(start.Context, new ApiFailure(ApiFailureCodes.RouteUnavailable, "The explanation cannot execute on this server."));
         if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return Failure<ExplainResponse>(start.Context, featureFailure);
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
@@ -183,11 +194,11 @@ public sealed partial class LocalServerCore
         }
         catch (NotSupportedException exception)
         {
-            return Failure<ExplainResponse>(start.Context, new ApiFailure("explain_not_supported", exception.Message));
+            return Failure<ExplainResponse>(start.Context, new ApiFailure(ApiFailureCodes.ExplainNotSupported, exception.Message));
         }
         catch (ArgumentException exception)
         {
-            return Failure<ExplainResponse>(start.Context, new ApiFailure("invalid_explain_request", exception.Message));
+            return Failure<ExplainResponse>(start.Context, new ApiFailure(ApiFailureCodes.InvalidExplainRequest, exception.Message));
         }
     }
 
@@ -215,7 +226,7 @@ public sealed partial class LocalServerCore
         }
         catch (Rowles.LeanCorpus.Search.QueryExpansionLimitException exception)
         {
-            return Failure<CountResponse>(start.Context, new ApiFailure("query_too_complex", exception.Message));
+            return Failure<CountResponse>(start.Context, new ApiFailure(ApiFailureCodes.QueryTooComplex, exception.Message));
         }
     }
 
@@ -241,11 +252,11 @@ public sealed partial class LocalServerCore
             return Failure<SearchSessionResponse>(start.Context, refused);
         TimeSpan keepAlive = request.KeepAlive ?? _options.DefaultSearchSessionKeepAlive;
         if (keepAlive <= TimeSpan.Zero || keepAlive > _options.MaximumSearchSessionKeepAlive)
-            return Failure<SearchSessionResponse>(start.Context, new ApiFailure("invalid_search_request", $"The session keep-alive must be positive and at most {_options.MaximumSearchSessionKeepAlive}."));
+            return Failure<SearchSessionResponse>(start.Context, new ApiFailure(ApiFailureCodes.InvalidSearchRequest, $"The session keep-alive must be positive and at most {_options.MaximumSearchSessionKeepAlive}."));
         if (!TryGetEntry(indexName, out IndexRuntimeEntry? entry))
             return Failure<SearchSessionResponse>(start.Context, new ApiFailure(IndexNotFound, IndexNotFoundMessage));
         if (!_sessions.TryReserve())
-            return Failure<SearchSessionResponse>(start.Context, new ApiFailure("search_session_limit_reached", "Too many search sessions are open. Close one or retry after one expires.", true));
+            return Failure<SearchSessionResponse>(start.Context, new ApiFailure(ApiFailureCodes.SearchSessionLimitReached, "Too many search sessions are open. Close one or retry after one expires.", true));
         LocalSearchSession session;
         try
         {
@@ -283,10 +294,10 @@ public sealed partial class LocalServerCore
             return failure;
         OperationRoute route = await _ports.Router.RouteAsync(new OperationRouteRequest(start.Context, false), cancellationToken).ConfigureAwait(false);
         if (route is RejectedRoute or RemoteRoute)
-            return new ApiFailure("route_unavailable", "The operation cannot execute on this server.");
+            return new ApiFailure(ApiFailureCodes.RouteUnavailable, "The operation cannot execute on this server.");
         if (await RequireLocalFeatureAsync(cancellationToken).ConfigureAwait(false) is { } featureFailure)
             return featureFailure;
-        return _executor is LocalIndexExecutor ? null : new ApiFailure("unsupported_search", "This operation needs the local index executor.");
+        return _executor is LocalIndexExecutor ? null : new ApiFailure(ApiFailureCodes.UnsupportedSearch, "This operation needs the local index executor.");
     }
 
     /// <inheritdoc />
@@ -300,9 +311,9 @@ public sealed partial class LocalServerCore
             return Failure<InspectionResponse>(start.Context, failure);
         InspectionDecision decision = await _ports.Inspection.EvaluateAsync(start.Context, request, cancellationToken).ConfigureAwait(false);
         if (!decision.IsAllowed)
-            return Failure<InspectionResponse>(start.Context, new ApiFailure("inspection_denied", decision.Reason ?? "The inspection request is not allowed."));
+            return Failure<InspectionResponse>(start.Context, new ApiFailure(ApiFailureCodes.InspectionDenied, decision.Reason ?? "The inspection request is not allowed."));
         if (request.Limit < 1 || request.Limit > _options.MaximumInspectionItems || request.Limit > decision.MaximumLimit)
-            return Failure<InspectionResponse>(start.Context, new ApiFailure("invalid_inspection_limit", "The inspection limit is outside the configured bounds."));
+            return Failure<InspectionResponse>(start.Context, new ApiFailure(ApiFailureCodes.InvalidInspectionLimit, "The inspection limit is outside the configured bounds."));
 
         IndexRuntimeEntry? entry = null;
         if (request.Resource is not InspectionResource.IndexInventory && !TryGetEntry(indexName, out entry))
@@ -360,13 +371,13 @@ public sealed partial class LocalServerCore
             case InspectionResource.Terms:
             case InspectionResource.Postings:
             case InspectionResource.VectorGraph:
-                return Failure<InspectionResponse>(start.Context, new ApiFailure("inspection_not_supported", $"Inspection resource '{request.Resource}' has a typed endpoint: inspection/terms, inspection/postings or inspection/field-statistics."));
+                return Failure<InspectionResponse>(start.Context, new ApiFailure(ApiFailureCodes.InspectionNotSupported, $"Inspection resource '{request.Resource}' has a typed endpoint: inspection/terms, inspection/postings or inspection/field-statistics."));
             case InspectionResource.Analysis:
-                return Failure<InspectionResponse>(start.Context, new ApiFailure("inspection_not_supported", "Analysis is available through the analyse endpoint."));
+                return Failure<InspectionResponse>(start.Context, new ApiFailure(ApiFailureCodes.InspectionNotSupported, "Analysis is available through the analyse endpoint."));
             case InspectionResource.EnterpriseTopology:
-                return Failure<InspectionResponse>(start.Context, new ApiFailure("inspection_not_supported", $"Inspection resource '{request.Resource}' is not available in Community Server."));
+                return Failure<InspectionResponse>(start.Context, new ApiFailure(ApiFailureCodes.InspectionNotSupported, $"Inspection resource '{request.Resource}' is not available in Community Server."));
             default:
-                return Failure<InspectionResponse>(start.Context, new ApiFailure("invalid_inspection_resource", "The inspection resource is not recognised."));
+                return Failure<InspectionResponse>(start.Context, new ApiFailure(ApiFailureCodes.InvalidInspectionResource, "The inspection resource is not recognised."));
         }
 
         JsonElement data = payload switch

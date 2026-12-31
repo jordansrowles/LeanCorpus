@@ -80,7 +80,7 @@
         _failure = null;
         if (_file.Size > Options.MaximumImportBytes)
         {
-            _failure = new ApiFailure("request_too_large", $"The file is larger than {DisplayFormat.Bytes(Options.MaximumImportBytes)}. Split it and import each part.");
+            _failure = new ApiFailure(ApiFailureCodes.RequestTooLarge, $"The file is larger than {DisplayFormat.Bytes(Options.MaximumImportBytes)}. Split it and import each part.");
             _file = null;
         }
     }
@@ -119,7 +119,7 @@
                     _failure = sent.Failure;
                     _requestId = sent.Metadata.RequestId;
                     _failureSummary = $"Batch {batch!.Number} (lines {batch.FirstLine} to {batch.LastLine}) was refused, and the import stopped. Earlier batches were imported."
-                        + (sent.Failure?.Code == "invalid_bulk_request" ? " The batch may be larger than the server allows; lower the documents per batch." : string.Empty);
+                        + (sent.Failure?.Code == ApiFailureCodes.InvalidBulkRequest ? " The batch may be larger than the server allows; lower the documents per batch." : string.Empty);
                     break;
                 }
                 _batches++;
@@ -142,9 +142,9 @@
         {
             _message = $"Stopped after {DisplayFormat.Count(_imported)} documents. Importing the same file again re-sends every batch.";
         }
-        catch (IOException exception)
+        catch (IOException)
         {
-            _failure = new ApiFailure("upload_failed", exception.Message);
+            _failure = new ApiFailure(ApiFailureCodes.UploadFailed, "The browser stopped sending the file. The documents already imported stay in the index.");
             _failureSummary = "The file could not be read from the browser.";
         }
         finally
