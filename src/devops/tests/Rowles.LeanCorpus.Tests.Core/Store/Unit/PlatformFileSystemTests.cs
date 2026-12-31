@@ -56,6 +56,17 @@ public sealed class PlatformFileSystemTests
         Assert.Equal(2, exception.HResult);
     }
 
+    [Fact(DisplayName = "Posix file system: A sync that fails is told apart from a file that cannot be opened")]
+    public void PosixFileSystem_FailedSync_HasItsOwnException()
+    {
+        if (!OperatingSystem.IsLinux())
+            return; // Linux refuses to sync this device, which any user can open.
+
+        var exception = Assert.Throws<DiskSyncException>(() => PosixFileSystem.Instance.SyncFile("/dev/null"));
+        Assert.Contains("fsync('/dev/null')", exception.Message);
+        Assert.Throws<DiskSyncException>(() => PosixFileSystem.Instance.SyncDirectory("/dev/null"));
+    }
+
     [Fact(DisplayName = "Dirty files: an older sync cannot clear a concurrent rewrite")]
     public void DirtyFileTracker_MarkSynced_PreservesNewerVersion()
     {

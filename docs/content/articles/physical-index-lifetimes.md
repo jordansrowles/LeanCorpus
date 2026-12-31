@@ -45,6 +45,7 @@ shutting down retains its directory.
 | --- | --- |
 | Rejected request before engine mutation | Does not by itself poison the writer |
 | Commit fails before publication | Reports degraded state; a successful retry can recover |
+| The operating system reports that it could not force a file or directory to disk | Fatal, because a retry could report success for lost data. Rejects new write operations; requires a new runtime, which starts from the last commit |
 | Writer reports fatal indexing failure | Rejects new write operations; requires cleanup and a new runtime |
 | Refresh fails | Retains the previous readable generation and reports degraded state |
 | Close fails | Reports `Faulted`, retaining the close failure and ownership state |
