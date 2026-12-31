@@ -49,12 +49,27 @@ public sealed partial class IndexWriter
     {
         lock (_writeLock)
         {
-            ThrowIfIndexingFailedWithCause();
+            ThrowIfFlushFailed();
             DwptManager.FlushDwptPool(this);
             _flushCoordinator.HoldLater();
             _deletesBeforeCut = _deleteQueue;
             _deleteQueue = new PendingDeleteQueue();
         }
+    }
+
+    /// <summary>
+    /// Throws what made the writer fail, if it did. Waits for the flushes first and removes them, so that their memory is
+    /// free and <see cref="Dispose"/> does not report the same failure again.
+    /// </summary>
+    internal void ThrowIfFlushFailed()
+    {
+        if (HasIndexingFailed && _flushCoordinator.HasPendingFlush)
+        {
+            lock (_writeLock)
+                DwptManager.WaitForPendingFlushes(this);
+        }
+
+        ThrowIfIndexingFailedWithCause();
     }
 
     /// <summary>
