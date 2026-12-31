@@ -170,8 +170,7 @@ public sealed partial class IndexSearcher
             }
         }
 
-        if (must == 0 && should > MaxScannedShouldClauses
-            || !TryCreateRangeClauses(clauses, reader, requiredRanges, prohibitedRanges, out var ranges))
+        if (!TryCreateRangeClauses(clauses, reader, requiredRanges, prohibitedRanges, out var ranges))
             return false;
 
         ExecuteBooleanStreaming(terms.Clauses, reader, globalDFs, ref collector,

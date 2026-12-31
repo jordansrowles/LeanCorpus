@@ -33,6 +33,7 @@ public sealed partial class IndexSearcher
         public bool[]? FallbackInClause;
         public int[]? FallbackShouldMatches;
         public bool FallbackInUse;
+        public OrWindow? OrWindow;
 
         /// <summary>The arrays of searches made by a scorer during this one.</summary>
         public SearchScratch? Nested;

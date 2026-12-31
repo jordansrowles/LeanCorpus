@@ -162,6 +162,25 @@ public struct BlockPostingsEnum : IDisposable
         return DocId;
     }
 
+    /// <summary>
+    /// The decoded documents from the current one on, and their frequencies less one. There must be a current document.
+    /// </summary>
+    internal readonly void GetRun(out ReadOnlySpan<int> docIds, out ReadOnlySpan<int> frequenciesLessOne)
+    {
+        docIds = _docIdBlock.AsSpan(_indexInBlock, _blockCount - _indexInBlock);
+        frequenciesLessOne = _freqBlock.AsSpan(_indexInBlock, _blockCount - _indexInBlock);
+    }
+
+    /// <summary>Moves on by fewer documents than <see cref="GetRun"/> gave.</summary>
+    internal void SkipInRun(int count) => _indexInBlock += count;
+
+    /// <summary>Moves to the first document after those that <see cref="GetRun"/> gave. Returns false if there is none.</summary>
+    internal bool MoveToNextRun()
+    {
+        _indexInBlock = _blockCount;
+        return NextDoc() != NoMoreDocs;
+    }
+
     /// <summary>Reads every document and its frequency, from the first on.</summary>
     internal void ReadAll(Span<int> docIds, Span<int> frequencies)
     {

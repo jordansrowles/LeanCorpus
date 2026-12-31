@@ -13,7 +13,7 @@ namespace Rowles.LeanCorpus.Tests.Core.Search;
 
 /// <summary>
 /// A term clause's own boost multiplies that clause's contribution to a Boolean score, on every
-/// execution path: MUST, SHOULD, MUST with SHOULD, the heap union for many SHOULD clauses, the
+/// execution path: MUST, SHOULD, MUST with SHOULD, many SHOULD clauses, the
 /// generic fallback and with Block-Max WAND enabled. A boost of one changes nothing.
 /// </summary>
 [Category(TestCategory.Integration)]

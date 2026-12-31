@@ -189,6 +189,94 @@ public static class PackedIntCodec
             if (numBits == 32) { Unpack32(input, output); return; }
         }
 
+        if (BitConverter.IsLittleEndian && numBits <= MaxGroupedBits)
+            UnpackGroups(input[..(numBits * (BlockSize / 8))], numBits, output);
+        else
+            UnpackEach(input, numBits, output);
+    }
+
+    /// <summary>The widest values of which two fit in eight bytes, wherever in the first byte they start.</summary>
+    private const int MaxGroupedBits = 30;
+
+    /// <summary>
+    /// Unpacks eight values at a time. Such a group fills a whole number of bytes, so it can be read without keeping bits
+    /// from the one before.
+    /// </summary>
+    private static void UnpackGroups(ReadOnlySpan<byte> input, int numBits, Span<int> output)
+    {
+        // The last reads would go past the input, so they come from a copy with room behind it.
+        Span<byte> end = stackalloc byte[MaxGroupedBits + 2 * sizeof(ulong)];
+        int valuesPerRead = numBits switch
+        {
+            <= 8 => 8,
+            <= 15 => 4,
+            _ => 2
+        };
+        int group = 0;
+        int direct = Math.Max(0, (input.Length - sizeof(ulong)) / numBits);
+        UnpackGroups(input, ref group, Math.Min(direct, BlockSize / 8), 0, numBits, valuesPerRead, output);
+        while (group < BlockSize / 8)
+        {
+            var rest = input.Slice(group * numBits, numBits);
+            end.Clear();
+            rest.CopyTo(end);
+            UnpackGroups(end, ref group, group + 1, group, numBits, valuesPerRead, output);
+        }
+    }
+
+    /// <summary>Unpacks the groups up to <paramref name="limit"/>. The input starts with group <paramref name="first"/>.</summary>
+    private static void UnpackGroups(ReadOnlySpan<byte> input, ref int group, int limit, int first, int numBits, int valuesPerRead,
+        Span<int> output)
+    {
+        ref byte source = ref MemoryMarshal.GetReference(input);
+        ref int target = ref MemoryMarshal.GetReference(output);
+        uint mask = (uint)((1UL << numBits) - 1);
+        int two = 2 * numBits, three = 3 * numBits;
+        for (; group < limit; group++)
+        {
+            int start = (group - first) * numBits;
+            ref int values = ref Unsafe.Add(ref target, group * 8);
+            if (valuesPerRead == 8)
+            {
+                ulong bits = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref source, start));
+                Unsafe.Add(ref values, 0) = (int)((uint)bits & mask);
+                Unsafe.Add(ref values, 1) = (int)((uint)(bits >> numBits) & mask);
+                Unsafe.Add(ref values, 2) = (int)((uint)(bits >> two) & mask);
+                Unsafe.Add(ref values, 3) = (int)((uint)(bits >> three) & mask);
+                bits >>= 2 * two;
+                Unsafe.Add(ref values, 4) = (int)((uint)bits & mask);
+                Unsafe.Add(ref values, 5) = (int)((uint)(bits >> numBits) & mask);
+                Unsafe.Add(ref values, 6) = (int)((uint)(bits >> two) & mask);
+                Unsafe.Add(ref values, 7) = (int)((uint)(bits >> three) & mask);
+            }
+            else if (valuesPerRead == 4)
+            {
+                ulong bits = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref source, start));
+                Unsafe.Add(ref values, 0) = (int)((uint)bits & mask);
+                Unsafe.Add(ref values, 1) = (int)((uint)(bits >> numBits) & mask);
+                Unsafe.Add(ref values, 2) = (int)((uint)(bits >> two) & mask);
+                Unsafe.Add(ref values, 3) = (int)((uint)(bits >> three) & mask);
+                bits = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref source, start + (numBits >> 1))) >> ((numBits & 1) * 4);
+                Unsafe.Add(ref values, 4) = (int)((uint)bits & mask);
+                Unsafe.Add(ref values, 5) = (int)((uint)(bits >> numBits) & mask);
+                Unsafe.Add(ref values, 6) = (int)((uint)(bits >> two) & mask);
+                Unsafe.Add(ref values, 7) = (int)((uint)(bits >> three) & mask);
+            }
+            else
+            {
+                for (int i = 0; i < 8; i += 2)
+                {
+                    int bit = i * numBits;
+                    ulong bits = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref source, start + (bit >> 3))) >> (bit & 7);
+                    Unsafe.Add(ref values, i) = (int)((uint)bits & mask);
+                    Unsafe.Add(ref values, i + 1) = (int)((uint)(bits >> numBits) & mask);
+                }
+            }
+        }
+    }
+
+    private static void UnpackEach(ReadOnlySpan<byte> input, int numBits, Span<int> output)
+    {
         ulong mask = (1UL << numBits) - 1;
         ulong buffer = 0;
         int bufferedBits = 0;

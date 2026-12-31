@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.Intrinsics;
 
 namespace Rowles.LeanCorpus.Search.Scoring;
 
@@ -47,6 +48,16 @@ public static class Bm25Scorer
         const float k1TimesOneMinusB = K1 * (1.0f - B);
         float normalisedTf = (tf * k1Plus1) / (tf + k1TimesOneMinusB + k1BOverAvgDL * docLength);
         return idf * normalisedTf;
+    }
+
+    /// <summary>Scores four documents like <see cref="ScorePrecomputed(float, float, float, int)"/>, to the last bit.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal static Vector128<float> ScorePrecomputed(float idf, float k1BOverAvgDL, Vector128<int> termFreqs, Vector128<int> docLengths)
+    {
+        var tf = Vector128.ConvertToSingle(termFreqs);
+        var normalisedTf = tf * Vector128.Create(K1 + 1.0f)
+            / (tf + Vector128.Create(K1 * (1.0f - B)) + Vector128.Create(k1BOverAvgDL) * Vector128.ConvertToSingle(docLengths));
+        return Vector128.Create(idf) * normalisedTf;
     }
 
     /// <summary>
@@ -98,7 +109,8 @@ public static class Bm25Scorer
 
                 var numerator = vTf * vK1Plus1;
                 var denominator = vTf + vK1TimesOneMinusB + vK1BOverAvgDL * vDl;
-                var result = vIdf * numerator / denominator;
+                // The same order as for one document, so that the last bit is the same too.
+                var result = vIdf * (numerator / denominator);
 
                 result.CopyTo(scores.Slice(i));
             }
@@ -108,7 +120,7 @@ public static class Bm25Scorer
         {
             float tf = termFreqs[i];
             float dl = docLengths[i];
-            scores[i] = idf * (tf * k1Plus1) / (tf + k1TimesOneMinusB + k1BOverAvgDL * dl);
+            scores[i] = idf * ((tf * k1Plus1) / (tf + k1TimesOneMinusB + k1BOverAvgDL * dl));
         }
     }
 
