@@ -1,0 +1,167 @@
+@* Runs one of a set of service calls with a JSON request and shows the response. Actions the user's role cannot run
+   are not offered; the server still authorises each call. A later run replaces an earlier one still in flight. *@
+@implements IDisposable
+@inject LeanCorpusAdminAccess Access
+
+@if (!_loaded)
+{
+    <LoadingState Text="Checking your access" />
+}
+else if (_visible.Count == 0)
+{
+    <p class="lc-empty">None of these actions is available for your role.</p>
+}
+else
+{
+    <div class="lc-workbench" data-workbench="@Name">
+        <nav class="lc-tools" aria-label="@(Heading ?? "Actions")">
+            @foreach (WorkbenchAction action in _visible)
+            {
+                bool current = action.Key == _selected?.Key;
+                <button type="button" class="@(current ? "lc-tool lc-tool-current" : "lc-tool")" aria-pressed="@(current ? "true" : "false")"
+                        data-tool="@action.Key" @onclick="() => Select(action)">@action.Title</button>
+            }
+        </nav>
+        @if (_selected is { } selected)
+        {
+            <div class="lc-form">
+                <p class="lc-note">@selected.Description</p>
+                @if (selected.Template is not null)
+                {
+                    <FluentTextArea Label="Request (JSON)" Immediate="true" @bind-Value="_request" Height="14rem" Resize="TextAreaResize.Vertical"
+                                    Spellcheck="false" class="lc-code-input" data-field="workbench-request" />
+                }
+                @if (selected.ChangesData)
+                {
+                    <FluentCheckbox Label="I understand this changes data" @bind-Value="_confirmed" data-field="workbench-confirm" />
+                }
+                <div class="lc-actions">
+                    <FluentButton Appearance="ButtonAppearance.Primary" OnClick="RunAsync" Loading="_running"
+                                  Disabled="@(selected.ChangesData && !_confirmed)" data-action="workbench-run">@selected.Title</FluentButton>
+                    @if (selected.Template is not null)
+                    {
+                        <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="Reset" Disabled="_running" data-action="workbench-reset">Reset request</FluentButton>
+                    }
+                    @if (_running)
+                    {
+                        <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="Cancel" data-action="workbench-cancel">Cancel</FluentButton>
+                    }
+                </div>
+                @if (selected.ChangesData && !_confirmed)
+                {
+                    <p class="lc-note" data-role="workbench-confirm-hint">Tick "I understand this changes data" to enable @selected.Title.</p>
+                }
+            </div>
+            <FailureMessage Failure="_outcome?.Failure" RequestId="@_outcome?.RequestId" />
+            @if (_outcome is { Failure: null, Result: { } result })
+            {
+                @if (StartedOperation(result) is { } operationId)
+                {
+                    <p class="lc-note" data-status="success">@selected.Title started as operation <code>@operationId</code>; it runs in the background. Follow it under Operations. Request <code>@_outcome.RequestId</code>.</p>
+                }
+                else
+                {
+                    <p class="lc-note" data-status="success">@selected.Title finished. Request <code>@_outcome.RequestId</code>.</p>
+                }
+                <JsonView Value="result" Label="@($"{selected.Title} response")" />
+            }
+        }
+    </div>
+}
+
+@code {
+    /// <summary>The operation identifier when the response is a background operation the action started.</summary>
+    private static string? StartedOperation(JsonElement result) =>
+        result.ValueKind == JsonValueKind.Object && result.TryGetProperty("operationId", out JsonElement id) && id.ValueKind == JsonValueKind.String
+            ? id.GetString()
+            : null;
+
+    private readonly RequestGate _gate = new();
+    private List<WorkbenchAction> _visible = [];
+    private WorkbenchAction? _selected;
+    private string? _request;
+    private bool _confirmed;
+    private bool _running;
+    private bool _loaded;
+    private WorkbenchOutcome? _outcome;
+    private AdminAccess? _access;
+
+    /// <summary>The actions to offer, in display order.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<WorkbenchAction> Actions { get; set; } = [];
+
+    /// <summary>Accessible name of the action list.</summary>
+    [Parameter] public string? Heading { get; set; }
+
+    /// <summary>Identifies the workbench in markup.</summary>
+    [Parameter] public string? Name { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        _access ??= await Access.GetAccessAsync();
+        AdminAccess access = _access;
+        _visible = Actions.Where(action => access.Allows(action.Permission) && (action.Operation is not { } operation || access.Supports(operation))).ToList();
+        // A parent may rebuild its actions; keep the user's selection and request when the same action is still offered.
+        WorkbenchAction? same = _selected is null ? null : _visible.FirstOrDefault(action => action.Key == _selected.Key);
+        if (same is not null)
+            _selected = same;
+        else
+            Select(_visible.FirstOrDefault());
+        _loaded = true;
+    }
+
+    private void Select(WorkbenchAction? action)
+    {
+        if (action is not null && action.Key == _selected?.Key)
+            return;
+        Cancel();
+        _selected = action;
+        _request = action?.Template;
+        _confirmed = false;
+        _outcome = null;
+    }
+
+    private void Reset()
+    {
+        _request = _selected?.Template;
+        _outcome = null;
+    }
+
+    private void Cancel()
+    {
+        if (!_running)
+            return;
+        _gate.Next();
+        _running = false;
+    }
+
+    private async Task RunAsync()
+    {
+        if (_selected is not { } action || (action.ChangesData && !_confirmed))
+            return;
+        CancellationToken token = _gate.Next();
+        _running = true;
+        _outcome = null;
+        try
+        {
+            WorkbenchOutcome outcome = await action.Run(_request, token);
+            if (_gate.IsCurrent(token) && action.Key == _selected?.Key)
+            {
+                _outcome = outcome;
+                _confirmed = false;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // A newer run, a cancel or leaving the view replaced this one.
+        }
+        finally
+        {
+            if (_gate.IsCurrent(token))
+                _running = false;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _gate.Dispose();
+}

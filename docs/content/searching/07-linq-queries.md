@@ -91,7 +91,7 @@ The comparison is made with the value as it was stored. With `UnixSeconds`, a do
 | Operator | Behaviour |
 |---|---|
 | `Where` | Must come before `Skip` and `Take` |
-| `OrderBy`, `ThenBy` and their descending forms | Sort by a mapped field, text ordinally and missing values first. Must come before `Skip` and `Take` |
+| `OrderBy`, `ThenBy` and their descending forms | Sort by a mapped field that declares `FieldUsage.Sort`, text ordinally and missing values first. Must come before `Skip` and `Take` |
 | `Skip`, `Take` | Can be repeated, and apply in the order written |
 | `Select` | Runs on each document that is returned |
 | `ToList`, `ToArray`, `foreach` | Return every match |

@@ -10,6 +10,116 @@ Read the release changelog before upgrading a deployed index.
 
 Use [CodecKit migrations](../contributors/codeckit/03-migrations.md) for binary-format work and [Changelog](../changelog/index.md) for release notes: [LeanCorpus 4.0.0](<../changelog/engine/4.0.0 - 2026-11-26.md>) and, for standalone analysis, [Rowles.Text 2.0.0](<../changelog/text/2.0.0 - 2026-11-26.md>).
 
+## Telemetry subscriptions in 5.0
+
+Core keeps the `LeanCorpusTelemetry` scope names. Meters and activity sources now carry their producer's informational version without build metadata. Update dashboards that selected an empty version.
+Remove filters and grouping on `index.legacy_segment_count` from `leancorpus.index.position_contract.legacy_segments`. The counter still adds the number of segments and the inspection span retains the tag.
+Subscribe separately to `Rowles.LeanCorpus.OrchardCore.Search` for the Orchard shared-close and ownership spans.
+
+## Fuzzy search in 5.0
+
+Fuzzy search counts letters. In 4.x it counted the bytes of UTF-8, where a letter outside ASCII takes two to four, so
+`cafe~1` did not find `café`. No reindexing is needed, but results change:
+
+- Words with letters outside ASCII match with fewer edits, so searches for them can find more. For English words nothing
+  changes, except that they can also find words with an accent or another letter outside ASCII.
+- `new FuzzyQuery(field, term)` and `QueryBuilder.Fuzzy(field, term)` always allowed two edits. Now a term of one or two
+  letters allows none, and one of three to five letters allows one. Pass `maxEdits: 2` to keep two. The parser syntax
+  `term~2` is unchanged.
+- Two swapped letters that are next to each other are one edit. They were two, so `form~1` did not find "from". Searches,
+  highlighting and spelling suggestions can find more words, and such words get a higher score.
+- `LevenshteinAutomaton` accepts words by letters too, and so do `LevenshteinDistance.Compute` and `ComputeBounded` for
+  letters that take two UTF-16 characters. `ComputeAscii` and `ComputeAsciiBounded` return -1 for every text that is not
+  ASCII, unless the lengths alone decide the result.
+
+## Spatial fields in 5.0
+
+A spatial field holds one kind of value: Geo points, XY points, Geo shapes or XY shapes. Another kind is refused with an
+`InvalidOperationException`. In 4.x it was refused only while the first documents were still buffered, so an index could
+end up with several kinds that no merge could join. Such an index still opens, and accepts those kinds so that the
+documents can be replaced. See [Geo and XY point kinds](../advanced/10-geo-search.md#geo-and-xy-point-kinds).
+
+## Wildcards and ranges in 5.0
+
+`QueryParser` prepares the text of wildcards, prefixes and ranges with the analyser, as it does with words. `Universit*`
+finds "universities", where 4.x looked for a capital U and found nothing.
+
+This also applies to fields with exact values. If you search a `StringField` with wildcards or ranges, name it, or `AB*`
+becomes `ab*`:
+
+```csharp
+var parser = new QueryParser("body", new StandardAnalyser())
+{
+    FieldAnalysers = new Dictionary<string, IAnalyser> { ["code"] = new KeywordAnalyser() }
+};
+```
+
+`IndexSearcher.Search` with query text uses one analyser for every field, so use a `QueryParser` for such an index.
+
+The Studio over indexes that are registered in code has the same setting in `LeanCorpusIndexAdminOptions`. Fields of a
+Server index need nothing, because the schema names their analysers.
+
+A class derived from `QueryParser` that overrides `AnalyseMultiTerm(string)` or `AnalyseRangeBound(string)` no longer
+compiles. Both now take the field name first. To use the text as typed, as in 4.x, return the term unchanged.
+
+## Upgrading 4.x indexes to 5.0
+
+LeanCorpus 5.0 writes postings version 5, a smaller layout for the `.pos`
+file. It reads postings versions 1 to 4, so a 4.x index opens and searches
+unchanged, and `IndexCompatibility.Check` reports a postings rewrite action from
+version 4 to version 5. `IndexWriter` refuses to open a 4.x index until it has
+been migrated, so a commit never mixes postings versions.
+
+Migrate with `IndexCodecMigrator` or `leancorpus-cli migrate` (dry-run first).
+The migration rewrites every segment's `.pos` file and leaves documents and
+every other file unchanged. It is staged and resumable like the 3.x to 4.0
+migration below.
+
+Migration preserves every term's documents, frequencies, positions and payloads
+exactly, and search results and scores are bit-for-bit identical to those from
+the 4.1 writer. On a 215,778-document Wikipedia abstracts corpus the postings
+file shrank from 109.2 MiB to 66.2 MiB, and the whole index from 238.7 MiB to
+195.6 MiB.
+
+An index written or migrated by 5.0 cannot be opened by 4.x. To roll back an
+application deployment, restore the 4.x backup instead.
+
+### Declaring sort and facet fields
+
+In 4.x every `StringField`, `NumericField` and `Int64Field` wrote DocValues,
+and stored strings were copied into binary DocValues. In 5.0 these fields write
+DocValues only for the usages the schema declares, and sorting, collapsing,
+faceting or aggregating on an undeclared field throws `FieldUsageException`:
+
+```csharp
+var schema = new IndexSchema();
+schema.Add(new FieldMapping("category", FieldType.String) { Usage = FieldUsage.Facet });
+schema.Add(new FieldMapping("price", FieldType.Numeric) { Usage = FieldUsage.Sort | FieldUsage.Facet });
+var config = new IndexWriterConfig { Schema = schema };
+```
+
+To keep the 4.x behaviour for every field, set
+`new IndexSchema { DefaultUsage = FieldUsage.Sort | FieldUsage.Facet }`.
+Source-generated documents declare usage with the `Usage` property of
+`[LeanString]` and `[LeanNumeric]`.
+
+Migration infers each field's usages from the DocValues its 4.x segments hold
+and records them in the index, so a migrated index sorts and facets exactly as
+before, and writers opened on it without a schema keep the same usages.
+
+Code changes:
+
+- Remove `StringDocValues` and the `storeDocValues` arguments of `StringField`,
+  `NumericField`, `Int64Field` and `TextField`; declare `FieldMapping.Usage`
+  instead.
+- Read stored values with stored fields rather than binary DocValues; stored
+  strings are no longer mirrored there.
+- Adding a usage to a populated field applies to new documents. Reindex the
+  older documents before sorting or faceting on it.
+- Replace `new AccentFoldingFilter()` with
+  `new TextFoldingFilter(TextFolding.AccentsOnly)`. It gives the same terms, so
+  the index does not have to be rebuilt.
+
 ## Upgrading from 4.3 to 4.4
 
 LeanCorpus 4.4 reads and writes indexes from 4.0 to 4.3 without a migration.
@@ -155,8 +265,7 @@ migration, or prevent strict writers from appending to mixed indexes. Other
 codec compatibility requirements still apply.
 
 Inspection records observed legacy segments in
-`leancorpus.index.position_contract.legacy_segments`, tagged with
-`index.legacy_segment_count`; repeated inspections count repeated observations.
+`leancorpus.index.position_contract.legacy_segments`. Repeated inspections count repeated observations.
 Term score explanations also include the warning for an unmarked segment,
 without changing the score. See [ADR043](../articles/ADRs/ADR043-position-increments-survive-token-removal.md).
 

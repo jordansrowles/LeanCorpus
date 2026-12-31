@@ -26,8 +26,8 @@ public sealed class MergeSourceReadChaosTests(ChaosDirectoryFixture fixture) : I
             document.Add(new StringField("id", "several"));
             foreach (int value in new[] { 5, 50 })
             {
-                document.Add(new NumericField("price", value, false, 1, storeDocValues: false));
-                document.Add(new Int64Field("tick", value, false, 1, storeDocValues: false));
+                document.Add(new NumericField("price", value));
+                document.Add(new Int64Field("tick", value));
             }
             writer.AddDocument(document);
             writer.Commit();

@@ -104,11 +104,15 @@ public sealed class ShapePrecisionTests(TestDirectoryFixture fixture) : IClassFi
     {
         string path = NextPath();
         using var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig
+        {
+            MergePolicy = NoMergePolicy.Instance,
+            Schema = new IndexSchema().Add(new FieldMapping("p_lon", FieldType.Numeric) { Usage = FieldUsage.Sort }),
+        }))
         {
             for (int i = 0; i < 2; i++)
             {
-                IField[] fields = [new GeoPointField("p", 0, 0), new NumericField("p_lon", 90), new NumericField("p_lat", 45, false, 1f, false)];
+                IField[] fields = [new GeoPointField("p", 0, 0), new NumericField("p_lon", 90), new NumericField("p_lat", 45)];
                 var document = new LeanDocument();
                 foreach (var field in pointFirst ? fields : fields.Reverse())
                     document.Add(field);

@@ -319,6 +319,21 @@ public sealed class CommandContractTests
             Assert.Equal(2, unknown.ExitCode);
             Assert.Contains("Unknown DataForge command", unknown.Error, StringComparison.Ordinal);
 
+            Assert.Contains("Help does not accept trailing arguments.", Run(root, "help", "generate", "-h", "extra").Error);
+            Assert.Contains("Help options do not accept trailing arguments.", Run(root, "generate", "-h", "extra").Error);
+            Assert.Contains("Help accepts a command name", Run(root, "help", "profiles", "extra").Error);
+            Assert.Contains("Unknown DataForge help topic", Run(root, "help", "qualify").Error);
+            Assert.Contains("help does not accept command options", Run(root, "generate", "-Force", "-h").Error);
+            Assert.Equal(0, Run(root, "help", "profiles", "-h", "--", "extra").ExitCode);
+
+            Assert.Contains("-AllowLarge is available only", Run(root, "generate", "-Profile", "leancorpus-search", "-AllowLarge").Error);
+            Assert.Contains("-Mode is available only", Run(root, "generate", "-Profile", "leancorpus-search", "-Mode", "search").Error);
+            Assert.Contains("-Language is available only", Run(root, "generate", "-Profile", "leancorpus-search", "-Language", "en").Error);
+            Assert.Contains("Profile parameters are not accepted", Run(root, "generate", "-Profile", "leancorpus-search", "-Dimension", "64").Error);
+            Assert.Contains("accepts only the language", Run(root, "generate", "-Profile", "rowles-text-multilingual", "-Language", "en", "-Dimension", "64").Error);
+            Assert.Contains("accepts only the dimension", Run(root, "generate", "-Profile", "leancorpus-hybrid", "-QueryCount", "2").Error);
+            Assert.Contains("accepts only vector parameters", Run(root, "generate", "-Profile", "leancorpus-vector", "-RegionCardinality", "2").Error);
+
             var outsideName = Path.GetFileName(root) + "-outside";
             var traversal = Run(root, "generate", "-Profile", "leancorpus-search", "-Version", "1", "-Seed", "42", "-Count", "3", "-Output", "../" + outsideName);
             Assert.Equal(2, traversal.ExitCode);

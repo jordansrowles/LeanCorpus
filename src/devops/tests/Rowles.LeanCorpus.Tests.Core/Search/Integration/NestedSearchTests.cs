@@ -144,7 +144,7 @@ public sealed class NestedSearchTests(TestDirectoryFixture fixture) : IClassFixt
         string path = System.IO.Path.Combine(fixture.Path, name);
         System.IO.Directory.CreateDirectory(path);
         var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         for (int i = 0; i < DocumentCount; i++)
         {
             var document = new LeanDocument();

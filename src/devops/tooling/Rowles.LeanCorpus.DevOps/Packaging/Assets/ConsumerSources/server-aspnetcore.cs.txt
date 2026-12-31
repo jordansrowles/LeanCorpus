@@ -10,11 +10,12 @@ builder.WebHost.UseUrls("http://127.0.0.1:0");
 builder.Services.AddLeanCorpusServerCore(options => options.DataRoot = dataRoot)
     .AddLeanCorpusServerAspNetCore();
 var app = builder.Build();
-_ = app.Services.GetRequiredService<LocalServerCore>();
 app.MapGet("/consumer-smoke", () => Results.Ok("ready"));
 try
 {
     await app.StartAsync();
+    // The core opens when the host starts.
+    _ = app.Services.GetRequiredService<LocalServerCore>();
     if (!app.Urls.Any(url => url.StartsWith("http://127.0.0.1:", StringComparison.Ordinal)))
         throw new InvalidOperationException("ASP.NET Core host did not bind its ephemeral endpoint.");
     await app.StopAsync();

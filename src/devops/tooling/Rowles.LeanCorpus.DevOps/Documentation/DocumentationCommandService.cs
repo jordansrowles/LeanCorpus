@@ -100,15 +100,15 @@ internal sealed class DocumentationCommandService(
             manifest = await runStore.UpdateRunningAsync(manifest, provenance.Commit, provenance.Branch, provenance.Dirty,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
 
-            DocumentationVersionResult? versions = null;
+            DocumentationVersionResult versions;
             switch (action)
             {
                 case DocumentationAction.Prepare:
-                    versions = await PrepareInputsAsync(request, provenance, runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
+                    await PrepareInputsAsync(request, provenance, runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
                     artifacts.AddRange(["content", "generated"]);
                     break;
                 case DocumentationAction.Metadata:
-                    versions = await PrepareInputsAsync(request, provenance, runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
+                    await PrepareInputsAsync(request, provenance, runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
                     await RegenerateMetadataAsync(runDirectory, childExitCodes, cancellationToken).ConfigureAwait(false);
                     artifacts.AddRange(["content", "generated", "api", "diagnostics"]);
                     break;
@@ -246,7 +246,7 @@ internal sealed class DocumentationCommandService(
 
         _stager.CopyChangelog(repository, content);
         _catalogWriter.Generate(Path.Combine(content, "changelog"), "Changelog",
-            "Versioned LeanCorpus, Rowles.Text, Community Server and managed DevOps release notes.", separateServerChangelog: true);
+            "Versioned release notes for LeanCorpus, its dependency injection and options packages, Rowles.Text and its language packs, Community Server and managed DevOps.", groupByReleaseStream: true);
 
         var adrSource = Path.Combine(sourceContent, "articles", "ADRs");
         var adrStaging = Path.Combine(content, "articles", "ADRs");
@@ -444,16 +444,17 @@ internal sealed class DocumentationCommandService(
         {
             var lines = File.ReadAllLines(file);
             var output = new List<string>();
-            for (var index = 0; index < lines.Length; index++)
+            var index = 0;
+            while (index < lines.Length)
             {
-                if (!string.Equals(lines[index], "  inheritedMembers:", StringComparison.Ordinal))
+                var line = lines[index++];
+                if (!string.Equals(line, "  inheritedMembers:", StringComparison.Ordinal))
                 {
-                    output.Add(lines[index]);
+                    output.Add(line);
                     continue;
                 }
 
                 var kept = new List<string>();
-                index++;
                 while (index < lines.Length && lines[index].StartsWith("  - ", StringComparison.Ordinal))
                 {
                     if (lines[index][4..].StartsWith("Rowles.LeanCorpus.", StringComparison.Ordinal)) kept.Add(lines[index]);
@@ -464,13 +465,12 @@ internal sealed class DocumentationCommandService(
                     output.Add("  inheritedMembers:");
                     output.AddRange(kept);
                 }
-                index--;
             }
             File.WriteAllLines(file, output, new UTF8Encoding(false));
         }
     }
 
-    private int CountDocFxWarnings(string path)
+    private static int CountDocFxWarnings(string path)
     {
         if (!File.Exists(path)) return 0;
         var count = 0;

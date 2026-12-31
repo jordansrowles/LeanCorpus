@@ -437,6 +437,7 @@ public sealed class FailedDocumentTests : IDisposable
         DefaultAnalyser = new WordAnalyser(),
         MaxBufferedDocs = maxBufferedDocs,
         IndexingConcurrency = 1,
+        Schema = FieldUsageSchemas.SortAndFacet,
     };
 
     /// <summary>A document with fields of every kind before and after the text that can fail.</summary>

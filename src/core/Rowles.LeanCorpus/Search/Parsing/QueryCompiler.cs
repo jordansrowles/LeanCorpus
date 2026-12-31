@@ -1,3 +1,5 @@
+using Rowles.LeanCorpus.Analysis.Analysers;
+
 namespace Rowles.LeanCorpus.Search.Parsing;
 
 internal sealed partial class QueryCompiler
@@ -64,10 +66,16 @@ internal sealed partial class QueryCompiler
     internal QueryFieldCompilationContext ResolveFieldContext(string field)
     {
         Func<string, QueryFieldCompilationContext>? resolver = _parser.FieldContextResolverForCompilation;
-        if (resolver is null)
-            return new QueryFieldCompilationContext(field, _parser.CurrentAnalyserForCompilation, MultiTermNormaliser: null);
         if (_fieldContexts.TryGetValue(field, out QueryFieldCompilationContext? context))
             return context;
+        if (resolver is null)
+        {
+            if (!_parser.TryCreateFieldAnalyserForCompilation(field, out IAnalyser? analyser))
+                return new QueryFieldCompilationContext(field, _parser.CurrentAnalyserForCompilation, MultiTermNormaliser: null);
+            context = new QueryFieldCompilationContext(field, analyser, MultiTermNormaliser: null);
+            _fieldContexts.Add(field, context);
+            return context;
+        }
 
         context = resolver(field)
             ?? throw new QueryParseException("The field context resolver returned no context.", 0);
@@ -85,7 +93,7 @@ internal sealed partial class QueryCompiler
     {
         Func<string, string>? normaliseLiteral = ResolveFieldContext(field).MultiTermNormaliser;
         return normaliseLiteral is null
-            ? _parser.AnalyseMultiTermLiteralForCompilation(pattern)
+            ? _parser.AnalyseMultiTermLiteralForCompilation(field, pattern)
             : QueryParser.NormaliseMultiTermPattern(pattern, normaliseLiteral);
     }
 
@@ -93,7 +101,7 @@ internal sealed partial class QueryCompiler
     {
         Func<string, string>? normaliseLiteral = ResolveFieldContext(field).MultiTermNormaliser;
         return normaliseLiteral is null
-            ? _parser.AnalyseRangeBoundLiteralForCompilation(term)
+            ? _parser.AnalyseRangeBoundLiteralForCompilation(field, term)
             : normaliseLiteral(term);
     }
 
@@ -123,7 +131,7 @@ internal sealed partial class QueryCompiler
         }
         catch (QueryParseException exception) when (NeedsSourceOffset(exception, syntax.SourceSpan))
         {
-            throw new QueryParseException(exception.Message, syntax.SourceSpan.Start);
+            throw exception.WithOffset(syntax.SourceSpan.Start);
         }
         catch (QueryParseLimitException exception) when (NeedsSourceOffset(exception, syntax.SourceSpan))
         {
@@ -253,17 +261,7 @@ internal sealed partial class QueryCompiler
         if (tokens.Count == 0)
             return null;
 
-        bool hasGraphEdge = false;
-        for (int index = 0; index < tokens.Count; index++)
-        {
-            if (tokens[index].PositionLength != 1)
-            {
-                hasGraphEdge = true;
-                break;
-            }
-        }
-
-        if (hasGraphEdge)
+        if (HasMultiPositionToken(tokens))
         {
             if (fuzzyMaxEdits.HasValue)
             {
@@ -301,6 +299,16 @@ internal sealed partial class QueryCompiler
             : CreateShouldQuery(positionQueries);
     }
 
+    private static bool HasMultiPositionToken(IReadOnlyList<Analysis.Token> tokens)
+    {
+        for (int index = 0; index < tokens.Count; index++)
+        {
+            if (tokens[index].PositionLength != 1)
+                return true;
+        }
+        return false;
+    }
+
     private QuerySyntax CreateShouldQuery(IReadOnlyList<QuerySyntax> queries) =>
         CreateSyntaxNode(new BooleanQuerySyntax(
             queries.Select(static query => new QuerySyntaxClause(query, Occur.Should)).ToArray()));
@@ -325,10 +333,7 @@ internal sealed partial class QueryCompiler
         if (_graphPathLimitIsComplexity || _parseLimitsAreComplexity)
             throw new QueryParseLimitException(message, offset);
 
-        if (offset is int value)
-            throw new QueryParseException(message, value);
-
-        throw new QueryParseException(message);
+        throw QueryParseException.LimitExceeded(message, offset);
     }
 
     private QueryCompilationBudget GetQueryCompilationBudget() =>

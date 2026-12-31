@@ -356,6 +356,29 @@ public sealed class BenchmarkCaseCoverageTests
     }
 
     [Fact]
+    public void ReportsMissingIdentitiesAndInvalidDiscoveryCounts()
+    {
+        using var directory = TemporaryDirectory.Create();
+        var child = Directory.CreateDirectory(Path.Combine(directory.Path, "core", "000"));
+        var log = Path.Combine(child.FullName, "process.stdout.log");
+        var plan = CreatePlan();
+        File.WriteAllLines(log, ["// Found 3 benchmarks:", "//   ExampleBenchmarks.First: Dry"]);
+
+        var partial = BenchmarkCaseCoverage.Create(directory.Path, plan, [], OutcomeKind.Timeout, "aggregate");
+
+        Assert.False(partial.CompleteInventoryKnown);
+        Assert.Equal(2, partial.UnenumeratedCaseCount);
+        Assert.Equal(3, partial.PlannedCaseCount);
+        Assert.Equal(2, Assert.Single(partial.Cases).DiscoveredAtLine);
+
+        File.WriteAllText(log, "// Found unknown benchmarks:");
+        var invalid = BenchmarkCaseCoverage.Create(directory.Path, plan, [], OutcomeKind.CommandFailure, null);
+
+        Assert.False(invalid.CompleteInventoryKnown);
+        Assert.Contains("One or more BenchmarkDotNet discovery counts could not be parsed.", Assert.Single(invalid.Invocations).Diagnostics);
+    }
+
+    [Fact]
     public void ReportsExplicitWorkloadsAsExcludedFromAllAndIncludedByAllWithExplicit()
     {
         using var directory = TemporaryDirectory.Create();

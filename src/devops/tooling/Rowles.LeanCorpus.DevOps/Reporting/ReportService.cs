@@ -369,7 +369,21 @@ internal sealed partial class ReportService(IProcessRunner processRunner, Action
 
     private sealed record SyntaxType(string Name, string Kind, string Namespace, bool Partial);
 
-    private sealed record ProjectDependency(string Name, string[] References, int PackageCount);
+    private static StringComparer ProjectPathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private static string ResolveProjectReference(string repositoryRoot, string projectPath, string reference)
+    {
+        var projectDirectory = Path.GetDirectoryName(projectPath) ?? repositoryRoot;
+        var normalised = reference.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+        var fullPath = Path.GetFullPath(Path.Combine(projectDirectory, normalised));
+        return Path.GetRelativePath(repositoryRoot, fullPath).Replace('\\', '/');
+    }
+
+    /// <param name="Path">Repository-relative project path with forward slashes; the unique key.</param>
+    /// <param name="Name">Project file name without extension, for display only.</param>
+    /// <param name="References">Repository-relative paths of referenced projects.</param>
+    private sealed record ProjectDependency(string Path, string Name, string[] References, int PackageCount);
 
     private sealed record GitHistory(Dictionary<string, FileHistory> Files, List<DateTimeOffset> CommitDates, Dictionary<FilePair, int> CoChange);
 

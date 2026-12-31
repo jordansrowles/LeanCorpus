@@ -47,7 +47,6 @@ public class TermVectorHighlighterBenchmarks
 
     // LeanCorpus state
     private string _leanIndexPath = string.Empty;
-    private LeanMMapDirectory? _leanDirectory;
     private LeanIndexSearcher? _leanSearcher;
     private Index.Segment.SegmentReader[] _leanSegmentReaders = [];
     private TermVectorHighlighter _leanTvHighlighter = null!;
@@ -188,9 +187,9 @@ public class TermVectorHighlighterBenchmarks
     {
         _leanIndexPath = Path.Combine(BenchmarkHelpers.TempRoot, $"leancorpus-bench-tvh-{Guid.NewGuid():N}");
         IODirectory.CreateDirectory(_leanIndexPath);
-        _leanDirectory = new LeanMMapDirectory(_leanIndexPath);
+        var leanDirectory = new LeanMMapDirectory(_leanIndexPath);
         using var writer = new IndexWriter(
-            _leanDirectory,
+            leanDirectory,
             new IndexWriterConfig
             {
                 MaxBufferedDocs = 10_000,
@@ -205,8 +204,8 @@ public class TermVectorHighlighterBenchmarks
             writer.AddDocument(doc);
         }
         writer.Commit();
-        _leanSearcher = new LeanIndexSearcher(_leanDirectory);
-        BenchmarkFixtureEvidence.RecordLeanCorpus(TopologyFixture, _leanDirectory!, _leanSearcher);
+        _leanSearcher = new LeanIndexSearcher(leanDirectory);
+        BenchmarkFixtureEvidence.RecordLeanCorpus(TopologyFixture, leanDirectory, _leanSearcher);
 
         // Build segment readers for direct term vector access.
         var segFiles = IODirectory.GetFiles(_leanIndexPath, "*.seg");
@@ -217,7 +216,7 @@ public class TermVectorHighlighterBenchmarks
         for (int i = 0; i < segFiles.Length; i++)
         {
             var info = Index.Segment.SegmentInfo.ReadFrom(segFiles[i]);
-            _leanSegmentReaders[i] = new Index.Segment.SegmentReader(_leanDirectory, info);
+            _leanSegmentReaders[i] = new Index.Segment.SegmentReader(leanDirectory, info);
         }
 
         _leanTvHighlighter = new TermVectorHighlighter("<b>", "</b>");

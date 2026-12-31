@@ -144,7 +144,7 @@ public sealed class LeanCorpusEngine : IReleaseEngine
 
         public int Wildcard(string pattern) => Search(new WildcardQuery("body", pattern));
 
-        public int Fuzzy(string term) => Search(new FuzzyQuery("body", term));
+        public int Fuzzy(string term) => Search(new FuzzyQuery("body", term, 2));
 
         public int Range(TimestampWindow window) => Search(new RangeQuery("timestamp", window.Minimum, window.Maximum));
 

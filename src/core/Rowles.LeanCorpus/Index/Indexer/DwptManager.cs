@@ -20,7 +20,7 @@ internal static class DwptManager
         writer.DwptPool = new DocumentsWriterPerThread[writer.ResolvedIndexingConcurrency];
         for (int i = 0; i < writer.ResolvedIndexingConcurrency; i++)
         {
-            var dwpt = CreateThreadLocalDocumentWriter(writer.DefaultAnalyser, writer.Config);
+            var dwpt = CreateThreadLocalDocumentWriter(writer.DefaultAnalyser, writer.Config, writer.FieldUsages);
             dwpt.SequenceSource = writer.AdmissionSequence;
             dwpt.StoredFieldNumbering = writer.StoredFieldNumbering;
             writer.DwptPool[i] = dwpt;
@@ -54,10 +54,12 @@ internal static class DwptManager
             return;
 
         var pool = writer.DwptPool ?? throw new InvalidOperationException("DWPT pool is not initialised.");
-        var dwpt = EnterDwpt(writer, pool);
+        var dwpt = EnterDwpt(pool);
         try
         {
-            dwpt.ValidateDocumentBlock(documents);
+            // The documents are added one at a time, so they need not fit one buffer.
+            foreach (LeanDocument document in documents)
+                dwpt.ValidateDocument(document);
         }
         finally
         {
@@ -86,7 +88,7 @@ internal static class DwptManager
             var pool = writer.DwptPool ?? throw new InvalidOperationException(
                 "DWPT pool is not initialised.");
 
-            var dwpt = EnterDwpt(writer, pool);
+            var dwpt = EnterDwpt(pool);
             long observedDwptBytes;
             int observedDocCount;
             int docsBefore = 0;
@@ -94,6 +96,7 @@ internal static class DwptManager
             {
                 writer.ThrowIfIndexingFailed();
                 dwpt.ValidateDocument(doc);
+                bool holdsSpatialKinds = FlushOtherSpatialKind(writer, dwpt, doc);
                 long beforePreparation = dwpt.EstimatedRamBytes;
                 PreparedSpatialDocument? preparedSpatialShapes = dwpt.PrepareSpatialShapes(doc);
                 long withPreparation = dwpt.EstimatedRamBytes;
@@ -104,7 +107,7 @@ internal static class DwptManager
                         Volatile.Read(ref writer.ActiveDwptBytes),
                         Volatile.Read(ref writer.PendingFlushBytes),
                         writer.DeleteQueue.Count * 96L);
-                    writer.ValidateVectorDimensions(doc);
+                    writer.ReserveFieldShapes(doc, holdsSpatialKinds);
                     docsBefore = dwpt.DocCount;
                     mutationStarted = true;
                     dwpt.AddPrevalidatedDocument(doc, preparedSpatialShapes, beforeAdmission);
@@ -201,7 +204,7 @@ internal static class DwptManager
             }
 
             var pool = writer.DwptPool!;
-            var dwpt = EnterDwpt(writer, pool);
+            var dwpt = EnterDwpt(pool);
             long observedDwptBytes;
             int observedDocCount;
             int docsBefore = 0;
@@ -209,6 +212,8 @@ internal static class DwptManager
             {
                 writer.ThrowIfIndexingFailed();
                 dwpt.ValidateDocumentBlock(block);
+                foreach (LeanDocument document in block)
+                    FlushOtherSpatialKind(writer, dwpt, document);
                 long beforePreparation = dwpt.EstimatedRamBytes;
                 PreparedSpatialDocument?[] preparedSpatialShapes = dwpt.PrepareSpatialShapes(block);
                 long withPreparation = dwpt.EstimatedRamBytes;
@@ -219,7 +224,7 @@ internal static class DwptManager
                         Volatile.Read(ref writer.ActiveDwptBytes),
                         Volatile.Read(ref writer.PendingFlushBytes),
                         writer.DeleteQueue.Count * 96L);
-                    writer.ValidateVectorDimensions(block);
+                    writer.ReserveFieldShapes(block);
                     docsBefore = dwpt.DocCount;
                     mutationStarted = true;
                     dwpt.AddPrevalidatedDocumentBlock(block, preparedSpatialShapes);
@@ -252,6 +257,7 @@ internal static class DwptManager
                 Monitor.Exit(dwpt);
             }
             EvaluateAutomaticFlush(writer, dwpt, observedDwptBytes, observedDocCount);
+            writer.ThrottleForCut();
         }
         catch (Exception ex)
         {
@@ -351,6 +357,7 @@ internal static class DwptManager
     {
         Debug.Assert(writer.WriteLock.IsHeldByCurrentThread, "WaitForPendingFlushes requires the caller to hold writer.WriteLock.");
         writer.FlushCoordinator.DrainAndPublish();
+        writer.SpatialKinds.EndFullFlush();
     }
 
     /// <summary>
@@ -363,6 +370,7 @@ internal static class DwptManager
         var pool = writer.DwptPool;
         if (pool == null) return;
 
+        writer.SpatialKinds.BeginFullFlush();
         foreach (var dwpt in pool)
         {
             lock (dwpt)
@@ -475,6 +483,20 @@ internal static class DwptManager
     /// DWPT's monitor: another producer may have flushed it since this producer observed
     /// the limit, and detaching the documents added since would produce a tiny segment.
     /// </summary>
+    /// <summary>
+    /// One segment holds one spatial kind for each field. An index that already mixes them accepts each, so the buffer
+    /// is flushed before a document of the other kind. The caller holds the buffer's monitor.
+    /// </summary>
+    /// <returns>Whether the buffer already holds every spatial kind of the document.</returns>
+    private static bool FlushOtherSpatialKind(IndexWriter writer, DocumentsWriterPerThread dwpt, LeanDocument document)
+    {
+        if (!dwpt.HoldsOtherSpatialKind(document, out bool holdsAll))
+            return holdsAll;
+        writer.EnsureSpatialKindsRecorded(document);
+        writer.FlushCoordinator.Submit(DetachFlushSnapshot(writer, dwpt), writer.CommitGeneration);
+        return false;
+    }
+
     private static void DetachAtPerDwptLimit(IndexWriter writer, DocumentsWriterPerThread dwpt, long hardLimit)
     {
         lock (dwpt)
@@ -628,7 +650,6 @@ internal static class DwptManager
     /// workers can share the same modulo slot while another DWPT is idle.
     /// </summary>
     private static DocumentsWriterPerThread EnterDwpt(
-        IndexWriter writer,
         DocumentsWriterPerThread[] pool)
     {
         int preferred = (int)((uint)Environment.CurrentManagedThreadId % (uint)pool.Length);
@@ -645,7 +666,7 @@ internal static class DwptManager
     }
 
     private static DocumentsWriterPerThread CreateThreadLocalDocumentWriter(
-        IAnalyser defaultAnalyser, IndexWriterConfig config)
+        IAnalyser defaultAnalyser, IndexWriterConfig config, FieldUsageTracker fieldUsages)
     {
         IAnalyser threadLocalDefaultAnalyser = CreateOwnedAnalyser(defaultAnalyser, "DefaultAnalyser");
 
@@ -654,7 +675,7 @@ internal static class DwptManager
         foreach (var kvp in fieldAnalysers)
             threadLocalFieldAnalysers[kvp.Key] = CreateOwnedAnalyser(kvp.Value, $"FieldAnalysers['{kvp.Key}']");
 
-        return new DocumentsWriterPerThread(threadLocalDefaultAnalyser, threadLocalFieldAnalysers, config);
+        return new DocumentsWriterPerThread(threadLocalDefaultAnalyser, threadLocalFieldAnalysers, config, fieldUsages);
     }
 
     private static IAnalyser CreateOwnedAnalyser(IAnalyser analyser, string configurationName)

@@ -85,9 +85,11 @@ internal sealed partial class WindowsFileSystem : IPlatformFileSystem
         if (isDirectory && error == ErrorAccessDenied)
             return DirectorySyncResult.Unsupported;
 
-        ThrowWin32(path, isDirectory, error);
-        return DirectorySyncResult.Succeeded;
+        throw new DiskSyncException(CannotSynchronise(path, isDirectory, error), error);
     }
+
+    private static string CannotSynchronise(string path, bool isDirectory, int error)
+        => $"Unable to synchronise {(isDirectory ? "directory" : "file")} '{path}': {new Win32Exception(error).Message} (0x{error:x8}).";
 
     private static void ThrowWin32(string path, bool isDirectory, int error)
     {
@@ -97,7 +99,7 @@ internal sealed partial class WindowsFileSystem : IPlatformFileSystem
             2 => new FileNotFoundException($"File not found: '{path}'.", path),
             3 => new DirectoryNotFoundException($"Directory path not found: '{path}'."),
             ErrorAccessDenied => new UnauthorizedAccessException($"Access denied to {kind} '{path}'."),
-            _ => new IOException($"Unable to synchronise {kind} '{path}': {new Win32Exception(error).Message} (0x{error:x8}).", error)
+            _ => new IOException(CannotSynchronise(path, isDirectory, error), error)
         };
     }
 

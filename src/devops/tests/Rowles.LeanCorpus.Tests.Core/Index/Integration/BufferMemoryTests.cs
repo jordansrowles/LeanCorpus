@@ -136,7 +136,7 @@ public sealed class BufferMemoryTests(TestDirectoryFixture fixture) : IClassFixt
         Assert.True(Directory.GetFiles(directory.DirectoryPath, "*.seg").Length >= 3);
     }
 
-    [Theory(DisplayName = "Buffer Memory: Columns count the places of documents without a value")]
+    [Theory(DisplayName = "Buffer Memory: Columns count every place they have")]
     [InlineData("string")]
     [InlineData("number")]
     [InlineData("long")]
@@ -147,7 +147,8 @@ public sealed class BufferMemoryTests(TestDirectoryFixture fixture) : IClassFixt
         using var directory = NewDirectory();
         using var writer = new IndexWriter(directory, new IndexWriterConfig
         {
-            IndexingConcurrency = 1, RamBufferSizeMB = 256, MaxBufferedDocs = 0, DurableCommits = false, MergePolicy = NoMergePolicy.Instance
+            IndexingConcurrency = 1, RamBufferSizeMB = 256, MaxBufferedDocs = 0, DurableCommits = false, MergePolicy = NoMergePolicy.Instance,
+            Schema = FieldUsageSchemas.SortAndFacet
         });
         for (int i = 1; i < documents; i++)
             writer.AddDocument(new LeanDocument());
@@ -155,12 +156,14 @@ public sealed class BufferMemoryTests(TestDirectoryFixture fixture) : IClassFixt
 
         writer.AddDocument(Document([.. Enumerable.Range(0, fields).Select(i => (IField)(kind switch
         {
-            "string" => new StringField($"field{i}", "x", stored: false, boost: 1, StringDocValues.Sorted),
+            "string" => new StringField($"field{i}", "x", stored: false),
             "number" => new NumericField($"field{i}", i, stored: false),
             _ => new Int64Field($"field{i}", i, stored: false)
         }))]));
 
-        Assert.InRange(writer.ActiveDwptBytes - before, documents * fields * 8, documents * fields * 8 * 3);
+        // A column of numbers only has places for the documents with a value.
+        int least = kind == "string" ? documents * fields * 8 : 4 * fields * (sizeof(int) + sizeof(long));
+        Assert.InRange(writer.ActiveDwptBytes - before, least, least * 3);
         AssertTotal(writer, kind);
         writer.Commit();
     }
@@ -210,10 +213,11 @@ public sealed class MeasuredBufferMemoryTests
     public void CountedBytes_AreTheMemoryHeld(string kind)
     {
         Fill(kind, 10); // Loads and compiles what the measurement needs.
-        // Memory of earlier tests can be freed while one is measured, so the middle one of three counts.
-        double[] parts = [Measure(kind), Measure(kind), Measure(kind)];
+        // Memory of earlier tests can be freed while one is measured. That only makes the result smaller, so the
+        // largest ones are right, and the second largest of five leaves room for one that is too large.
+        double[] parts = [Measure(kind), Measure(kind), Measure(kind), Measure(kind), Measure(kind)];
         Array.Sort(parts);
-        Assert.InRange(parts[1], 0.9, 1.1);
+        Assert.InRange(parts[3], 0.9, 1.1);
     }
 
     private static double Measure(string kind)

@@ -2,6 +2,7 @@ using Rowles.LeanCorpus.Tests.Core.Infrastructure.Chaos.StateMachine;
 using Rowles.LeanCorpus.Diagnostics;
 using System.Globalization;
 using Rowles.LeanCorpus.Tests.Core.Infrastructure;
+using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine.Lifecycle;
 
@@ -316,6 +317,7 @@ internal sealed class IndexHarness : IDisposable
 
     private static IndexWriterConfig CreateWriterConfig() => new()
     {
+        Schema = FieldUsageSchemas.SortAndFacet,
         MaxBufferedDocs = 3,
         MergePolicy = NoMergePolicy.Instance,
         VectorQuantisation = VectorQuantisation.None,

@@ -229,7 +229,8 @@ public sealed class DocsSiteAcceptanceTests
                 "Concurrency and sync points -> concurrency.html", "Storage and I/O faults -> storage.html",
                 "Crash recovery -> storage.html#crash-recovery", "Chaos and replay -> chaos.html",
                 "Native AOT -> targets.html#native-aot", "Browser tests -> targets.html#browser-tests",
-                "Generators and analysers -> targets.html#generators-and-analysers", "Server tests -> targets.html#server-tests"
+                "Generators and analysers -> targets.html#generators-and-analysers", "Server tests -> targets.html#server-tests",
+                "Hosting tests -> targets.html#hosting-tests", "Studio tests -> targets.html#studio-tests"
             ];
             Assert.Equal(expected, await cards.EvaluateAllAsync<string[]>(
                 "cards => cards.map(c => `${c.querySelector('h2, h3, h4').innerText.trim()} -> ${c.querySelector('.lc-card-action a').getAttribute('href')}`)"));
@@ -674,6 +675,19 @@ public sealed class DocsSiteAcceptanceTests
         }
     }
 
+    /// <summary>
+    /// Waits for the colours of the first diagram and returns them. They are read once, because a diagram has none for a
+    /// moment while it is drawn again for another theme.
+    /// </summary>
+    private static async Task<string> WaitForPaletteAsync(IPage page, string theme, string condition)
+    {
+        var palette = await page.WaitForFunctionAsync(
+            $"() => {{ const palette = {MermaidPaletteExpression}; return document.documentElement.dataset.bsTheme === '{theme}' && {condition} && palette; }}",
+            null,
+            new PageWaitForFunctionOptions { Timeout = 10_000 });
+        return await palette.JsonValueAsync<string>();
+    }
+
     [Fact(DisplayName = "Docs Site: Mermaid Diagram Updates Across Theme Changes")]
     public async Task MermaidDiagram_UpdatesAcrossThemeChanges()
     {
@@ -685,32 +699,20 @@ public sealed class DocsSiteAcceptanceTests
             await page.GotoAsync(site.Url("tips/02-query-cache.html"));
             var diagram = page.Locator("article .mermaid svg").First;
             await diagram.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
-            await page.WaitForFunctionAsync(
-                $"() => document.documentElement.dataset.bsTheme === 'light' && {MermaidPaletteExpression} !== null",
-                null,
-                new PageWaitForFunctionOptions { Timeout = 10_000 });
-            var lightPalette = await page.EvaluateAsync<string>(MermaidPaletteExpression);
+            string lightPalette = await WaitForPaletteAsync(page, "light", "palette !== null");
 
             var themeControl = page.GetByTitle("Change theme");
             await themeControl.ClickAsync();
             await page.GetByText("Dark", new PageGetByTextOptions { Exact = true }).ClickAsync();
-            await page.WaitForFunctionAsync(
-                $"() => document.documentElement.dataset.bsTheme === 'dark' && {MermaidPaletteExpression} !== {System.Text.Json.JsonSerializer.Serialize(lightPalette)}",
-                null,
-                new PageWaitForFunctionOptions { Timeout = 10_000 });
-            var darkPalette = await page.EvaluateAsync<string>(MermaidPaletteExpression);
+            string lightAsJson = System.Text.Json.JsonSerializer.Serialize(lightPalette);
+            string darkPalette = await WaitForPaletteAsync(page, "dark", $"palette !== null && palette !== {lightAsJson}");
             string[] light = lightPalette.Split('\n'), dark = darkPalette.Split('\n');
             Assert.Equal(light.Length, dark.Length);
             Assert.Empty(light.Where((palette, node) => palette == dark[node]));
 
             await themeControl.ClickAsync();
             await page.GetByText("Light", new PageGetByTextOptions { Exact = true }).ClickAsync();
-            await page.WaitForFunctionAsync(
-                $"() => document.documentElement.dataset.bsTheme === 'light' && {MermaidPaletteExpression} === {System.Text.Json.JsonSerializer.Serialize(lightPalette)}",
-                null,
-                new PageWaitForFunctionOptions { Timeout = 10_000 });
-            var restoredPalette = await page.EvaluateAsync<string>(MermaidPaletteExpression);
-            Assert.Equal(lightPalette, restoredPalette);
+            Assert.Equal(lightPalette, await WaitForPaletteAsync(page, "light", $"palette === {lightAsJson}"));
         }
         catch
         {
@@ -933,6 +935,8 @@ public sealed class DocsSiteAcceptanceTests
             "changelog/options/1.0.0-preview.1 - 2026-12-18.html",
             "getting-started/06-hosting.html",
             "changelog/text/1.0.0 - 2026-08-08.html",
+            "changelog/text/langs/ja/1.0.0 - 2026-12-04.html",
+            "changelog/text/langs/sea/1.0.0 - 2026-12-04.html",
             "benchmarks/overview.html"
             };
 
@@ -954,6 +958,17 @@ public sealed class DocsSiteAcceptanceTests
                 Assert.Equal(200, response.Status);
                 Assert.True(await page.Locator("article :is(h1, h2, h3)").CountAsync() > 0, $"Route '{route}' has no article heading.");
             }
+
+            // Language packs are their own release streams, listed under Rowles.Text rather than in its version history.
+            await page.GotoAsync(site.Url("changelog/index.html"));
+            var changelogIndex = await page.Locator("article").InnerTextAsync();
+            foreach (var stream in new[] { "LeanCorpus.DI", "LeanCorpus.Options", "Language packs", "LeanCorpus.Chinese",
+                "LeanCorpus.Japanese", "LeanCorpus.Korean", "LeanCorpus.SouthEastAsian" })
+            {
+                Assert.Contains(stream, changelogIndex, StringComparison.Ordinal);
+            }
+            Assert.True(changelogIndex.IndexOf("Rowles.Text 1.0.0", StringComparison.Ordinal) <
+                changelogIndex.IndexOf("Language packs", StringComparison.Ordinal));
 
             await page.GotoAsync(site.Url("benchmarks/overview.html"));
             var benchmarkOverview = await page.Locator("article").InnerTextAsync();
@@ -1087,12 +1102,15 @@ public sealed class DocsSiteAcceptanceTests
             var page = await site.NewPageAsync(layout.Width, layout.Height);
             try
             {
+                // Switching theme fades link colours and input borders over 150 ms, so a capture shortly after the
+                // switch could land mid-transition. Reduced motion makes the theme's transitions instant.
+                await page.EmulateMediaAsync(new PageEmulateMediaOptions { ReducedMotion = ReducedMotion.Reduce });
                 await page.GotoAsync(site.Url(layout.Route), new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle });
                 await page.WaitForFunctionAsync("() => document.fonts.status === 'loaded'");
                 // A wrong version is too few pixels to fail the comparison below.
                 Assert.Empty(await page.EvaluateAsync<string[]>(
                     "version => [...document.querySelectorAll('pre code')].map(code => code.textContent.trim()).filter(text => /\\bLeanCorpus(\"|\\s)[^\\n]*?[Vv]ersion/.test(text) && !text.includes(version))",
-                    EngineVersion(site.RepositoryRoot)));
+                    ReleasedEngineVersion(site.RepositoryRoot)));
 
                 if (layout.Dark)
                 {
@@ -1124,9 +1142,10 @@ public sealed class DocsSiteAcceptanceTests
         Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
     }
 
-    private static string EngineVersion(string repositoryRoot)
-        => System.Xml.Linq.XDocument.Load(Path.Combine(repositoryRoot, "src", "core", "Rowles.LeanCorpus", "Rowles.LeanCorpus.csproj"))
-            .Descendants("Version").Single().Value;
+    /// <summary>The newest version with a dated changelog. The pages tell readers to install that one, also while the next one is being made.</summary>
+    private static string ReleasedEngineVersion(string repositoryRoot)
+        => Directory.EnumerateFiles(Path.Combine(repositoryRoot, "changelog", "engine"), "* - *.md")
+            .Select(static file => Version.Parse(Path.GetFileName(file).Split(' ')[0])).Max()!.ToString();
 
     private static async Task AssertVisualBaselineAsync(BrowserSite site, IPage page, string name)
     {

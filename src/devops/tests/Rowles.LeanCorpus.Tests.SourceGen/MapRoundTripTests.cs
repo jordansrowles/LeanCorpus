@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rowles.LeanCorpus.Document.Fields;
+using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Mapping;
 using Rowles.LeanCorpus.Tests.SourceGen.Models;
 using Xunit;
@@ -27,6 +28,15 @@ public sealed class MapRoundTripTests
                 "amount Stored stored=True indexed=False required=True DecimalAsString",
                 "blob Binary stored=True indexed=False required=False None",
             ], map.Fields.Select(static f => $"{f.Name} {f.FieldType} stored={f.IsStored} indexed={f.IsIndexed} required={f.IsRequired} {f.NumericEncoding}"));
+    }
+
+    [Fact]
+    public void Generated_Map_CreateSchema_declares_attribute_usages()
+    {
+        var mappings = UsageProductIndex.Map.CreateSchema().Mappings;
+        Assert.Equal(FieldUsage.None, mappings["id"].Usage);
+        Assert.Equal(FieldUsage.Sort | FieldUsage.Facet, mappings["brand"].Usage);
+        Assert.Equal(FieldUsage.Sort, mappings["price"].Usage);
     }
 
     [Fact]

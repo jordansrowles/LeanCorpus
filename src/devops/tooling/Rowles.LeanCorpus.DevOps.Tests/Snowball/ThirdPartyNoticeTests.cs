@@ -18,6 +18,17 @@ public sealed class ThirdPartyNoticeTests
     }
 
     [Fact]
+    public void NoticeReproducesTheUnicodeLicence()
+    {
+        string root = SnowballTransformTests.FindRepositoryRoot();
+        string notice = File.ReadAllText(Path.Combine(root, "THIRD-PARTY-NOTICES.md")).ReplaceLineEndings("\n");
+        string licence = File.ReadAllText(Path.Combine(root, "src", "devops", "tests", "fixtures", "unicode", "LICENSE-unicode.txt"))
+            .ReplaceLineEndings("\n").Trim();
+
+        Assert.Contains(licence, notice, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void NoticeReproducesThePinnedSnowballLicence()
     {
         string root = SnowballTransformTests.FindRepositoryRoot();

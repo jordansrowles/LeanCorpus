@@ -6,6 +6,7 @@ using Rowles.LeanCorpus.Search;
 using Rowles.LeanCorpus.Search.Queries;
 using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Store;
+using static Rowles.LeanCorpus.Tests.Core.Fixtures.EditDistanceTable;
 
 namespace Rowles.LeanCorpus.Tests.Core.Search;
 
@@ -149,22 +150,5 @@ public sealed class RouteLimitReferenceTests : IDisposable
             writer.AddDocument(document);
         }
         writer.Commit();
-    }
-
-    private static int Distance(string left, string right)
-    {
-        var row = Enumerable.Range(0, right.Length + 1).ToArray();
-        for (int i = 1; i <= left.Length; i++)
-        {
-            int diagonal = row[0];
-            row[0] = i;
-            for (int j = 1; j <= right.Length; j++)
-            {
-                int above = row[j];
-                row[j] = Math.Min(Math.Min(above, row[j - 1]) + 1, diagonal + (left[i - 1] == right[j - 1] ? 0 : 1));
-                diagonal = above;
-            }
-        }
-        return row[^1];
     }
 }

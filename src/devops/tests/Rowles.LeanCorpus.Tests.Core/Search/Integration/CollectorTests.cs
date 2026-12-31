@@ -60,6 +60,35 @@ public sealed class CollectorTests : IDisposable
         Assert.Equal(50, searcher.Count(new TermQuery("body", "odd")));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PrefixQuery_CountsAllSegmentsAndOrdersEqualScoresByDocumentId(bool parallel)
+    {
+        using var directory = new MMapDirectory(_dir);
+        using (var writer = new IndexWriter(directory,
+            new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
+        {
+            writer.AddDocument(Doc("match"));
+            writer.AddDocument(Doc("other"));
+            writer.AddDocument(Doc("match"));
+            writer.Commit();
+        }
+
+        using var searcher = new IndexSearcher(directory, new IndexSearcherConfig
+        {
+            ParallelSearch = parallel,
+            MaxConcurrency = 2,
+            EnableQueryCache = false
+        });
+        Assert.Equal(3, searcher.GetSegmentReaders().Count);
+        var query = new PrefixQuery("body", "mat");
+        Assert.Equal(2, searcher.Count(query));
+        var results = searcher.Search(query, 2);
+        Assert.Equal(2, results.TotalHits);
+        Assert.Equal([0, 2], results.ScoreDocs.Select(static hit => hit.DocId));
+    }
+
     [Fact(DisplayName = "Count: MatchAllDocsQuery returns total doc count")]
     public void Count_MatchAllDocsQuery_ReturnsTotalDocCount()
     {

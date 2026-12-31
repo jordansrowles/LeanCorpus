@@ -198,7 +198,7 @@ public sealed class RandomSettingsTests(TestDirectoryFixture fixture) : IClassFi
                 Choices[i].Values[row![i]].Apply(this);
         }
 
-        public IndexWriterConfig Writer { get; } = new();
+        public IndexWriterConfig Writer { get; } = new() { Schema = FieldUsageSchemas.SortAndFacet };
 
         public IndexSearcherConfig Searcher { get; } = new();
     }
@@ -376,7 +376,7 @@ public sealed class RandomSettingsTests(TestDirectoryFixture fixture) : IClassFi
             string plainPath = _path + "-plain";
             Directory.CreateDirectory(plainPath);
             using var plainDirectory = new MMapDirectory(plainPath);
-            using (var plain = new IndexWriter(plainDirectory, new IndexWriterConfig { DurableCommits = false }))
+            using (var plain = new IndexWriter(plainDirectory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, DurableCommits = false }))
             {
                 plain.AddDocuments([.. _committed.Values.OrderBy(static item => item.Id).Select(static item => item.Create())]);
                 plain.Commit();

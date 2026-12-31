@@ -13,6 +13,13 @@ internal static class IndexDescription
         return Of(Assert.Single(searcher.GetSegmentReaders()));
     }
 
+    /// <summary>What every segment of an index returns, in order.</summary>
+    public static string[] OfEverySegment(MMapDirectory directory)
+    {
+        using var searcher = new IndexSearcher(directory);
+        return [.. searcher.GetSegmentReaders().SelectMany(Of)];
+    }
+
     private static string[] Of(SegmentReader reader)
     {
         var facts = new List<string>();

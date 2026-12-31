@@ -398,11 +398,7 @@ internal sealed class RepositoryDocumentationImporter
 
     private static (string Path, string Suffix) SplitSuffix(string target)
     {
-        var queryIndex = target.IndexOf('?');
-        var fragmentIndex = target.IndexOf('#');
-        var suffixIndex = queryIndex < 0 ? fragmentIndex
-            : fragmentIndex < 0 ? queryIndex
-            : Math.Min(queryIndex, fragmentIndex);
+        var suffixIndex = target.AsSpan().IndexOfAny('?', '#');
         return suffixIndex < 0 ? (target, string.Empty) : (target[..suffixIndex], target[suffixIndex..]);
     }
 

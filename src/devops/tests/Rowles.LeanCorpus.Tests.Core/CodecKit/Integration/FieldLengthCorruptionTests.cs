@@ -49,6 +49,8 @@ public sealed class FieldLengthCorruptionTests : IDisposable
         var infos = IndexRecovery.RecoverLatestCommit(_path, cleanupOrphans: false)!.SegmentInfos.ToList();
         string file = Path.Combine(_path, infos[0].SegmentId + ".fln");
         WriteCorrupt(file, corruption);
+        // The directory remembers that the writer's file was good. This one is newer.
+        File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddSeconds(2));
         // Warm the boundary before measuring exception and metadata allocation.
         Assert.Throws<InvalidDataException>(() => FieldLengthReader.TryRead(file, 3));
         long before = GC.GetAllocatedBytesForCurrentThread();
@@ -66,6 +68,44 @@ public sealed class FieldLengthCorruptionTests : IDisposable
         Assert.Throws<InvalidDataException>(() => merger.MergeAll(infos, ref next));
         Assert.False(File.Exists(Path.Combine(_path, "seg_100.seg")));
         Assert.Throws<InvalidDataException>(() => IndexRecovery.RecoverLatestCommit(_path, cleanupOrphans: false));
+    }
+
+    [Theory(DisplayName = "Field lengths: Damage after opening is reported when the lengths are first used, not returned as numbers")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DamageAfterOpening_IsReportedOnFirstUse(bool compound)
+    {
+        using var directory = new MMapDirectory(_path);
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = compound }))
+        {
+            var document = new LeanDocument();
+            document.Add(new TextField("body", "kettle window garden lamp teapot"));
+            writer.AddDocument(document);
+            writer.Commit();
+        }
+        var info = Assert.Single(IndexRecovery.RecoverLatestCommit(_path, cleanupOrphans: false)!.SegmentInfos);
+        string file = Path.Combine(_path, info.SegmentId + (compound ? ".cfs" : ".fln"));
+        byte[] good = File.ReadAllBytes(file);
+
+        using (var untouched = new SegmentReader(directory, info))
+            Assert.Equal(5, untouched.GetFieldLength(0, "body"));
+
+        using var reader = new SegmentReader(directory, info);
+        int lengthAt = IndexOfLength(good, compound);
+        Assert.Equal(5, good[lengthAt]);
+        byte[] damaged = [.. good];
+        damaged[lengthAt] = 6;
+        File.WriteAllBytes(file, damaged);
+        Assert.Throws<InvalidDataException>(() => reader.GetFieldLength(0, "body"));
+    }
+
+    // The place of the only number: after the field count, the name with its length, and the document count.
+    private static int IndexOfLength(byte[] file, bool compound)
+    {
+        byte[] record = [1, 0, 0, 0, 4, 0, 0, 0, .. "body"u8, 1, 0, 0, 0, 5];
+        int start = compound ? file.AsSpan().LastIndexOf(record) : file.AsSpan().IndexOf(record);
+        Assert.True(start >= 0);
+        return start + record.Length - 1;
     }
 
     [Theory(DisplayName = "Field lengths: Numbers of every size are read exactly, wherever they lie in the file")]

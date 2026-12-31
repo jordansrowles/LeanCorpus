@@ -8,7 +8,7 @@ internal static partial class SegmentFlusher
     /// <summary>
     /// Writes the .pos postings body for byte-sorted qualified UTF-8 terms and
     /// returns metadata offsets in the same order for the term dictionary.
-    /// Uses the v4 sequential body-then-metadata layout.
+    /// Uses the version 5 layout through <see cref="PostingsTermEncoder"/>.
     /// </summary>
     private static void WritePostingsBody(
         ReadOnlySpan<int> termIds,
@@ -35,7 +35,7 @@ internal static partial class SegmentFlusher
                 using var frame = CodecFileWriter.Begin(posOutput, descriptor);
                 var bodyOutput = frame.Output;
 
-                using var blockWriter = new BlockPostingsWriter(bodyOutput);
+                var encoder = new PostingsTermEncoder(bodyOutput);
 
                 for (int termIndex = 0; termIndex < termIds.Length; termIndex++)
                 {
@@ -64,8 +64,7 @@ internal static partial class SegmentFlusher
                     if (scratch is not null)
                         MaterialiseSortedTerm(store, termId, inversePerm!, scratch);
 
-                    long bodyOffset = bodyOutput.Position;
-                    blockWriter.StartTerm();
+                    encoder.StartTerm(hasFreqs, hasPositions, hasPayloads);
                     if (scratch is not null)
                     {
                         for (int docIndex = 0; docIndex < scratch.DocCount; docIndex++)
@@ -76,7 +75,7 @@ internal static partial class SegmentFlusher
                                 ? currentFieldNormBytes[posting.NewDocId]
                                 : (byte)0;
                             int frequency = hasFreqs ? Math.Max(1, posting.Freq) : 1;
-                            blockWriter.AddPosting(posting.NewDocId, frequency, norm);
+                            encoder.AddPosting(posting.NewDocId, frequency, norm, posting.PositionCount);
                         }
                     }
                     else
@@ -89,10 +88,10 @@ internal static partial class SegmentFlusher
                                 ? currentFieldNormBytes[posting.DocId]
                                 : (byte)0;
                             int frequency = hasFreqs ? Math.Max(1, posting.Freq) : 1;
-                            blockWriter.AddPosting(posting.DocId, frequency, norm);
+                            encoder.AddPosting(posting.DocId, frequency, norm, posting.PositionCount);
                         }
                     }
-                    var meta = blockWriter.FinishTerm();
+                    encoder.FinishDocuments();
 
                     if (hasPositions)
                     {
@@ -112,7 +111,7 @@ internal static partial class SegmentFlusher
                                     ? new int[posting.PositionCount]
                                     : null;
                                 int[]? vectorEnds = vectorStarts is not null ? new int[posting.PositionCount] : null;
-                                bodyOutput.WriteVarInt(posting.PositionCount);
+                                encoder.StartDocumentPositions(posting.PositionCount);
                                 int previousPosition = 0;
                                 for (int positionIndex = 0; positionIndex < posting.PositionCount; positionIndex++)
                                 {
@@ -167,7 +166,7 @@ internal static partial class SegmentFlusher
                                     ? new int[posting.PositionCount]
                                     : null;
                                 int[]? vectorEnds = vectorStarts is not null ? new int[posting.PositionCount] : null;
-                                bodyOutput.WriteVarInt(posting.PositionCount);
+                                encoder.StartDocumentPositions(posting.PositionCount);
                                 proxReader.StartDocument();
                                 int previousPosition = 0;
                                 for (int positionIndex = 0; positionIndex < posting.PositionCount; positionIndex++)
@@ -223,14 +222,10 @@ internal static partial class SegmentFlusher
                         }
                     }
 
-                    long metadataOffset = bodyOutput.Position;
+                    long metadataOffset = encoder.FinishTerm();
+                    if (metadataOffset < 0)
+                        throw new InvalidDataException("A flushed postings term has no documents.");
                     postingsOffsets[termIndex] = metadataOffset;
-                    bodyOutput.WriteInt64(bodyOffset);
-                    bodyOutput.WriteInt32(meta.DocFreq);
-                    bodyOutput.WriteInt64(meta.SkipOffset);
-                    bodyOutput.WriteBoolean(hasFreqs);
-                    bodyOutput.WriteBoolean(hasPositions);
-                    bodyOutput.WriteBoolean(hasPayloads);
                 }
 
                 frame.Complete();

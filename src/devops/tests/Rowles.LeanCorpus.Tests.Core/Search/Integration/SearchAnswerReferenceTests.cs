@@ -11,6 +11,7 @@ using Rowles.LeanCorpus.Search.Scoring;
 using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
+using static Rowles.LeanCorpus.Tests.Core.Fixtures.EditDistanceTable;
 
 namespace Rowles.LeanCorpus.Tests.Core.Search;
 
@@ -188,20 +189,6 @@ public sealed class SearchAnswerReferenceTests : IClassFixture<TestDirectoryFixt
     {
         int low = lower is null ? 1 : string.CompareOrdinal(term, lower), high = upper is null ? -1 : string.CompareOrdinal(term, upper);
         return (low > 0 || (includeLower && low == 0)) && (high < 0 || (includeUpper && high == 0));
-    }
-
-    private static int Distance(string a, string b)
-    {
-        var row = Enumerable.Range(0, b.Length + 1).ToArray();
-        for (int i = 1; i <= a.Length; i++)
-        {
-            int diagonal = row[0];
-            row[0] = i;
-            for (int j = 1; j <= b.Length; j++)
-                (diagonal, row[j]) = (row[j], Math.Min(Math.Min(row[j], row[j - 1]) + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1)));
-        }
-
-        return row[^1];
     }
 
     private static double? Best(IEnumerable<double?> scores, double tie, double boost)

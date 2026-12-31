@@ -13,6 +13,11 @@ namespace Rowles.LeanCorpus.Search.Parsing;
 /// retained as Boolean alternatives, and non-unit graph edges use bounded phrase-path
 /// compilation.
 ///
+/// Wildcards, prefixes and text ranges are prepared by the analyser of their field when it is an
+/// <see cref="ITermNormaliser"/>, so <c>Universit*</c> finds "universities". Text that the analyser cannot prepare as
+/// one word is used as typed. Regular expressions are always used as typed. Name the analysers of fields that do not
+/// use the parser's own in <see cref="FieldAnalysers"/>.
+///
 /// Each <see cref="Parse(string)"/> call uses independent parser state. Instances created
 /// with an <see cref="IAnalyser"/> accept sequential calls and reject overlapping non-empty calls;
 /// use the analyser-factory constructor to share a parser across threads. The factory is
@@ -27,8 +32,40 @@ public class QueryParser
     private readonly Func<IAnalyser>? _analyserFactory;
     private readonly Func<string, QueryFieldCompilationContext>? _fieldContextResolver;
     private readonly QueryParserOptions _options;
+    private readonly Dictionary<string, IAnalyser> _fieldAnalysers = new(StringComparer.Ordinal);
     private QueryCompiler? _compiler;
     private int _parseInProgress;
+
+    /// <summary>
+    /// Gets the analysers of the fields that do not use the parser's own, by field name. Use the same ones as
+    /// <see cref="Index.Indexer.IndexWriterConfig.FieldAnalysers"/>, and a <see cref="KeywordAnalyser"/> for fields that
+    /// hold exact values.
+    /// </summary>
+    /// <remarks>
+    /// The entries are copied. A parser that was made with an analyser factory can be shared between threads, so each
+    /// parse takes its own copy of an analyser here, which must therefore be an <see cref="IThreadLocalAnalyser"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// The parser has an analyser factory and an analyser is not an <see cref="IThreadLocalAnalyser"/>.
+    /// </exception>
+    public IReadOnlyDictionary<string, IAnalyser> FieldAnalysers
+    {
+        get => _fieldAnalysers;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _fieldAnalysers = new Dictionary<string, IAnalyser>(value.Count, StringComparer.Ordinal);
+            foreach ((string name, IAnalyser analyser) in value)
+            {
+                ArgumentNullException.ThrowIfNull(analyser, nameof(FieldAnalysers));
+                if (_analyserFactory is not null && analyser is not IThreadLocalAnalyser)
+                    throw new ArgumentException(
+                        $"The analyser of field '{name}' ({analyser.GetType().FullName}) does not implement {nameof(IThreadLocalAnalyser)}, which a parser with an analyser factory needs.",
+                        nameof(FieldAnalysers));
+                _fieldAnalysers.Add(name, analyser);
+            }
+        }
+    }
 
     /// <summary>Gets the analyser used to build query terms.</summary>
     protected IAnalyser Analyser => _analyser
@@ -161,7 +198,7 @@ public class QueryParser
     public Query Parse(string queryString)
     {
         if (queryString is not null && queryString.Length > _options.MaxInputChars)
-            throw new QueryParseException(
+            throw QueryParseException.LimitExceeded(
                 $"The query exceeds the configured input character limit of {_options.MaxInputChars}.",
                 _options.MaxInputChars);
         if (string.IsNullOrWhiteSpace(queryString))
@@ -181,9 +218,7 @@ public class QueryParser
         }
         catch (QueryParseLimitException exception)
         {
-            throw exception.Offset is int offset
-                ? new QueryParseException(exception.Message, offset)
-                : new QueryParseException(exception.Message);
+            throw QueryParseException.LimitExceeded(exception.Message, exception.Offset);
         }
         finally
         {
@@ -334,7 +369,7 @@ public class QueryParser
         if (!normaliser.TryNormalise(literal.AsSpan(), out string normalised) || string.IsNullOrEmpty(normalised))
         {
             throw new QueryParseException(
-                "A wildcard or range literal must normalise to exactly one non-empty term.",
+                "A wildcard or range literal must normalise to exactly one non-empty term. The analyser splits this text, or has a filter that cannot prepare part of a word.",
                 0);
         }
 
@@ -415,14 +450,61 @@ public class QueryParser
     private QueryFieldCompilationContext ResolveFieldContext(string field) =>
         GetCompiler().ResolveFieldContext(field);
 
-    /// <summary>Normalises a wildcard or prefix term while preserving its operators.</summary>
-    protected virtual string AnalyseMultiTerm(string term) => term;
+    /// <summary>
+    /// Prepares the text of a wildcard or prefix term with the analyser of its field, and keeps the operators. The term
+    /// is used as typed when the analyser cannot prepare each part of it as one word.
+    /// </summary>
+    /// <param name="field">The field that is searched.</param>
+    /// <param name="term">The term with its operators and escapes.</param>
+    protected virtual string AnalyseMultiTerm(string field, string term)
+    {
+        if (ResolveFieldContext(field).QueryAnalyser is not ITermNormaliser normaliser)
+            return term;
 
-    /// <summary>Normalises one bounded term in a text range query.</summary>
-    protected virtual string AnalyseRangeBound(string term) => term;
+        bool prepared = true;
+        string pattern = NormaliseMultiTermPattern(term, literal =>
+        {
+            prepared = prepared && TryNormalise(normaliser, literal, out literal);
+            return literal;
+        });
+        return prepared ? pattern : term;
+    }
+
+    /// <summary>
+    /// Prepares one end of a text range with the analyser of its field. It is used as typed when the analyser cannot
+    /// prepare it as one word.
+    /// </summary>
+    /// <param name="field">The field that is searched.</param>
+    /// <param name="term">The end of the range.</param>
+    protected virtual string AnalyseRangeBound(string field, string term) =>
+        ResolveFieldContext(field).QueryAnalyser is ITermNormaliser normaliser && TryNormalise(normaliser, term, out string normalised)
+            ? normalised
+            : term;
+
+    private static bool TryNormalise(ITermNormaliser normaliser, string literal, out string normalised)
+    {
+        if (normaliser.TryNormalise(literal.AsSpan(), out normalised) && !string.IsNullOrEmpty(normalised))
+            return true;
+        normalised = literal;
+        return false;
+    }
+
+    /// <summary>The analyser of a field during one parse.</summary>
+    private protected IAnalyser AnalyserOf(string field) => ResolveFieldContext(field).QueryAnalyser;
 
     internal Func<string, QueryFieldCompilationContext>? FieldContextResolverForCompilation => _fieldContextResolver;
     internal IAnalyser CurrentAnalyserForCompilation => Analyser;
+
+    /// <summary>Gets the field's own analyser, which is a new one when the parser can be shared between threads.</summary>
+    internal bool TryCreateFieldAnalyserForCompilation(string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IAnalyser? analyser)
+    {
+        if (!_fieldAnalysers.TryGetValue(field, out analyser))
+            return false;
+        if (_analyserFactory is not null)
+            analyser = ((IThreadLocalAnalyser)analyser).CreateThreadLocalAnalyser()
+                ?? throw new InvalidOperationException($"The analyser of field '{field}' returned a null thread-local analyser.");
+        return true;
+    }
 
     internal QueryAnalysisTokenBuffer AnalyseTermForCompilation(
         string field,
@@ -436,11 +518,11 @@ public class QueryParser
             sourceOffset,
             preflightQueryClauses);
 
-    internal string AnalyseMultiTermLiteralForCompilation(string pattern) =>
-        AnalyseMultiTerm(pattern);
+    internal string AnalyseMultiTermLiteralForCompilation(string field, string pattern) =>
+        AnalyseMultiTerm(field, pattern);
 
-    internal string AnalyseRangeBoundLiteralForCompilation(string term) =>
-        AnalyseRangeBound(term);
+    internal string AnalyseRangeBoundLiteralForCompilation(string field, string term) =>
+        AnalyseRangeBound(field, term);
 
     internal Query BuildPhraseQueryForCompilation(
         string field,
@@ -480,4 +562,22 @@ public sealed class QueryParseException : FormatException
         Offset = offset;
         HasOffset = true;
     }
+
+    /// <summary>
+    /// Gets whether the query was refused because it exceeded one of the parser's <see cref="QueryParserOptions"/>
+    /// budgets, such as input length, nesting depth, clause count or pattern length, rather than because its syntax
+    /// is invalid.
+    /// </summary>
+    /// <remarks>Callers that report the two cases differently should use this property, not the message text.</remarks>
+    public bool IsLimitExceeded { get; private init; }
+
+    /// <summary>Creates a copy located at <paramref name="offset"/> that keeps whether a budget was exceeded.</summary>
+    internal QueryParseException WithOffset(int offset) =>
+        new(Message, offset) { IsLimitExceeded = IsLimitExceeded };
+
+    /// <summary>Creates the exception for a query that exceeds a parser budget.</summary>
+    internal static QueryParseException LimitExceeded(string message, int? offset) =>
+        offset is int value
+            ? new QueryParseException(message, value) { IsLimitExceeded = true }
+            : new QueryParseException(message) { IsLimitExceeded = true };
 }

@@ -29,9 +29,6 @@ internal static class StreamingPostingsMerger
     /// <summary>Terms merged between cancellation checkpoints (a power of two).</summary>
     private const int CheckpointInterval = 4096;
 
-    /// <summary>The start of a term's documents, their number, the start of the skip entries and three flags.</summary>
-    private const int MetadataLength = 23;
-
     internal static void Merge(IReadOnlyList<Source> sources, string posOutputPath, string dicOutputPath,
         CodecCatalog? catalog = null, Action? checkpoint = null)
     {
@@ -47,11 +44,11 @@ internal static class StreamingPostingsMerger
                     c.Dispose();
             }
 
-            // Write the current streaming header and sequential v4 term records.
+            // Write the current streaming header and version 5 term records.
             using var posOutput = new IndexOutput(posOutputPath);
             var descriptor = (catalog ?? CodecCatalog.Default).GetFile("leancorpus.postings.data");
             using var frame = CodecFileWriter.Begin(posOutput, descriptor);
-            using var terms = new TermMerger(frame.Output, KeepsSourceOrder(cursors));
+            var terms = new TermMerger(frame.Output, KeepsSourceOrder(cursors));
             // Terms come in UTF-8 byte order, as the dictionary needs them, and metadata offsets are absolute file positions.
             var dictionary = new FstBuilder();
 
@@ -143,9 +140,9 @@ internal static class StreamingPostingsMerger
     }
 
     /// <summary>Writes one merged term after another.</summary>
-    private sealed class TermMerger(ISequentialIndexOutput output, bool keepsSourceOrder) : IDisposable
+    private sealed class TermMerger(ISequentialIndexOutput output, bool keepsSourceOrder)
     {
-        private readonly BlockPostingsWriter _blockWriter = new(output);
+        private readonly PostingsTermEncoder _encoder = new(output);
         // Used only when the documents of several sources mix.
         private readonly PriorityQueue<Cursor, int> _queue = new();
         private readonly List<(Cursor Source, int Posting)> _mixed = [];
@@ -163,8 +160,7 @@ internal static class StreamingPostingsMerger
                 hasPayloads |= source.HasPayloads;
             }
 
-            long bodyOffset = output.Position;
-            _blockWriter.StartTerm();
+            _encoder.StartTerm(hasFreqs, hasPositions, hasPayloads);
             if (keepsSourceOrder || sources.Count == 1 && sources[0].KeepsOrder)
             {
                 foreach (var source in sources)
@@ -175,32 +171,24 @@ internal static class StreamingPostingsMerger
                 AddMixedPostings(sources);
             }
 
-            var meta = _blockWriter.FinishTerm();
+            _encoder.FinishDocuments();
             if (hasPositions)
             {
                 if (keepsSourceOrder || sources.Count == 1 && sources[0].KeepsOrder)
                 {
                     foreach (var source in sources)
-                        source.CopyPositions(output, hasPayloads);
+                        source.CopyPositions(_encoder, hasPayloads);
                 }
                 else
                 {
                     // Each source's documents keep their order, so its positions are read from start to end.
                     foreach (var (source, posting) in _mixed)
-                        source.CopyPositions(output, posting, hasPayloads);
+                        source.CopyPositions(_encoder, posting, hasPayloads);
                 }
             }
 
-            metadataOffset = output.Position;
-            Span<byte> metadata = stackalloc byte[MetadataLength];
-            BinaryPrimitives.WriteInt64LittleEndian(metadata, bodyOffset);
-            BinaryPrimitives.WriteInt32LittleEndian(metadata[8..], meta.DocFreq);
-            BinaryPrimitives.WriteInt64LittleEndian(metadata[12..], meta.SkipOffset);
-            metadata[20] = hasFreqs ? (byte)1 : (byte)0;
-            metadata[21] = hasPositions ? (byte)1 : (byte)0;
-            metadata[22] = hasPayloads ? (byte)1 : (byte)0;
-            output.WriteBytes(metadata);
-            return meta.DocFreq > 0;
+            metadataOffset = _encoder.FinishTerm();
+            return metadataOffset >= 0;
         }
 
         private void AddPostings(Cursor source)
@@ -209,7 +197,7 @@ internal static class StreamingPostingsMerger
             for (int posting = 0; posting < newDocIds.Length; posting++)
             {
                 if (newDocIds[posting] >= 0)
-                    _blockWriter.AddPosting(newDocIds[posting], source.GetFrequency(posting), source.GetNorm(posting));
+                    _encoder.AddPosting(newDocIds[posting], source.GetFrequency(posting), source.GetNorm(posting), source.GetPositionCount(posting));
             }
         }
 
@@ -225,14 +213,12 @@ internal static class StreamingPostingsMerger
             while (_queue.TryDequeue(out var source, out int newDocId))
             {
                 int posting = source.CurrentPosting;
-                _blockWriter.AddPosting(newDocId, source.GetFrequency(posting), source.GetNorm(posting));
+                _encoder.AddPosting(newDocId, source.GetFrequency(posting), source.GetNorm(posting), source.GetPositionCount(posting));
                 _mixed.Add((source, posting));
                 if (source.TryMoveToNextPosting())
                     _queue.Enqueue(source, source.CurrentNewDocId);
             }
         }
-
-        public void Dispose() => _blockWriter.Dispose();
     }
 
     /// <summary>One source's terms, and the postings of its current term.</summary>
@@ -242,7 +228,7 @@ internal static class StreamingPostingsMerger
         private readonly IndexInput _pos;
         // Held until the merge ends, so that the many short reads need no scope of their own.
         private IndexInputLifetimeLease _posLease;
-        private readonly bool _metadataComesLast;
+        private readonly byte _version;
         private readonly IEnumerator<(byte[] Term, long Offset)> _terms;
         private readonly Dictionary<string, byte[]> _norms;
         private byte[]? _fieldNorms;
@@ -253,6 +239,7 @@ internal static class StreamingPostingsMerger
         private int[] _frequencies = [];
         private int _count;
         private bool _dropsDocuments;
+        private bool _explicitCounts;
 
         // Where the positions of the posting that is copied next start, and where the last ones end if that is known.
         private long _positions;
@@ -262,7 +249,7 @@ internal static class StreamingPostingsMerger
         private Cursor(Source source, int ordinal, TermDictionaryReader dic, IndexInput pos, byte version,
             IEnumerator<(byte[], long)> terms, Dictionary<string, byte[]> norms)
         {
-            _metadataComesLast = version >= PostingsFileHeader.V4;
+            _version = version;
             DocIdMap = source.DocIdMap;
             Ordinal = ordinal;
             _dic = dic;
@@ -284,6 +271,7 @@ internal static class StreamingPostingsMerger
                 pos = src.OpenInput(".pos");
                 pos.Prefetch();
                 byte version = PostingsFileHeader.ReadVersion(pos);
+                PostingsFileHeader.RememberVersion(pos, version);
                 var terms = dic.EnumerateEncodedTerms().GetEnumerator();
                 return new Cursor(src, ordinal, dic, pos, version, terms, NormsReader.Read(src.OpenInput(".nrm")).Norms);
             }
@@ -319,6 +307,14 @@ internal static class StreamingPostingsMerger
 
         internal int GetFrequency(int posting) => _frequencies[posting];
 
+        /// <summary>The number of positions of a posting, or -1 if only reading the positions tells.</summary>
+        internal int GetPositionCount(int posting)
+        {
+            if (!HasPositions)
+                return 0;
+            return _explicitCounts ? -1 : _frequencies[posting];
+        }
+
         internal byte GetNorm(int posting)
         {
             int docId = _docIds[posting];
@@ -329,45 +325,38 @@ internal static class StreamingPostingsMerger
         internal void DecodePostings()
         {
             long offset = _terms.Current.Offset;
-            long docStart, skipOffset;
-            bool hasFreqs, hasPositions, hasPayloads;
-            if (_metadataComesLast)
-            {
-                long metadata = offset;
-                var bytes = _pos.BorrowSpan(MetadataLength, ref metadata);
-                docStart = BinaryPrimitives.ReadInt64LittleEndian(bytes);
-                _count = BinaryPrimitives.ReadInt32LittleEndian(bytes[8..]);
-                skipOffset = BinaryPrimitives.ReadInt64LittleEndian(bytes[12..]);
-                (hasFreqs, hasPositions, hasPayloads) = (bytes[20] != 0, bytes[21] != 0, bytes[22] != 0);
-            }
-            else
-            {
-                PostingsEnum.ReadTermMetadata(_pos, offset, out docStart, out _count, out skipOffset, out hasFreqs, out hasPositions, out hasPayloads);
-            }
-
-            HasFreqs = hasFreqs;
-            HasPositions = hasPositions;
-            HasPayloads = hasPayloads;
+            var metadata = PostingsTermMetadata.Read(_pos, offset, _version);
+            _count = metadata.DocFreq;
+            HasFreqs = metadata.HasFreqs;
+            HasPositions = metadata.HasPositions && _count > 0;
+            HasPayloads = metadata.HasPayloads && _count > 0;
             CurrentPosting = -1;
             _positionsPosting = 0;
             _dropsDocuments = false;
-            if (_count is > 0 and < PackedIntCodec.BlockSize)
+            _explicitCounts = metadata.ExplicitPositionCounts;
+            _positions = metadata.PositionsStart;
+            if (metadata.IsInlineSingleton)
             {
-                DecodeShortList(docStart, skipOffset);
+                EnsureCapacity(PackedIntCodec.BlockSize);
+                _docIds[0] = metadata.InlineDocId;
+                _frequencies[0] = metadata.InlineFreq;
+            }
+            else if (_count is > 0 and < PackedIntCodec.BlockSize)
+            {
+                DecodeShortList(metadata);
             }
             else
             {
-                using var postings = BlockPostingsEnum.Create(_pos, docStart, skipOffset, _count);
+                using var postings = BlockPostingsEnum.Create(_pos, metadata);
                 EnsureCapacity(_count);
                 postings.ReadAll(_docIds, _frequencies);
-                // The skip entries lie between the documents and the positions.
-                _positions = skipOffset + sizeof(int) + (postings.SkipEntries.Length * 15L);
             }
 
-            _positionsEnd = _metadataComesLast ? offset : -1;
-            if (_metadataComesLast && _positions > offset)
+            // From version 4 on, a term's metadata follows its positions.
+            _positionsEnd = _version >= PostingsFileHeader.V4 ? offset : -1;
+            if (HasPositions && _positionsEnd >= 0 && _positions > offset)
                 throw new InvalidDataException("Postings data is corrupt: a term's metadata lies before the end of its postings.");
-            if (!hasFreqs)
+            if (!HasFreqs)
                 _frequencies.AsSpan(0, _count).Fill(1);
 
             int[] docIdMap = DocIdMap;
@@ -381,18 +370,17 @@ internal static class StreamingPostingsMerger
         }
 
         /// <summary>
-        /// Reads a list without a full block: a count, the distance to each document, and each frequency less one. Most terms
-        /// are in few documents, and for them this is several times as fast as the general reader.
+        /// Reads a list without a full block: a count before version 5, the distance to each document, and each frequency less
+        /// one. Most terms are in few documents, and for them this is several times as fast as the general reader.
         /// </summary>
-        private void DecodeShortList(long docStart, long skipOffset)
+        private void DecodeShortList(in PostingsTermMetadata metadata)
         {
             EnsureCapacity(PackedIntCodec.BlockSize);
-            _positions = skipOffset;
-            int skipCount = BinaryPrimitives.ReadInt32LittleEndian(_pos.BorrowSpan(sizeof(int), ref _positions));
-            long position = docStart;
-            var data = _pos.BorrowSpan(checked((int)(skipOffset - docStart)), ref position);
+            long position = metadata.DocStart;
+            var data = _pos.BorrowSpan(checked((int)(metadata.SkipStart - metadata.DocStart)), ref position);
             int offset = 0;
-            if (skipCount != 0 || VarInts.Read(data, ref offset) != _count)
+            if (!metadata.IsV5
+                && (BinaryPrimitives.ReadInt32LittleEndian(_pos.BorrowSpan(sizeof(int), ref position)) != 0 || VarInts.Read(data, ref offset) != _count))
                 throw new InvalidDataException("Postings data is corrupt: a term has a different number of documents than its metadata says.");
 
             int docId = 0;
@@ -402,7 +390,7 @@ internal static class StreamingPostingsMerger
                 _docIds[posting] = docId;
             }
 
-            for (int posting = 0; posting < _count; posting++)
+            for (int posting = 0; posting < _count && metadata.DocStreamHasFreqs; posting++)
                 _frequencies[posting] = checked(VarInts.Read(data, ref offset) + 1);
             if (offset != data.Length)
                 throw new InvalidDataException("Postings data is corrupt: a term's documents do not end where its skip entries start.");
@@ -420,54 +408,60 @@ internal static class StreamingPostingsMerger
         }
 
         /// <summary>Copies the positions of every document that is left, for the term that was read last.</summary>
-        /// <param name="output">The merged postings file.</param>
+        /// <param name="encoder">The writer of the merged term.</param>
         /// <param name="writePayloads">Whether the merged term stores payloads. This source need not.</param>
-        internal void CopyPositions(ISequentialIndexOutput output, bool writePayloads)
+        internal void CopyPositions(PostingsTermEncoder encoder, bool writePayloads)
         {
-            if (HasPositions && !_dropsDocuments && _positionsEnd >= 0 && writePayloads == HasPayloads)
+            if (HasPositions && !_dropsDocuments && _positionsEnd >= 0 && writePayloads == HasPayloads
+                && encoder.ExplicitPositionCounts == _explicitCounts)
             {
+                encoder.StartCopiedPositions(_count);
                 while (_positions < _positionsEnd)
-                    output.WriteBytes(_pos.BorrowSpan((int)Math.Min(_positionsEnd - _positions, int.MaxValue), ref _positions));
+                    encoder.Output.WriteBytes(_pos.BorrowSpan((int)Math.Min(_positionsEnd - _positions, int.MaxValue), ref _positions));
                 return;
             }
 
             for (int posting = 0; posting < _count; posting++)
             {
                 if (_newDocIds[posting] >= 0)
-                    CopyPositions(output, posting, writePayloads);
+                    CopyPositions(encoder, posting, writePayloads);
             }
         }
 
         /// <summary>Copies the positions of one document. Those of the documents before it are passed over.</summary>
-        internal void CopyPositions(ISequentialIndexOutput output, int posting, bool writePayloads)
+        internal void CopyPositions(PostingsTermEncoder encoder, int posting, bool writePayloads)
         {
             if (!HasPositions)
             {
-                // Another source stored positions, so readers expect a count for every document.
-                output.WriteVarInt(0);
+                // Another source stored positions, so readers expect some for every document.
+                encoder.StartDocumentPositions(0);
                 return;
             }
 
             while (true)
             {
                 long start = _positions;
-                long end = _positionsEnd >= 0 ? _positionsEnd : _pos.Length;
-                var positions = new PositionReader(_pos.BorrowSpan((int)Math.Min(end - start, int.MaxValue), ref start), HasPayloads);
-                if (_positionsPosting++ < posting)
+                long limit = _positionsEnd >= 0 ? _positionsEnd : _pos.Length;
+                var positions = new PositionReader(_pos.BorrowSpan((int)Math.Min(limit - start, int.MaxValue), ref start), HasPayloads);
+                int current = _positionsPosting++;
+                int offset = 0;
+                int count = _explicitCounts ? VarInts.Read(positions.Data, ref offset) : _frequencies[current];
+                if (current < posting)
                 {
-                    _positions += positions.SkipDocument();
+                    _positions += positions.Skip(offset, count);
                     continue;
                 }
 
+                encoder.StartDocumentPositions(count);
                 if (writePayloads == HasPayloads)
                 {
-                    int length = positions.SkipDocument();
-                    output.WriteBytes(positions.Data[..length]);
-                    _positions += length;
+                    int end = positions.Skip(offset, count);
+                    encoder.Output.WriteBytes(positions.Data[offset..end]);
+                    _positions += end;
                 }
                 else
                 {
-                    _positions += positions.CopyDocumentWithEmptyPayloads(output);
+                    _positions += positions.CopyWithEmptyPayloads(encoder.Output, offset, count);
                 }
 
                 return;
@@ -520,16 +514,15 @@ internal static class StreamingPostingsMerger
         }
     }
 
-    /// <summary>Reads the stored positions of one document at a time: a count, and then each position with its payload.</summary>
+    /// <summary>Reads the stored positions of one document at a time: each position with its payload.</summary>
     private readonly ref struct PositionReader(ReadOnlySpan<byte> data, bool hasPayloads)
     {
         internal ReadOnlySpan<byte> Data { get; } = data;
 
-        /// <summary>Returns the length of the first document's positions in bytes.</summary>
-        internal int SkipDocument()
+        /// <summary>Passes over some positions, and returns where they end.</summary>
+        internal int Skip(int offset, int count)
         {
-            int offset = 0;
-            for (int count = VarInts.Read(Data, ref offset); count > 0; count--)
+            for (; count > 0; count--)
             {
                 VarInts.Skip(Data, ref offset);
                 if (hasPayloads)
@@ -539,12 +532,9 @@ internal static class StreamingPostingsMerger
             return offset;
         }
 
-        /// <summary>Copies the first document's positions, which have no payloads, for a term that stores them.</summary>
-        internal int CopyDocumentWithEmptyPayloads(ISequentialIndexOutput output)
+        /// <summary>Copies some positions, which have no payloads, for a term that stores them. Returns where they end.</summary>
+        internal int CopyWithEmptyPayloads(ISequentialIndexOutput output, int offset, int count)
         {
-            int offset = 0;
-            int count = VarInts.Read(Data, ref offset);
-            output.WriteVarInt(count);
             for (; count > 0; count--)
             {
                 int start = offset;

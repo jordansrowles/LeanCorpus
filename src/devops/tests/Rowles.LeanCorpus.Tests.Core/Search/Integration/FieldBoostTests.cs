@@ -37,7 +37,7 @@ public sealed class FieldBoostTests(TestDirectoryFixture fixture) : IClassFixtur
         ["prefix"] = new PrefixQuery("text", "app"),
         ["wildcard"] = new WildcardQuery("text", "a*le"),
         ["regular expression"] = new RegexpQuery("text", "app.e"),
-        ["fuzzy"] = new FuzzyQuery("text", "appel"),
+        ["fuzzy"] = new FuzzyQuery("text", "appel", 2),
         ["terms in set"] = new TermInSetQuery("text", "red", "green"),
         ["term range"] = new TermRangeQuery("text", "a", "b"),
         ["synonym"] = new SynonymQuery("text", "red", "apple"),

@@ -1,4 +1,5 @@
-﻿using Rowles.LeanCorpus.Codecs.CodecKit;
+using Rowles.LeanCorpus.Index.Indexer;
+using Rowles.LeanCorpus.Codecs.CodecKit;
 using System.Diagnostics;
 using Rowles.LeanCorpus.Diagnostics;
 using Rowles.LeanCorpus.Index.Compatibility;
@@ -93,6 +94,11 @@ public static partial class IndexCodecMigrator
         }
     }
 
+    /// <summary>Whether something in the index could not be read. A folder without any index has nothing to read.</summary>
+    private static bool HasUnreadableFiles(IndexCodecMigrationPlan plan)
+        => plan.Issues.Any(issue => issue.Severity == IndexCheckSeverity.Error &&
+            (issue.Code != IndexCheckIssueCodes.NoCommitFile || plan.Inventory.OrphanFiles.Count > 0));
+
     private static IndexCodecMigrationResult MigrateCore(
         MMapDirectory directory,
         IndexCodecMigrationOptions options,
@@ -134,25 +140,12 @@ public static partial class IndexCodecMigrator
             options.Catalog,
             out var recoveredPublication);
 
-        if (recoveredPublication)
+        if (recoveredPublication || plan.Actions.Count == 0)
         {
             return new IndexCodecMigrationResult
             {
-                Succeeded = true,
-                DryRun = false,
-                SourceDirectory = directory.DirectoryPath,
-                StagingDirectory = options.StagingDirectory,
-                ExecutedActions = [],
-                ValidationResult = null,
-                Issues = plan.Issues
-            };
-        }
-
-        if (plan.Actions.Count == 0)
-        {
-            return new IndexCodecMigrationResult
-            {
-                Succeeded = true,
+                // A file that cannot be read has no action either, so an empty plan is not always a finished one.
+                Succeeded = recoveredPublication || !options.ValidateBeforeMigration || !HasUnreadableFiles(plan),
                 DryRun = false,
                 SourceDirectory = directory.DirectoryPath,
                 StagingDirectory = options.StagingDirectory,
@@ -274,35 +267,9 @@ public static partial class IndexCodecMigrator
 
             if (resumableStagingDirectory is null)
             {
-                CleanupTemporaryFiles(targetDirectory, options.Catalog);
-                MaterialiseCompoundMembers(targetDirectory, plan.Actions);
-
-                var rewrittenTargetPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var rewrittenCoordinatedFamilies = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var action in plan.Actions)
-                {
-                    ExecuteRewrite(
-                        targetDirectory,
-                        action,
-                        options.Catalog,
-                        rewrittenCoordinatedFamilies,
-                        segmentIdMap,
-                        rewrittenTargetPaths);
-                    executed.Add(action);
-                }
-
-                HashSet<string> segmentsWithoutVersions = FindSegmentsWithoutVersions(targetDirectory, segmentIdMap);
-                MigrateSegmentSidecars(targetDirectory, segmentIdMap, rewrittenTargetPaths, options.Catalog);
-                RepackMigratedCompoundSegments(targetDirectory, plan.Actions, segmentIdMap, options.Catalog);
-                foreach (string segmentId in segmentIdMap.Values)
-                {
-                    var segment = SegmentInfo.ReadFrom(Path.Combine(targetDirectory, segmentId + ".seg"));
-                    if (segmentsWithoutVersions.Contains(segmentId) && !IsOrderedAsSearched(targetDirectory, segment, options.Catalog))
-                        segment = segment.DeepCopy(keepIndexSort: false);
-                    Indexer.SegmentFlusher.RefreshSegmentSize(segment, targetDirectory, options.Catalog);
-                }
-
-                WriteMigratedCommit(targetDirectory, plan, segmentIdMap, newCommitGeneration);
+                var inferredUsages = InferSegmentFieldUsages(directory, segmentIdMap.Keys, options.Catalog);
+                RewriteStagedSegments(targetDirectory, plan.Actions, options, segmentIdMap, executed, inferredUsages);
+                WriteMigratedCommit(targetDirectory, plan, segmentIdMap, newCommitGeneration, inferredUsages);
                 CopyMigratedStats(sourceDirectory, targetDirectory, sourceCommitGeneration, newCommitGeneration);
             }
             else
@@ -433,6 +400,43 @@ public static partial class IndexCodecMigrator
                 ValidationResult = null,
                 Issues = issues
             };
+        }
+    }
+
+    private static void RewriteStagedSegments(
+        string targetDirectory,
+        IReadOnlyList<IndexCodecMigrationAction> actions,
+        IndexCodecMigrationOptions options,
+        Dictionary<string, string> segmentIdMap,
+        List<IndexCodecMigrationAction> executed,
+        IReadOnlyDictionary<string, Dictionary<string, FieldUsage>> inferredUsages)
+    {
+        CleanupTemporaryFiles(targetDirectory, options.Catalog);
+        MaterialiseCompoundMembers(targetDirectory, actions);
+
+        var rewrittenTargetPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rewrittenCoordinatedFamilies = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var action in actions)
+        {
+            ExecuteRewrite(
+                targetDirectory,
+                action,
+                options.Catalog,
+                rewrittenCoordinatedFamilies,
+                segmentIdMap,
+                rewrittenTargetPaths);
+            executed.Add(action);
+        }
+
+        HashSet<string> segmentsWithoutVersions = FindSegmentsWithoutVersions(targetDirectory, segmentIdMap);
+        MigrateSegmentSidecars(targetDirectory, segmentIdMap, rewrittenTargetPaths, options.Catalog, inferredUsages);
+        RepackMigratedCompoundSegments(targetDirectory, actions, segmentIdMap, options.Catalog);
+        foreach (string segmentId in segmentIdMap.Values)
+        {
+            var segment = SegmentInfo.ReadFrom(Path.Combine(targetDirectory, segmentId + ".seg"));
+            if (segmentsWithoutVersions.Contains(segmentId) && !IsOrderedAsSearched(targetDirectory, segment, options.Catalog))
+                segment = segment.DeepCopy(keepIndexSort: false);
+            Indexer.SegmentFlusher.RefreshSegmentSize(segment, targetDirectory, options.Catalog);
         }
     }
 

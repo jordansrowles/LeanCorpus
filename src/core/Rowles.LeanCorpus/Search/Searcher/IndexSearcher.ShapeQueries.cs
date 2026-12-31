@@ -9,7 +9,7 @@ namespace Rowles.LeanCorpus.Search.Searcher;
 
 public sealed partial class IndexSearcher
 {
-    private void ExecuteGeoShapeQuery(GeoShapeQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static void ExecuteGeoShapeQuery(GeoShapeQuery query, SegmentReader reader, ref TopNCollector collector)
         => CollectShapeMatches(
             query.Field,
             SpatialFieldKind.GeoShape,
@@ -19,7 +19,7 @@ public sealed partial class IndexSearcher
             reader,
             ref collector);
 
-    private void ExecuteXYShapeQuery(XYShapeQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static void ExecuteXYShapeQuery(XYShapeQuery query, SegmentReader reader, ref TopNCollector collector)
         => CollectShapeMatches(
             query.Field,
             SpatialFieldKind.XYShape,

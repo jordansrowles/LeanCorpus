@@ -147,7 +147,7 @@ public sealed class SearchLimitCoverageTests(TestDirectoryFixture fixture) : ICl
     private MMapDirectory Create(string name)
     {
         var directory = new MMapDirectory(Folder(name));
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { StoreTermVectors = true });
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { StoreTermVectors = true, Schema = FieldUsageSchemas.SortAndFacet });
         for (int i = 0; i < SegmentCount; i++)
         {
             var child = new LeanDocument();

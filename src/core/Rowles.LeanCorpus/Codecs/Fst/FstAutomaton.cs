@@ -1,4 +1,4 @@
-﻿using Rowles.LeanCorpus.Codecs.TermDictionary;
+using Rowles.LeanCorpus.Codecs.TermDictionary;
 namespace Rowles.LeanCorpus.Codecs.Fst;
 
 /// <summary>
@@ -30,6 +30,25 @@ public interface IAutomaton
     /// a simple output-collection traversal when the automaton is fully permissive.
     /// </summary>
     bool IsSink(int state) => false;
+}
+
+/// <summary>Compares automaton state sets by content.</summary>
+internal sealed class StateSetComparer<T> : IEqualityComparer<T[]>
+    where T : IEquatable<T>
+{
+    internal static readonly StateSetComparer<T> Instance = new();
+
+    public bool Equals(T[]? first, T[]? second)
+        => ReferenceEquals(first, second)
+            || (first is not null && second is not null && first.AsSpan().SequenceEqual(second));
+
+    public int GetHashCode(T[] states)
+    {
+        var hash = new HashCode();
+        foreach (T state in states)
+            hash.Add(state);
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>

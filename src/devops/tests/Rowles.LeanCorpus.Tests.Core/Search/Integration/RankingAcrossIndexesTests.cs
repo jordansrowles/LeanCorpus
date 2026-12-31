@@ -4,6 +4,7 @@ using Rowles.LeanCorpus.Search.Queries;
 using Rowles.LeanCorpus.Search.Scoring;
 using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Search.Integration;
 
@@ -244,7 +245,7 @@ public sealed class RankingAcrossIndexesTests : IDisposable
         string path = Path.Combine(_root, name.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Directory.CreateDirectory(path);
         var directory = Track(new MMapDirectory(path));
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { StoreTermVectors = true, MergePolicy = NoMergePolicy.Instance });
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { StoreTermVectors = true, MergePolicy = NoMergePolicy.Instance, Schema = FieldUsageSchemas.SortAndFacet });
         foreach (var part in documents.Chunk((documents.Length + 2) / 3))
         {
             foreach (var document in part)

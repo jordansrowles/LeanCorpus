@@ -53,17 +53,13 @@ public sealed class LeanCorpusSearchProfile : IDataForgeGeneratedProfile<SearchR
         ("business", 1_000)
     ];
 
-    private static readonly (string Label, string Text, int Threshold)[] TermAnchors =
+    private static readonly (string Label, string Text, int Threshold)[] TermAndPhraseAnchors =
     [
         ("workload/term/said", "said", 3_500),
         ("workload/term/government", "government", 1_500),
         ("workload/term/people", "people", 750),
         ("workload/term/market", "market", 250),
-        ("workload/term/rare", "quasarneedle", 10)
-    ];
-
-    private static readonly (string Label, string Text, int Threshold)[] PhraseAnchors =
-    [
+        ("workload/term/rare", "quasarneedle", 10),
         ("workload/phrase/new-york", "new york", 500),
         ("workload/phrase/new-york-stock", "new york stock", 100),
         ("workload/phrase/said-government-slop", "said public government", 300)
@@ -192,12 +188,7 @@ public sealed class LeanCorpusSearchProfile : IDataForgeGeneratedProfile<SearchR
     private static string BuildBody(DataForgeRecordContext context, DataForgeFaker faker, string archetype, int targetTokenCount)
     {
         var anchorBlocks = new List<string> { archetype };
-        foreach (var anchor in TermAnchors)
-        {
-            if (context.Random(anchor.Label).NextInt32(BasisPointRange) < anchor.Threshold)
-                anchorBlocks.Add(anchor.Text);
-        }
-        foreach (var anchor in PhraseAnchors)
+        foreach (var anchor in TermAndPhraseAnchors)
         {
             if (context.Random(anchor.Label).NextInt32(BasisPointRange) < anchor.Threshold)
                 anchorBlocks.Add(anchor.Text);

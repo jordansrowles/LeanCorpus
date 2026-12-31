@@ -1,3 +1,5 @@
+using Rowles.LeanCorpus.Index.Indexer;
+
 namespace Rowles.LeanCorpus.Search.Searcher;
 
 public sealed partial class IndexSearcher
@@ -27,6 +29,7 @@ public sealed partial class IndexSearcher
                 _facetRequests,
                 includeEmptyResults: false,
                 maxExactBuckets: maxExactFacetBuckets);
+            RequireFacetUsage(_facetRequests, readers);
             _numericAccessors = ResolveNumericAccessors(_facetRequests, readers);
             _numericSegmentAccessors = new NumericSegmentAccessor[_facetRequests.Length];
             (_numericRangePlans, _int64RangePlans) = BuildRangePlans(_facetRequests);
@@ -43,12 +46,29 @@ public sealed partial class IndexSearcher
             ArgumentNullException.ThrowIfNull(facetRequests);
             _facetRequests = facetRequests.ToArray();
             _facetsCollector = new FacetsCollector(facetRequests, maxExactBuckets: maxExactFacetBuckets);
+            RequireFacetUsage(_facetRequests, readers);
             _numericAccessors = ResolveNumericAccessors(_facetRequests, readers);
             _numericSegmentAccessors = new NumericSegmentAccessor[_facetRequests.Length];
             (_numericRangePlans, _int64RangePlans) = BuildRangePlans(_facetRequests);
             _cancellationToken = cancellationToken;
             InitialiseStringFacetPlans(readers);
             RegisterRangeBuckets();
+        }
+
+        /// <summary>
+        /// Range and date facets read numeric doc values, which Sort or Facet declares; value facets need
+        /// Facet.
+        /// </summary>
+        private static void RequireFacetUsage(IFacetRequest[] requests, IReadOnlyList<Index.Segment.SegmentReader> readers)
+        {
+            foreach (var request in requests)
+            {
+                FieldUsage accepted = request is NumericRangeFacetRequest or Int64RangeFacetRequest
+                    or DateRangeFacetRequest or DateHistogramFacetRequest
+                    ? FieldUsage.Sort | FieldUsage.Facet
+                    : FieldUsage.Facet;
+                FieldUsageGuard.Require(readers, request.Field, accepted, "facet");
+            }
         }
 
         private void InitialiseStringFacetPlans(IReadOnlyList<Index.Segment.SegmentReader> readers)
@@ -222,7 +242,7 @@ public sealed partial class IndexSearcher
                         CollectDateRange(i, date, _numericAccessors[i], globalDocId, reader, localDocId),
                     DateHistogramFacetRequest histogram =>
                         CollectDateHistogram(i, histogram, _numericAccessors[i], globalDocId, reader, localDocId),
-                    _ => CollectFlat(i, request.Field, globalDocId, reader, localDocId)
+                    _ => CollectFlat(i, request.Field, reader, localDocId)
                 };
 
                 if (!hasValue)
@@ -242,7 +262,7 @@ public sealed partial class IndexSearcher
 
             if (values.IsInt64)
             {
-                if (values.Int64Values is not null)
+                if (values.Int64Values.Count > 0)
                 {
                     foreach (long value in values.Int64Values)
                         CollectNumericRangeValue(requestIndex, request, globalDocId, value);
@@ -252,7 +272,7 @@ public sealed partial class IndexSearcher
                     CollectNumericRangeValue(requestIndex, request, globalDocId, values.Int64Value);
                 }
             }
-            else if (values.DoubleValues is not null)
+            else if (values.DoubleValues.Count > 0)
             {
                 foreach (double value in values.DoubleValues)
                     CollectNumericRangeValue(requestIndex, request, globalDocId, value);
@@ -318,7 +338,7 @@ public sealed partial class IndexSearcher
             if (!values.IsInt64)
                 throw new InvalidOperationException($"Int64 range facet field '{request.Field}' has an incompatible numeric representation.");
 
-            if (values.Int64Values is not null)
+            if (values.Int64Values.Count > 0)
             {
                 foreach (long value in values.Int64Values)
                     CollectInt64RangeValue(requestIndex, request, globalDocId, value);
@@ -364,7 +384,7 @@ public sealed partial class IndexSearcher
             if (!values.IsInt64)
                 throw new InvalidOperationException($"Date range facet field '{request.Field}' has an incompatible numeric representation.");
 
-            if (values.Int64Values is not null)
+            if (values.Int64Values.Count > 0)
             {
                 foreach (long value in values.Int64Values)
                     CollectDateRangeValue(requestIndex, request, globalDocId, value);
@@ -410,7 +430,7 @@ public sealed partial class IndexSearcher
             if (!values.IsInt64)
                 throw new InvalidOperationException($"Date histogram facet field '{request.Field}' has an incompatible numeric representation.");
 
-            if (values.Int64Values is not null)
+            if (values.Int64Values.Count > 0)
             {
                 foreach (long value in values.Int64Values)
                     CollectDateHistogramValue(requestIndex, request, globalDocId, value);
@@ -432,7 +452,6 @@ public sealed partial class IndexSearcher
         private bool CollectFlat(
             int requestIndex,
             string facetField,
-            int globalDocId,
             Index.Segment.SegmentReader reader,
             int localDocId)
         {
@@ -492,7 +511,7 @@ public sealed partial class IndexSearcher
             int localDocId)
         {
             bool hasHierarchyValue = false;
-            if (reader.TryGetSortedSetDocValues(request.Field, localDocId, out var setValues))
+            if (reader.TryGetSortedSetView(request.Field, localDocId, out var setValues))
             {
                 foreach (var value in setValues)
                 {

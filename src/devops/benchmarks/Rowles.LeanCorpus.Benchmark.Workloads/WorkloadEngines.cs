@@ -24,6 +24,8 @@ internal interface IWorkloadEngine : IDisposable
 internal abstract class SnapshotWorkloadEngine : IWorkloadEngine
 {
     private readonly ReaderWriterLockSlim readers = new();
+    private int disposeStarted;
+
     public abstract void Add(WorkloadDocument document);
     public abstract void Commit();
     protected abstract void RefreshSnapshot();
@@ -55,6 +57,9 @@ internal abstract class SnapshotWorkloadEngine : IWorkloadEngine
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref disposeStarted, 1) != 0)
+            return;
+
         readers.EnterWriteLock();
         try { Close(); }
         finally { readers.ExitWriteLock(); readers.Dispose(); }

@@ -272,7 +272,7 @@ public sealed class SpatialShapeFieldTests
             {
                 MaxBufferedDocs = 1,
                 MergePolicy = NoMergePolicy.Instance,
-            }))
+            }) { AcceptsAnySpatialKindForTests = true })
             {
                 var point = new LeanDocument();
                 point.Add(new StringField("id", "point"));

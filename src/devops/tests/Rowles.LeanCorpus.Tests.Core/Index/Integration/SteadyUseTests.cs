@@ -7,6 +7,7 @@ using Rowles.LeanCorpus.Search.Queries;
 using Rowles.LeanCorpus.Search.Scoring;
 using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index;
 
@@ -37,7 +38,7 @@ public sealed class SteadyUseTests : IDisposable
 
         using (var directory = new MMapDirectory(index))
         {
-            using var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = compoundFiles, DurableCommits = false });
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = compoundFiles, DurableCommits = false, Schema = FieldUsageSchemas.SortAndFacet });
             for (int id = 0; id < Documents; id++)
                 writer.AddDocument(Item(id, random.Next(1_000)));
             writer.Commit();

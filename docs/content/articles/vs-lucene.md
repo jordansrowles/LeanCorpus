@@ -21,7 +21,7 @@ Lucene.NET refers to the currently packaged 4.8.0-beta00018 line
 ([documentation](https://lucenenet.apache.org/docs/4.8.0-beta00018/)). Lucene
 (Java) refers to Lucene 10.6.0
 ([documentation](https://lucene.apache.org/core/10_6_0/)). The LeanCorpus
-columns were audited against the 4.x source on 12 December 2026; the Lucene
+columns were audited against the 5.0 development source on 12 December 2026; the Lucene
 columns were last audited on 18 November 2026.
 
 For package and index compatibility between LeanCorpus releases, see
@@ -66,7 +66,7 @@ matters.
 | Simple analyser | ✔   `SimpleAnalyser` | ✔ | ✔ | Lucene: `SimpleAnalyzer`; letter-only and lowercase |
 | Keyword analyser | ✔   `KeywordAnalyser` | ✔ | ✔ | Lucene: `KeywordAnalyzer`; single-token passthrough |
 | Stemmed analyser | ✔   `StemmerAnalyser` / `StemmedAnalyser` | ◐ | ◐ | `StemmerAnalyser` wraps any `ISpanStemmer`; `StemmedAnalyser` is the English Porter2 pipeline. Lucene composes an `Analyzer` with stemming filters. |
-| Language analyser (per-language pipelines) | ✔   `LanguageAnalyser` / `AnalyserFactory` | ✔ | ✔ | Lucene language-specific `Analyzer` implementations; EN, FR, DE, ES, IT, PT, NL, RU, AR, SK, ZH, JA, KO, TH, LO, MY, KM |
+| Language analyser (per-language pipelines) | ✔   `LanguageAnalyser` / `AnalyserFactory` | ✔ | ✔ | Lucene language-specific `Analyzer` implementations; EN, FR, DE, ES, IT, PT, NL, RU, AR, EL, CS, PL, HU, RO, SV, DA, NO, FI, SK, ZH, JA, KO, TH, LO, MY, KM |
 | Optional language packs | ✔   `LeanCorpus.Chinese`, `.Japanese`, `.Korean`, `.SouthEastAsian` / `AnalyserFactory.UseLexicon` | ◐ | ◐ | Data-only lexicon packages registered explicitly; the pack identity becomes part of the analysis identity. Lucene ships dictionaries inside its analysis modules. |
 | ICU analyser (ICU tokenisation) | ✔   `IcuAnalyser` / `IcuTokeniser` | ✔ | ✔ | Unicode segmenter-backed |
 | Custom analyser composition | ✔   `Analyser` / `AnalyserFactory` | ✔ | ✔ | |
@@ -97,7 +97,7 @@ matters.
 | ICU tokeniser (Unicode segmenter) | ✔   `IcuTokeniser` / `UnicodeTokenisation` | ✔ | ✔ | |
 | Thai tokeniser | ✔   `ThaiTokeniser` | ✔ | ✔ | Lucene: `ThaiTokenizer` |
 | Lao, Burmese and Khmer segmentation | ✔   `ScriptDictionaryTokeniser` | ✔ | ✔ | Lexicon-free or dictionary-backed with the South-East Asian language pack. Lucene: `ICUTokenizer` dictionary segmentation. |
-| URL/email heuristic tokeniser | ✔   `UrlEmailTokeniser` | ✔ | ✔ | Lucene uses `UAX29URLEmailTokenizer`; LeanCorpus preserves these terms with local Unicode-aware heuristics and does not claim UAX #29 conformance. `Uax29UrlEmailTokeniser` is deprecated. |
+| URL/email heuristic tokeniser | ✔   `UrlEmailTokeniser` | ✔ | ✔ | Lucene uses `UAX29URLEmailTokenizer`; LeanCorpus preserves these terms with local Unicode-aware heuristics and does not claim UAX #29 conformance. |
 | Wikipedia tokeniser | ✔   `MediaWikiTokeniser` | ✔ | ✔ | Lucene: `WikipediaTokenizer` |
 | Pattern tokeniser | ✔   `PatternTokeniser` | ✔ | ✔ | Lucene: `PatternTokenizer` |
 | Path-hierarchy tokeniser | ✔   `PathTreeTokeniser` | ✔ | ✔ | Lucene: `PathHierarchyTokenizer`; adds suffix mode, depth payloads, root-aware parsing |
@@ -112,7 +112,7 @@ matters.
 | LowercaseFilter | ✔   `LowercaseFilter` | ✔ | ✔ | |
 | StopFilter | ✔   `StopWordFilter` | ✔ | ✔ | |
 | PorterStemFilter | ✔   `PorterStemmerFilter` | ✔ | ✔ | |
-| AccentFoldingFilter (ASCIIFoldingFilter) | ✔   `AccentFoldingFilter` | ✔ | ✔ | Canonical decomposition and mark removal rather than ASCII transliteration; see [Unicode scalars and source offsets](#unicode-scalars-and-source-offsets). |
+| ASCIIFoldingFilter, ICUFoldingFilter | ✔   `TextFoldingFilter` | ✔ | ✔ | Latin, Greek, Cyrillic, Arabic and Hebrew in one filter, with presets that keep letters such as `ñ` and `å`. Symbols and circled numbers stay. See [Text folding](../analysis/03-token-filters.md#text-folding). |
 | SynonymGraphFilter | ✔   `SynonymGraphFilter` + `SynonymMap` | ✔ | ✔ | |
 | LengthFilter | ✔   `LengthFilter` | ✔ | ✔ | |
 | TruncateTokenFilter | ✔   `TruncateTokenFilter` | ✔ | ✔ | |
@@ -171,6 +171,15 @@ matters.
 | Dutch | ✔   `DutchStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
 | Russian | ✔   `RussianStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
 | Arabic | ✔   `ArabicStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Greek | ✔   `GreekStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm. Lucene uses its own Greek stemmer |
+| Czech | ✔   `CzechStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm. Lucene uses its own Czech stemmer |
+| Polish | ✔   `PolishStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm. Lucene uses Stempel |
+| Hungarian | ✔   `HungarianStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Romanian | ✔   `RomanianStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Swedish | ✔   `SwedishStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Danish | ✔   `DanishStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Norwegian | ✔   `NorwegianStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Finnish | ✔   `FinnishStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
 | Slovak | ✔   `SlovakStemmer` | ❌ | ❌ | Lucene has no Slovak stemmer; its closest is the Czech stemmer. |
 | Chinese | ◐   `ChineseStemmer` | ✔ | ✔ | Identity no-op adapter; Chinese word segmentation is handled by `ChineseLexiconTokeniser` or `ChineseWordGraphTokeniser` |
 | Japanese | ◐   `JapaneseStemmer` | ✔ | ✔ | Identity no-op adapter; Japanese segmentation is handled by `JapaneseTokeniser` |
@@ -195,10 +204,9 @@ scalars, not grapheme clusters. Reversing valid text twice restores it exactly;
 reversing broken surrogate units can join them into a valid pair, so malformed text
 need not have that property.
 
-AccentFoldingFilter performs canonical decomposition, removes non-spacing-mark
-scalars, then performs canonical composition. It is not a general ASCII
-transliterator: for example, `ø` remains unchanged. Valid runs on either side of an
-isolated surrogate are normalised independently.
+TextFoldingFilter uses its own tables from Unicode 17, so the result does not depend
+on the operating system or the .NET version. Text on either side of an isolated
+surrogate is folded independently.
 
 Existing indexes are not automatically rewritten. An index built with an affected
 older analysis configuration may need reindexing to restore exact index/query
@@ -213,10 +221,10 @@ semantics. These changes introduce no codec format change or postings migration.
 |---|---|---|---|---|
 | Document model | ✔   `LeanDocument` | ✔ | ✔ | |
 | TextField | ✔   `TextField` | ✔ | ✔ | Tokenised; the two-argument constructor stores by default. |
-| StringField | ✔   `StringField` | ✔ | ✔ | Exact match, sorted-set DocValues sidecar |
-| NumericField | ✔   `NumericField` | ✔ | ✔ | BKD-indexed, sorted-numeric DocValues sidecar |
+| StringField | ✔   `StringField` | ✔ | ✔ | Exact match; sorted or sorted-set DocValues only for declared sort or facet usages |
+| NumericField | ✔   `NumericField` | ✔ | ✔ | BKD-indexed; numeric DocValues only for declared sort or facet usages |
 | Int64Field | ✔   `Int64Field` | ◐ | ✔ | Dedicated signed 64-bit field; Lucene.NET uses its older numeric field APIs. |
-| StoredField | ✔   `StoredField` | ✔ | ✔ | Stored-only, binary DocValues sidecar |
+| StoredField | ✔   `StoredField` | ✔ | ✔ | Stored-only |
 | VectorField | ✔   `VectorField` | ❌ | ✔ | `float[]` for exact cosine kNN; Lucene.NET 4.8 has no vector-search API. |
 | Byte-vector field | ❌ | ❌ | ✔ | Lucene (Java): `KnnByteVectorField`. |
 | Float and double range fields | ❌ | ❌ | ✔ | Lucene (Java): `FloatRange` / `DoubleRange` and their DocValues fields. |
@@ -231,6 +239,7 @@ semantics. These changes introduce no codec format change or postings migration.
 | Per-field index-time boosting | ✔   `IField.Boost` / field constructor `boost:` | ✔ | ◐ | Lucene.NET retains `Field.Boost`; current Java Lucene recommends similarity or DocValues-based alternatives. |
 | Term vector positions + payloads | ✔   `TermVectorEntry.Positions` / `TermVectorEntry.Payloads` | ✔ | ✔ | Preserved through flush, merge, migration, and reading. |
 | Field name constraints | ✔   `FieldNameValidator` | ❌ | ❌ | Not in Lucene |
+| Declared field usages | ✔   `FieldMapping.Usage` / `FieldUsage` | ◐ | ◐ | Sort and facet structures are written only for the usages the schema declares, and the index records them with each commit (ADR060). Lucene adds separate DocValues fields instead. |
 
 ---
 
@@ -260,7 +269,7 @@ semantics. These changes introduce no codec format change or postings migration.
 | Vector normalisation at index time | ✔   `IndexWriterConfig.NormaliseVectors` | ❌ | ❌ | L2-normalises vectors so dot product equals cosine similarity. |
 | Soft deletes | ✔   `IndexWriter.SoftDeleteDocuments(Query)` | ❌ | ✔ | Accepts any query. Lucene.NET 4.8 predates soft deletes. |
 | Update by query | ✔   `UpdateDocuments(Query, LeanDocument)` | ◐ | ✔ | Replaces exactly the documents the query matches, atomically. |
-| Sequence numbers | ◐   `TrackSequenceNumbers` (deprecated) | ◐ | ✔ | Flush-order ranges only, removed in 5.0. Delete ordering uses an internal admission order. |
+| Sequence numbers | ❌ | ◐ | ✔ | Removed in 5.0. Delete ordering uses an internal admission order that is not exposed. |
 | `AddIndexes` (merge from directory) | ✔   `IndexWriter.AddIndexes(MMapDirectory)` | ✔ | ✔ | |
 | Payloads on postings | ✔   `StorePayloads` / `PostingsEnum.GetPayload()` | ✔ | ✔ | Written, merged, migrated, and read by the postings codec. |
 | Per-field index options | ✔   `FieldIndexOptions` | ✔ | ✔ | Supports documents, frequencies, positions, and offsets. |
@@ -280,7 +289,7 @@ semantics. These changes introduce no codec format change or postings migration.
 | PhraseQuery (with slop) | ✔   `PhraseQuery` | ✔ | ✔ | Phrases score by phrase frequency. |
 | PrefixQuery | ✔   `PrefixQuery` | ✔ | ✔ | |
 | WildcardQuery | ✔   `WildcardQuery` | ✔ | ✔ | `?` (one Unicode character), `*` and backslash escapes; optional distinct-term limit. |
-| FuzzyQuery | ✔   `FuzzyQuery` | ✔ | ✔ | Levenshtein; expansions score with global document frequency. |
+| FuzzyQuery | ✔   `FuzzyQuery` | ✔ | ✔ | Edits are counted in Unicode characters, and two swapped neighbours are one edit. Expansions score with global document frequency. |
 | RangeQuery / TermRangeQuery | ✔   `RangeQuery` / `TermRangeQuery` | ✔ | ✔ | |
 | NumericRangeQuery (BKD-backed) | ✔   `RangeQuery` on `NumericField` | ✔ | ✔ | |
 | Int64RangeQuery | ✔   `Int64RangeQuery` | ◐ | ✔ | Dedicated signed 64-bit inclusive range query. |
@@ -343,7 +352,7 @@ semantics. These changes introduce no codec format change or postings migration.
 | Lenient parsing mode | ❌ | ✔ | ✔ | Removed from LeanCorpus until deterministic clause-boundary recovery is defined. |
 | Full grammar error positions | ❌ | ✔ | ✔ | Backlog |
 | Standard query parser (SQP) | ❌ | ✔ | ✔ | Backlog |
-| Analysing query parser | ✔   `AnalysingQueryParser` | ✔ | ✔ | Analyses literal portions of prefix and wildcard terms. |
+| Analysing query parser | ✔   `AnalysingQueryParser` | ✔ | ✔ | `QueryParser` prepares wildcards and ranges with the analyser of each field. This one throws when it cannot. |
 | Complex phrase query parser | ◐   `ComplexPhraseQueryParser` | ✔ | ✔ | LeanCorpus supports analysed quoted phrases and flat OR-alternative phrase slots. Embedded wildcard, fuzzy, regexp, range, boost and other query operators inside complex phrases are rejected rather than translated to spans. |
 | Surround query parser | ❌ | ✔ | ✔ | `SurroundQueryParser` supports span-oriented query syntax. |
 | XML query parser | ❌ | ✔ | ✔ | `CoreParser` / `XmlQueryParser`. |
@@ -383,7 +392,7 @@ semantics. These changes introduce no codec format change or postings migration.
 | Cross-segment ordinal mapping | ✔   `OrdinalMap` | ✔ | ✔ | Immutable term-order mappings for sorted and sorted-set DocValues, including federated facet merging. |
 | Norms | ✔   `NormsReader` / `NormsWriter` | ✔ | ✔ | |
 | Field lengths | ✔   `FieldLengthReader` / `FieldLengthWriter` | ✔ | ✔ | |
-| DocValues-backed sort fields | ✔   `SortField.Numeric` / `SortField.String` | ✔ | ✔ | Uses DocValues internally |
+| DocValues-backed sort fields | ✔   `SortField.Numeric` / `SortField.String` | ✔ | ✔ | Uses DocValues internally; the field must declare `FieldUsage.Sort` |
 
 ---
 
@@ -442,6 +451,7 @@ semantics. These changes introduce no codec format change or postings migration.
 | Backup / restore with CRC manifest | ✔   `IndexBackup.Backup()` / `Restore()` | ❌ | ❌ | CRC manifest with file roles, lengths, and checksums; Lucene requires snapshot plus file copy. |
 | Index validation / checker | ✔   `IndexValidator.Check()` | ✔ | ✔ | |
 | Searcher lease | ✔   `SearcherLease` | ❌ | ❌ | Ref-counted searcher handle with a configurable refresh interval. |
+| Index handle | ✔   `LeanCorpusIndexHandle` / `LeanCorpusConfigurationProfile` | ❌ | ❌ | Opens one index with a writer or read-only, hands out operation and searcher leases, and closes only after both are released (ADR059). |
 | Snapshot-bound cursor sessions | ✔   `SearchSessionManager` | ◐ | ◐ | Versioned cursors remain bound to a retained commit, query, sort, and optional ranking identity. |
 | Query result cache | ✔   `QueryCache` | ❌ | ✔ | Thread-safe, generation-keyed LRU cache per `SearcherManager`; Java Lucene provides `LRUQueryCache`. |
 | MultiReader (N directories as one) | ✔   `MultiReader` | ✔ | ✔ | Composes immutable directory snapshots with deterministic global document IDs and field sorting. |
@@ -568,6 +578,7 @@ semantics. These changes introduce no codec format change or postings migration.
 | Native AOT compatibility | ✔   AOT-safe core and AOT smoke suite | ❌ | ❌ | Trim-safe core with no dynamic code; Lucene.NET is not AOT-compatible. |
 | Source-generated JSON metadata | ✔   `System.Text.Json` source generation throughout | ❌ | ❌ | Reflection-free LeanCorpus serialisation metadata. |
 | Source-generated document mapping | ✔   `LeanCorpus.SourceGen` | ❌ | ❌ | Compile-time attribute-based field-descriptor generation. |
+| Dependency injection and options binding | ✔   `LeanCorpus.DI` / `LeanCorpus.Options` | ❌ | ❌ | Named indexes with lease-based access, and validated `Microsoft.Extensions.Options` configuration that works with Native AOT. |
 
 ---
 

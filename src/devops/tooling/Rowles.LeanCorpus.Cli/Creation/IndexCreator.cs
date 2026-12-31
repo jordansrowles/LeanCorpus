@@ -97,13 +97,12 @@ internal static partial class IndexCreator
         bool compound = recipe?.Compound ?? (normalisedPreset == "custom" ? customSchema?.Compound ?? false : normalisedPreset == "compound");
         bool buildHnsw = recipe?.BuildHnsw ?? (normalisedPreset == "custom"
             && customSchema is not null && (customSchema.BuildHnsw || customSchema.Fields.Any(static field => field.Hnsw)));
-        VectorQuantisation quantisation = recipe is null
-            ? normalisedPreset == "custom" ? ResolveCustomQuantisation(customSchema!) : normalisedPreset switch
-            {
-                "vector-int8" => VectorQuantisation.Int8,
-                _ => VectorQuantisation.None
-            }
-            : ParseQuantisation(recipe.VectorQuantisation);
+        VectorQuantisation quantisation = normalisedPreset switch
+        {
+            _ when recipe is not null => ParseQuantisation(recipe.VectorQuantisation),
+            "custom" => ResolveCustomQuantisation(customSchema!),
+            _ => VectorQuantisation.None
+        };
         bool containsVectors = normalisedPreset is "vector-flat" or "vector-filtered"
             or "hybrid-balanced" or "hybrid-text-heavy" or "hybrid-vector-heavy"
             || normalisedPreset == "custom" && customSchema is not null
@@ -191,10 +190,7 @@ internal static partial class IndexCreator
             ? CreateMigrationFixture(outputPath)
             : CreatePresetCore(recipe.Preset, outputPath, recipe.Seed, recipe.RecordCount,
                 ParseInt(recipe.Parameters, "dimension", 32), recipe.Parameters.GetValueOrDefault("vectorDistribution") ?? "Clustered",
-                recipe.Parameters.GetValueOrDefault("language") ?? "en", recipe,
-                recipe.Preset == "custom" && recipe.Parameters.TryGetValue("schemaJson", out string? schemaJson)
-                    ? DeserializeCustomSchema(schemaJson)
-                    : null);
+                recipe.Parameters.GetValueOrDefault("language") ?? "en", recipe);
         if (!string.Equals(result.RecipeIdentity, recipe.RecipeIdentity, StringComparison.Ordinal))
             throw new InvalidDataException("Recreated recipe identity differs from the source recipe.");
         return result;
@@ -360,7 +356,8 @@ internal static partial class IndexCreator
         bool buildHnsw,
         VectorQuantisation quantisation,
         IndexWriterConfigOptions indexOptions,
-        Func<TRecord, LeanDocument> map)
+        Func<TRecord, LeanDocument> map,
+        IndexSchema? schema = null)
     {
         string fullPath = Path.GetFullPath(outputPath);
         if (File.Exists(fullPath))
@@ -382,7 +379,9 @@ internal static partial class IndexCreator
                 VectorQuantisation = quantisation,
                 StoreTermVectors = true,
                 HnswSeed = (long)(options.Seed % (ulong)long.MaxValue),
-                MergePolicy = indexOptions.ManySmallSegments ? NoMergePolicy.Instance : new TieredMergePolicy()
+                MergePolicy = indexOptions.ManySmallSegments ? NoMergePolicy.Instance : new TieredMergePolicy(),
+                // Preset indexes are for exploration, so every field can be sorted and faceted.
+                Schema = schema ?? new IndexSchema { DefaultUsage = FieldUsage.Sort | FieldUsage.Facet }
             };
             using (var directory = new MMapDirectory(fullPath))
             using (var writer = new IndexWriter(directory, config))

@@ -53,7 +53,7 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         string path = SubDir("ties");
         using (var directory = new MMapDirectory(path))
         {
-            using var writer = new IndexWriter(directory, new IndexWriterConfig());
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
             writer.AddDocument(VectorDoc("first", [1f, 1f], "keep", 0));
             writer.Commit();
             writer.AddDocument(VectorDoc("second", [1f, 1f], "keep", 1));
@@ -95,7 +95,7 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         string path = SubDir("block-join-vector");
         using (var directory = new MMapDirectory(path))
         {
-            using var writer = new IndexWriter(directory, new IndexWriterConfig());
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
             writer.AddDocumentBlock([ChildVector([0f, 1f]), Parent("p1", "first parent", [1f, 0f])]);
             writer.Commit();
             writer.AddDocumentBlock([ChildVector([1f, 0.1f]), Parent("p2", "second parent", [1f, 0f])]);
@@ -170,7 +170,7 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         float[] probe = [MathF.Cos(MathF.PI / 36f), MathF.Sin(MathF.PI / 36f)];
         var query = new VectorQuery("vec", probe, topK: 1);
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig());
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         foreach (var (id, degrees) in new[] { ("v0", 0f), ("v1", 10f), ("v2", 20f) })
         {
             writer.AddDocument(VectorDoc(id, Angle(degrees), "keep", 0));
@@ -200,14 +200,14 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         string second = SubDir("multi-second");
         using (var directory = new MMapDirectory(first))
         {
-            using var writer = new IndexWriter(directory, new IndexWriterConfig());
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
             writer.AddDocument(VectorDoc("a20", Angle(20), "keep", 0));
             writer.AddDocument(VectorDoc("a40", Angle(40), "keep", 0));
             writer.Commit();
         }
         using (var directory = new MMapDirectory(second))
         {
-            using var writer = new IndexWriter(directory, new IndexWriterConfig());
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
             writer.AddDocument(VectorDoc("b10", Angle(10), "keep", 0));
             writer.AddDocument(VectorDoc("b30", Angle(30), "keep", 0));
             writer.Commit();
@@ -288,28 +288,30 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
     public void SelfContainingBoolean_IsRejected()
     {
         using var index = OpenVectors("self-boolean", multiSegment: false);
-#pragma warning disable CS0618 // The obsolete mutable API is the only way to build a cycle.
-        var outer = new BooleanQuery();
-        outer.Add(new TermQuery("type", "vector"), Occur.Must);
-        var inner = new BooleanQuery();
-        inner.Add(new VectorQuery("vec", Target, topK: 1), Occur.Should);
-        inner.Add(outer, Occur.Should);
-        outer.Add(inner, Occur.Must);
-#pragma warning restore CS0618
+        var outer = Bool((new TermQuery("type", "vector"), Occur.Must));
+        var inner = Bool((new VectorQuery("vec", Target, topK: 1), Occur.Should), (outer, Occur.Should));
+        AppendMalformedClause(outer, inner, Occur.Must);
 
         Assert.Throws<InvalidOperationException>(() => index.Searcher.Search(outer, 10));
     }
 
-    /// <summary>A vector whose filter contains the vector, built through the mutable Boolean API.</summary>
+    /// <summary>A malformed vector whose filter contains the vector.</summary>
     private static (VectorQuery Vector, BooleanQuery Filter) CyclicVectorFilter()
     {
-#pragma warning disable CS0618 // The obsolete mutable API is the only way to build a cycle.
-        var filter = new BooleanQuery();
-        filter.Add(new TermQuery("type", "vector"), Occur.Must);
+        var filter = Bool((new TermQuery("type", "vector"), Occur.Must));
         var vector = new VectorQuery("vec", Target, topK: 1, filter: filter);
-        filter.Add(vector, Occur.Must);
-#pragma warning restore CS0618
+        AppendMalformedClause(filter, vector, Occur.Must);
         return (vector, filter);
+    }
+
+    private static void AppendMalformedClause(BooleanQuery query, Query clause, Occur occur)
+    {
+        // Public queries are built without cycles. Deliberately corrupt one to retain the
+        // defensive traversal regression after removal of the obsolete mutation API.
+        var field = typeof(BooleanQuery).GetField("_clauses",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var clauses = (List<BooleanClause>)field.GetValue(query)!;
+        clauses.Add(new BooleanClause(clause, occur));
     }
 
     [Fact]
@@ -365,6 +367,85 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         // Six vectors are committed two at a time, so one preparation scans three segments.
         Assert.Equal(3, expectedScans);
         Assert.Equal(expectedScans, asyncMetrics.GetSnapshot().VectorExactScanCount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StreamsReadInTurns_PrepareEachVectorQueryOnce(bool throughOptions)
+    {
+        var metrics = new DefaultMetricsCollector();
+        using var index = OpenVectors($"turns-{throughOptions}", multiSegment: true,
+            new IndexSearcherConfig { EnableQueryCache = false, Metrics = metrics });
+        var searcher = index.Searcher;
+
+        using var first = Stream().GetEnumerator();
+        using var second = Stream().GetEnumerator();
+        var firstDocs = new List<ScoreDoc>();
+        var secondDocs = new List<ScoreDoc>();
+        bool moreFirst, moreSecond;
+        do
+        {
+            moreFirst = first.MoveNext();
+            if (moreFirst)
+                firstDocs.Add(first.Current);
+            moreSecond = second.MoveNext();
+            if (moreSecond)
+                secondDocs.Add(second.Current);
+        }
+        while (moreFirst || moreSecond);
+
+        Assert.Equal(["v0", "v1", "v2", "v3"], IdsOf(searcher, firstDocs));
+        Assert.Equal(["v0", "v1", "v2", "v3"], IdsOf(searcher, secondDocs));
+        // Three segments hold vectors, and each of the two streams scans them once.
+        Assert.Equal(6, metrics.GetSnapshot().VectorExactScanCount);
+
+        IEnumerable<ScoreDoc> Stream()
+        {
+            var query = Bool((new VectorQuery("vec", Target, topK: 4), Occur.Must), (new TermQuery("type", "vector"), Occur.Must));
+            return throughOptions
+                ? searcher.Search(query, new SearchOptions { StreamResults = true })
+                : searcher.SearchStreaming(query);
+        }
+    }
+
+    [Fact]
+    public async Task StreamReadFromSeparateAsyncMethods_PreparesTheVectorQueryOnce()
+    {
+        var metrics = new DefaultMetricsCollector();
+        using var index = OpenVectors("async-steps", multiSegment: true,
+            new IndexSearcherConfig { EnableQueryCache = false, Metrics = metrics });
+        var query = Bool((new VectorQuery("vec", Target, topK: 4), Occur.Must), (new TermQuery("type", "vector"), Occur.Must));
+
+        using var stream = index.Searcher.SearchStreaming(query).GetEnumerator();
+        var docs = new List<ScoreDoc>();
+        while (await ReadOneAsync(stream))
+            docs.Add(stream.Current);
+
+        Assert.Equal(["v0", "v1", "v2", "v3"], IdsOf(index.Searcher, docs));
+        Assert.Equal(3, metrics.GetSnapshot().VectorExactScanCount);
+
+        // A serialiser that writes a stream of results reads each one like this.
+        static async Task<bool> ReadOneAsync(IEnumerator<ScoreDoc> stream)
+        {
+            await Task.Yield();
+            return stream.MoveNext();
+        }
+    }
+
+    [Fact]
+    public void StreamingSearches_CheckTheirArgumentsWhenCalled()
+    {
+        using var index = OpenVectors("arguments", multiSegment: false);
+        var searcher = index.Searcher;
+        var query = new TermQuery("type", "vector");
+        var options = new SearchOptions();
+
+        Assert.Equal("query", Assert.Throws<ArgumentNullException>(() => { _ = searcher.SearchStreaming(null!); }).ParamName);
+        Assert.Equal("query", Assert.Throws<ArgumentNullException>(() => { _ = searcher.Search((Query)null!, options); }).ParamName);
+        Assert.Equal("options", Assert.Throws<ArgumentNullException>(() => { _ = searcher.Search(query, (SearchOptions)null!); }).ParamName);
+        Assert.Equal("query", Assert.Throws<ArgumentNullException>(() => { _ = searcher.SearchAsync(null!, options); }).ParamName);
+        Assert.Equal("options", Assert.Throws<ArgumentNullException>(() => { _ = searcher.SearchAsync(query, null!); }).ParamName);
     }
 
     [Fact]
@@ -458,7 +539,7 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
     private OpenIndex OpenVectors(string name, bool multiSegment, IndexSearcherConfig? config = null)
     {
         var directory = new MMapDirectory(SubDir(name));
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             for (int i = 0; i < Ordered.Length; i++)
             {
@@ -482,14 +563,14 @@ public sealed class VectorQueryCompositionTests(TestDirectoryFixture fixture) : 
         string second = SubDir(name + "-second");
         using (var directory = new MMapDirectory(first))
         {
-            using var writer = new IndexWriter(directory, new IndexWriterConfig());
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
             writer.AddDocument(VectorDoc("a20", Angle(20), "keep", 0));
             writer.AddDocument(VectorDoc("a40", Angle(40), "keep", 0));
             writer.Commit();
         }
         using (var directory = new MMapDirectory(second))
         {
-            using var writer = new IndexWriter(directory, new IndexWriterConfig());
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
             writer.AddDocument(VectorDoc("b10", Angle(10), "keep", 0));
             writer.AddDocument(VectorDoc("b30", Angle(30), "keep", 0));
             writer.Commit();

@@ -70,6 +70,22 @@ public sealed class IndexCodecMigratorPlanTests
         Assert.False(plan.CanExecute);
     }
 
+    [Fact]
+    public void Plan_SingleFileRewrite_CannotUseAFamilyCoordinatorAsItsWriter()
+    {
+        const string formatId = "unit-test.plan.single";
+        const string familyId = "unit-test.plan.family";
+        var descriptor = CreateDescriptor(formatId, familyId, ".single",
+            CodecMigrationBehaviour.Rewrite, CodecMigrationBehaviour.Rewrite);
+        var catalog = BuildCatalog(familyId, "plan family", descriptor, new NoOpFamilyCoordinator());
+        var inventory = BuildInventory([CreateFile(formatId, familyId, "seg1.single", "seg1", 1, 2)]);
+
+        var plan = IndexCodecMigrator.Plan(inventory, catalog);
+
+        Assert.False(plan.CanExecute);
+        Assert.Equal(IndexCodecMigrationActionKind.Unsupported, Assert.Single(plan.Actions).Kind);
+    }
+
     [Fact(DisplayName = "Plan: Coordinated family with a coordinator dedupes into one action")]
     public void Plan_CoordinatedRewrite_WithCoordinator_DedupesFamilyFiles()
     {

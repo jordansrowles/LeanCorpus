@@ -47,11 +47,8 @@ internal sealed class PackedBkdFieldBuffer : IDisposable
             _docIdsAreOrdered = false;
             _uniqueDocumentCount = -1;
         }
-        if (_count == 0 || docId != _lastDocId)
-        {
-            if (_uniqueDocumentCount >= 0 && _docIdsAreOrdered)
-                _uniqueDocumentCount++;
-        }
+        if ((_count == 0 || docId != _lastDocId) && _uniqueDocumentCount >= 0 && _docIdsAreOrdered)
+            _uniqueDocumentCount++;
         _lastDocId = docId;
         _count++;
     }

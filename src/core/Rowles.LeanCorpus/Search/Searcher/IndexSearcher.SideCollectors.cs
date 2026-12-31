@@ -259,7 +259,7 @@ public sealed partial class IndexSearcher
 
             public bool Matches(Index.Segment.SegmentReader reader, int localDocId)
             {
-                if (reader.TryGetSortedSetDocValues(Field, localDocId, out var values))
+                if (reader.TryGetSortedSetView(Field, localDocId, out var values))
                 {
                     foreach (var value in values)
                     {

@@ -9,4 +9,6 @@ public static class LeanCorpusTelemetry
     public const string ActivitySourceName = "Rowles.LeanCorpus";
     /// <summary>High-volume storage investigation spans.</summary>
     public const string InvestigationActivitySourceName = "Rowles.LeanCorpus.FileSystem";
+    /// <summary>Assembly informational version without build metadata.</summary>
+    public static string Version => TelemetryBuildVersion.Value;
 }

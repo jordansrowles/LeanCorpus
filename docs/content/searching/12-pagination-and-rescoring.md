@@ -66,8 +66,8 @@ signals by deriving from `DoubleValuesSource`.
 - `SpanFirstQuery`, `SpanContainingQuery`, `SpanWithinQuery`,
   `FieldMaskingSpanQuery` and `SpanMultiTermQueryWrapper` compose positional
   matching.
-- `AnalysingQueryParser` analyses literal portions of wildcard and prefix
-  terms.
+- `AnalysingQueryParser` refuses wildcards and ranges that the analyser of the
+  field cannot prepare, which `QueryParser` uses as typed.
 - `ComplexPhraseQueryParser` composes flat `(a OR b)` alternative groups inside
   quotes as span slots; nested groups and other embedded operators are rejected.
   `InOrder` defaults to `true` and applies only to multi-slot complex phrases

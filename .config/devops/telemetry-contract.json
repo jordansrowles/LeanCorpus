@@ -4,11 +4,11 @@
     {
       "kind": "Meter",
       "name": "Rowles.LeanCorpus",
-      "version": null,
+      "version": "informational without build metadata",
       "owner": "Rowles.LeanCorpus",
       "path": "src/core/Rowles.LeanCorpus/Diagnostics/LeanCorpusMaintenanceMetrics.cs",
       "member": "Meter",
-      "profile": "4.2",
+      "profile": "5.0",
       "project": "src/core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj",
       "assembly": "Rowles.LeanCorpus",
       "package": "LeanCorpus",
@@ -17,11 +17,11 @@
     {
       "kind": "MeterFactoryRoute",
       "name": "Rowles.LeanCorpus",
-      "version": null,
+      "version": "informational without build metadata",
       "owner": "Rowles.LeanCorpus",
       "path": "src/core/Rowles.LeanCorpus/Diagnostics/MeterMetricsCollector.cs",
       "member": "MeterMetricsCollector(IMeterFactory?)",
-      "profile": "4.2",
+      "profile": "5.0",
       "project": "src/core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj",
       "assembly": "Rowles.LeanCorpus",
       "package": "LeanCorpus",
@@ -30,11 +30,11 @@
     {
       "kind": "ActivitySource",
       "name": "Rowles.LeanCorpus",
-      "version": "",
+      "version": "informational without build metadata",
       "owner": "Rowles.LeanCorpus",
       "path": "src/core/Rowles.LeanCorpus/Diagnostics/LeanCorpusActivitySource.cs",
       "member": "Source",
-      "profile": "4.2",
+      "profile": "5.0",
       "project": "src/core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj",
       "assembly": "Rowles.LeanCorpus",
       "package": "LeanCorpus",
@@ -43,11 +43,11 @@
     {
       "kind": "ActivitySource",
       "name": "Rowles.LeanCorpus.FileSystem",
-      "version": "",
+      "version": "informational without build metadata",
       "owner": "Rowles.LeanCorpus",
       "path": "src/core/Rowles.LeanCorpus/Diagnostics/FileSystemMeasurement.cs",
       "member": "Source",
-      "profile": "4.2",
+      "profile": "5.0",
       "project": "src/core/Rowles.LeanCorpus/Rowles.LeanCorpus.csproj",
       "assembly": "Rowles.LeanCorpus",
       "package": "LeanCorpus",
@@ -56,34 +56,74 @@
     {
       "kind": "Meter",
       "name": "Rowles.LeanCorpus.Server",
-      "version": "1.0.0-preview.1",
+      "version": "informational without build metadata",
       "owner": "Rowles.LeanCorpus.Server.Core",
-      "path": "src/server/Rowles.LeanCorpus.Server.Core/Services/LocalServerCore.cs",
-      "member": "ServerMeter",
+      "path": "src/server/Rowles.LeanCorpus.Server.Core/Diagnostics/ServerMetrics.cs",
+      "member": "Meter",
       "profile": "development",
       "project": "src/server/Rowles.LeanCorpus.Server.Core/Rowles.LeanCorpus.Server.Core.csproj",
       "assembly": "Rowles.LeanCorpus.Server.Core",
-      "package": "Rowles.LeanCorpus.Server.Core",
+      "package": "LeanCorpus.Server.Core",
       "audience": "operational"
     },
     {
       "kind": "ActivitySource",
       "name": "Rowles.LeanCorpus.Server",
-      "version": "",
+      "version": "informational without build metadata",
       "owner": "Rowles.LeanCorpus.Server.Core",
       "path": "src/server/Rowles.LeanCorpus.Server.Core/Services/LocalServerCore.cs",
       "member": "ActivitySource",
       "profile": "development",
       "project": "src/server/Rowles.LeanCorpus.Server.Core/Rowles.LeanCorpus.Server.Core.csproj",
       "assembly": "Rowles.LeanCorpus.Server.Core",
-      "package": "Rowles.LeanCorpus.Server.Core",
+      "package": "LeanCorpus.Server.Core",
+      "audience": "operational"
+    },
+    {
+      "kind": "Meter",
+      "name": "Rowles.LeanCorpus.Server.Security",
+      "version": "informational without build metadata",
+      "owner": "Rowles.LeanCorpus.Server.Security",
+      "path": "src/server/Rowles.LeanCorpus.Server.Security/Audit/JsonlAuditPublisher.cs",
+      "member": "Meter",
+      "profile": "development",
+      "project": "src/server/Rowles.LeanCorpus.Server.Security/Rowles.LeanCorpus.Server.Security.csproj",
+      "assembly": "Rowles.LeanCorpus.Server.Security",
+      "package": "LeanCorpus.Server.Security",
+      "audience": "operational"
+    },
+    {
+      "kind": "PrivateMeterFactoryRoute",
+      "name": "LeanCorpus.Server.TelemetrySession",
+      "version": "informational without build metadata",
+      "owner": "Server collection session; instruments produced by Core",
+      "path": "src/server/Rowles.LeanCorpus.Server.Core/Diagnostics/Telemetry/ServerTelemetry.cs",
+      "member": "SessionMeterFactory.Create",
+      "logicalName": "Rowles.LeanCorpus",
+      "profile": "development",
+      "project": "src/server/Rowles.LeanCorpus.Server.Core/Rowles.LeanCorpus.Server.Core.csproj",
+      "assembly": "Rowles.LeanCorpus.Server.Core",
+      "package": "LeanCorpus.Server.Core",
+      "audience": "session"
+    },
+    {
+      "kind": "ActivitySource",
+      "name": "Rowles.LeanCorpus.OrchardCore.Search",
+      "owner": "Rowles.LeanCorpus.OrchardCore.Search",
+      "path": "src/server/Rowles.LeanCorpus.OrchardCore.Search/Diagnostics/OrchardTelemetryIdentity.cs",
+      "member": "Tracing.Source",
+      "version": "informational without build metadata",
+      "profile": "development",
+      "project": "src/server/Rowles.LeanCorpus.OrchardCore.Search/Rowles.LeanCorpus.OrchardCore.Search.csproj",
+      "assembly": "Rowles.LeanCorpus.OrchardCore.Search",
+      "package": "LeanCorpus.OrchardCore.Search",
       "audience": "operational"
     }
   ],
   "delegatedActivities": [
     {
       "name": "leancorpus.orchard.shared.close",
-      "source": "Rowles.LeanCorpus",
+      "source": "Rowles.LeanCorpus.OrchardCore.Search",
       "owner": "Rowles.LeanCorpus.OrchardCore.Search",
       "path": "src/server/Rowles.LeanCorpus.OrchardCore.Search/Storage/LeanCorpusIndexHandleCache.cs",
       "tags": [
@@ -91,12 +131,13 @@
         "root_host.id",
         "tenant.id"
       ],
+      "recording": "Adapter lifecycle",
       "kind": "Internal",
       "sampling": "listener"
     },
     {
       "name": "leancorpus.orchard.ownership",
-      "source": "Rowles.LeanCorpus",
+      "source": "Rowles.LeanCorpus.OrchardCore.Search",
       "owner": "Rowles.LeanCorpus.OrchardCore.Search",
       "path": "src/server/Rowles.LeanCorpus.OrchardCore.Search/Storage/LeanCorpusIndexHandleCache.cs",
       "tags": [
@@ -109,6 +150,7 @@
         "owners.before",
         "owners.after"
       ],
+      "recording": "Adapter lifecycle",
       "kind": "Internal",
       "sampling": "listener"
     }
@@ -120,7 +162,7 @@
       "numericType": "long",
       "path": "src/core/Rowles.LeanCorpus/Diagnostics/LeanCorpusMaintenanceMetrics.cs",
       "unit": "{segment}",
-      "tags": "`index.legacy_segment_count`",
+      "tags": "",
       "level": "Always",
       "recording": "Format inspection finding legacy segments",
       "cost": "Per inspection",
@@ -128,7 +170,7 @@
       "description": "Unmarked segments observed during inspection; reindexing from original text is recommended.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.recovery.commit_rejections",
@@ -144,7 +186,7 @@
       "description": "Commits that recovery did not select, by bounded reason.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.recovery.fallbacks",
@@ -160,7 +202,7 @@
       "description": "Recoveries that selected an older commit than the newest commit file.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.file_check.files",
@@ -192,7 +234,7 @@
       "description": "Recoveries that refused to open the index, by bounded outcome.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.format.inspect.count",
@@ -208,7 +250,7 @@
       "description": "Total number of index format inspection operations.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.format.inspect.duration",
@@ -224,7 +266,7 @@
       "description": "Elapsed time for each index format inspection operation.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.codec_migration.plan.count",
@@ -240,7 +282,7 @@
       "description": "Total number of codec migration planning operations.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.codec_migration.plan.duration",
@@ -256,7 +298,7 @@
       "description": "Elapsed time for each codec migration planning operation.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.codec_migration.migrate.count",
@@ -272,7 +314,7 @@
       "description": "Total number of codec migration execution operations.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.codec_migration.migrate.duration",
@@ -288,7 +330,7 @@
       "description": "Elapsed time for each codec migration execution operation.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.backup.manifest.count",
@@ -304,7 +346,7 @@
       "description": "Total number of backup manifest creation operations.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.backup.manifest.duration",
@@ -320,7 +362,7 @@
       "description": "Elapsed time for each backup manifest creation operation.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.backup.copy.count",
@@ -336,7 +378,7 @@
       "description": "Total number of backup copy operations.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.backup.copy.duration",
@@ -352,7 +394,7 @@
       "description": "Elapsed time for each backup copy operation.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.backup.validate.count",
@@ -368,7 +410,7 @@
       "description": "Total number of backup validation operations.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.backup.validate.duration",
@@ -384,7 +426,7 @@
       "description": "Elapsed time for each backup validation operation.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.backup.restore.count",
@@ -400,7 +442,7 @@
       "description": "Total number of backup restore operations.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.backup.restore.duration",
@@ -416,7 +458,7 @@
       "description": "Elapsed time for each backup restore operation.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.search.duration",
@@ -432,7 +474,7 @@
       "description": "Elapsed time for each search operation.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.search.count",
@@ -448,7 +490,7 @@
       "description": "Total number of search operations executed.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.cache.hits",
@@ -464,7 +506,7 @@
       "description": "Number of query cache hits.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.cache.misses",
@@ -480,7 +522,7 @@
       "description": "Number of query cache misses.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.flush.duration",
@@ -496,7 +538,7 @@
       "description": "Elapsed time for each segment flush.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.merge.duration",
@@ -512,7 +554,7 @@
       "description": "Elapsed time for each segment merge.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.merge.segments",
@@ -528,7 +570,7 @@
       "description": "Total number of segments consumed by merge operations.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.commit.duration",
@@ -544,7 +586,7 @@
       "description": "Elapsed time for each index commit.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.sync.duration",
@@ -560,7 +602,7 @@
       "description": "Elapsed time synchronising changed index files.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.sync.bytes",
@@ -576,7 +618,7 @@
       "description": "Bytes submitted for durable file synchronisation.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.sync.files",
@@ -592,7 +634,7 @@
       "description": "Changed files submitted for durable synchronisation.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.hnsw.search.duration",
@@ -608,7 +650,7 @@
       "description": "Elapsed time for each HNSW graph traversal.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.hnsw.search.nodes_visited",
@@ -624,7 +666,7 @@
       "description": "Graph node visits per HNSW search, including retries; primary recall-vs-cost signal.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.hnsw.search.scanned_vectors",
@@ -640,7 +682,7 @@
       "description": "Vectors examined by exhaustive scans after underfilled HNSW traversals.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.hnsw.search.exhaustive_fallbacks",
@@ -656,7 +698,7 @@
       "description": "HNSW searches completed by an exhaustive underfill scan.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.hnsw.search.selective_filter_scans",
@@ -672,7 +714,7 @@
       "description": "Exact vector scans selected for highly selective HNSW filters.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.hnsw.search.selective_filter_vectors_scanned",
@@ -688,7 +730,7 @@
       "description": "Vectors scored by highly selective HNSW filter scans.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.vector.search.exact_scans",
@@ -704,7 +746,7 @@
       "description": "Intentional exact vector scans, separate from HNSW underfill fallback scans.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.vector.search.exact_scanned_vectors",
@@ -720,7 +762,7 @@
       "description": "Vectors scored by intentional exact vector scans.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.vector.search.retired_hnsw_exact_scans",
@@ -736,7 +778,7 @@
       "description": "Exact vector scans that ignored an existing retired HNSW graph.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.vector.search.routes",
@@ -752,7 +794,7 @@
       "description": "Float32 vector query segments by candidate route (tag: route); every route except Graph is an exact scan.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.vector.graph.wasted_evaluations",
@@ -768,7 +810,7 @@
       "description": "Distance evaluations spent in vector graph traversals discarded for an exact fallback.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.vector.graph.wasted_duration",
@@ -784,7 +826,7 @@
       "description": "Elapsed time of each vector graph traversal discarded for an exact fallback.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.vector.graph.builds_skipped",
@@ -800,7 +842,7 @@
       "description": "Flushes and merges that wrote a vector field without its requested graph (tag: reason).",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.hnsw.build.duration",
@@ -816,7 +858,7 @@
       "description": "Elapsed time for each HNSW graph build (flush or merge).",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.hnsw.build.nodes",
@@ -832,7 +874,7 @@
       "description": "Nodes inserted per HNSW build operation.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.commit.phase.duration",
@@ -848,7 +890,7 @@
       "description": "Elapsed time of each commit phase, by bounded phase name.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.index.commit.operations",
@@ -864,7 +906,7 @@
       "description": "Commit-publishing operations, by operation kind and result.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.durability.candidate_files",
@@ -880,7 +922,7 @@
       "description": "Dirty data files selected for persistence by durable commits.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.durability.candidate_bytes",
@@ -896,7 +938,7 @@
       "description": "Bytes in the dirty data files selected for persistence by durable commits.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.persistence.requests",
@@ -912,7 +954,7 @@
       "description": "Physical file and directory persistence requests, by target and result.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.persistence.duration",
@@ -928,7 +970,7 @@
       "description": "Elapsed time of each physical file or directory persistence request.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.durability.baselines",
@@ -944,7 +986,7 @@
       "description": "Reopen durability baselines established for inherited segment files.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.durability.baseline_files",
@@ -960,7 +1002,7 @@
       "description": "Inherited segment files registered for persistence by reopen durability baselines.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.compound.packs",
@@ -976,7 +1018,7 @@
       "description": "Compound containers written, by origin.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.compound.members",
@@ -992,7 +1034,7 @@
       "description": "Loose codec files packed into compound containers, by origin.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.compound.input_bytes",
@@ -1008,7 +1050,7 @@
       "description": "Member bytes read while packing compound containers, by origin.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.compound.output_bytes",
@@ -1024,7 +1066,7 @@
       "description": "Container bytes written while packing compound containers, by origin.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.compound.pack.duration",
@@ -1040,7 +1082,7 @@
       "description": "Elapsed time of each compound pack, from first member read to loose-member deletion.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.inputs.opened",
@@ -1056,7 +1098,7 @@
       "description": "Logical index inputs opened, by kind: mapped (owns a mapping) or shared_slice (a view over another input's mapping).",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.inputs.active",
@@ -1072,7 +1114,7 @@
       "description": "Logical index inputs open and not yet released, by kind. Counts from when the listener started.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "UpDownCounter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.mappings.created",
@@ -1088,7 +1130,7 @@
       "description": "Physical memory mappings created. Each mapping owns exactly one view.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.mappings.active",
@@ -1104,7 +1146,7 @@
       "description": "Physical memory mappings not yet released. Counts from when the listener started.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "UpDownCounter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.mapped_bytes.active",
@@ -1120,7 +1162,7 @@
       "description": "Bytes covered by physical mapping views not yet released. Counts from when the listener started.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "UpDownCounter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.mapping.duration",
@@ -1136,7 +1178,7 @@
       "description": "Elapsed time to create one physical mapping and its view.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.drain.waits",
@@ -1152,7 +1194,7 @@
       "description": "Disposals that waited for active operations on a mapped input, directory or reader to drain.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.drain.wait.duration",
@@ -1168,7 +1210,7 @@
       "description": "Elapsed time a disposal waited for active operations to drain.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.file_leases.acquired",
@@ -1184,7 +1226,7 @@
       "description": "File lifetime leases acquired by mapped inputs and searcher snapshots.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.lifetime_registry.lock.contentions",
@@ -1200,7 +1242,7 @@
       "description": "File lifetime registry lock acquisitions that had to wait for another holder.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.lifetime_registry.lock.wait.duration",
@@ -1216,7 +1258,7 @@
       "description": "Elapsed wait for a contended file lifetime registry lock.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.lifetime_registry.lock.hold.duration",
@@ -1232,7 +1274,7 @@
       "description": "Elapsed hold of the file lifetime registry lock. Recorded only during detailed measurement.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.deletes",
@@ -1248,7 +1290,7 @@
       "description": "Physical file deletions, by result: deleted, missing or failure.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.delete.duration",
@@ -1264,7 +1306,7 @@
       "description": "Elapsed time of each physical file deletion, including transient retries.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.deletes.deferred",
@@ -1280,7 +1322,7 @@
       "description": "File deletions deferred because a mapped input or snapshot still leased the file.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.retries",
@@ -1296,7 +1338,7 @@
       "description": "Filesystem operations retried after a classified transient failure, by operation.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.retry.delay",
@@ -1312,7 +1354,7 @@
       "description": "Delay requested before retrying a transient filesystem failure, by operation.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.outputs.opened",
@@ -1328,7 +1370,7 @@
       "description": "Buffered index outputs opened.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.outputs.active",
@@ -1344,7 +1386,7 @@
       "description": "Buffered index outputs open and not yet closed. Counts from when the listener started.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "UpDownCounter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.output.bytes",
@@ -1360,7 +1402,7 @@
       "description": "Bytes written by closed buffered index outputs.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.output.buffer_flushes",
@@ -1376,7 +1418,7 @@
       "description": "Write-buffer flushes to the operating system by closed buffered index outputs.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.output.buffer_flush.duration",
@@ -1392,7 +1434,7 @@
       "description": "Total time one buffered index output spent flushing its write buffer, recorded on close.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Histogram",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.output.preallocated_bytes",
@@ -1408,7 +1450,7 @@
       "description": "Bytes reserved in advance by buffered index outputs that requested preallocation.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.output.preallocated_written_bytes",
@@ -1424,7 +1466,7 @@
       "description": "Bytes actually written by buffered index outputs that requested preallocation.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "Counter",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.file_leases.active",
@@ -1440,7 +1482,7 @@
       "description": "File lifetime leases currently held, across every registered index directory.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "ObservableGauge",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.deletes.pending",
@@ -1456,7 +1498,7 @@
       "description": "Files whose deletion is deferred until their last lease is released.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "ObservableGauge",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.lifetime_registry.files",
@@ -1472,7 +1514,7 @@
       "description": "Files tracked by the file lifetime registry.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "ObservableGauge",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
     },
     {
       "name": "leancorpus.store.lifetime_registry.directories",
@@ -1488,19 +1530,87 @@
       "description": "Index directories registered with the file lifetime registry.",
       "scope": "Rowles.LeanCorpus",
       "displayKind": "ObservableGauge",
-      "compatibility": "4.x retained"
+      "compatibility": "5.x versioned scope"
+    },
+    {
+      "name": "leancorpus.server.search.failures",
+      "kind": "Counter",
+      "numericType": "long",
+      "path": "src/server/Rowles.LeanCorpus.Server.Core/Diagnostics/ServerMetrics.cs",
+      "unit": "{query}",
+      "description": "Searches that failed after admission, tagged by failure code.",
+      "scope": "Rowles.LeanCorpus.Server",
+      "tags": "code",
+      "level": "development",
+      "section": "Community Server",
+      "recording": "Searches that failed after admission, tagged by failure code.",
+      "cost": "Per event",
+      "displayKind": "Counter",
+      "compatibility": "unreleased server"
+    },
+    {
+      "name": "leancorpus.server.search.zero_hits",
+      "kind": "Counter",
+      "numericType": "long",
+      "path": "src/server/Rowles.LeanCorpus.Server.Core/Diagnostics/ServerMetrics.cs",
+      "unit": "{query}",
+      "description": "Completed searches that matched nothing.",
+      "scope": "Rowles.LeanCorpus.Server",
+      "tags": "",
+      "level": "development",
+      "section": "Community Server",
+      "recording": "Completed searches that matched nothing.",
+      "cost": "Per event",
+      "displayKind": "Counter",
+      "compatibility": "unreleased server"
+    },
+    {
+      "name": "leancorpus.server.search.slow",
+      "kind": "Counter",
+      "numericType": "long",
+      "path": "src/server/Rowles.LeanCorpus.Server.Core/Diagnostics/ServerMetrics.cs",
+      "unit": "{query}",
+      "description": "Searches that reached the slow-query threshold.",
+      "scope": "Rowles.LeanCorpus.Server",
+      "tags": "",
+      "level": "development",
+      "section": "Community Server",
+      "recording": "Searches that reached the slow-query threshold.",
+      "cost": "Per event",
+      "displayKind": "Counter",
+      "compatibility": "unreleased server"
+    },
+    {
+      "name": "leancorpus.server.operations.completed",
+      "kind": "Counter",
+      "numericType": "long",
+      "path": "src/server/Rowles.LeanCorpus.Server.Core/Diagnostics/ServerMetrics.cs",
+      "unit": "{operation}",
+      "description": "Long-running operations that finished, tagged by type and final state.",
+      "scope": "Rowles.LeanCorpus.Server",
+      "tags": "type, state",
+      "level": "development",
+      "section": "Community Server",
+      "recording": "Long-running operations that finished, tagged by type and final state.",
+      "cost": "Per event",
+      "displayKind": "Counter",
+      "compatibility": "unreleased server"
     },
     {
       "name": "leancorpus.server.requests",
       "kind": "Counter",
       "numericType": "long",
       "path": "src/server/Rowles.LeanCorpus.Server.Core/Services/LocalServerCore.cs",
-      "unit": null,
-      "description": null,
+      "unit": "{request}",
+      "description": "Requests admitted by operation.",
       "scope": "Rowles.LeanCorpus.Server",
       "tags": "operation",
       "level": "development",
-      "compatibility": "development only"
+      "section": "Community Server",
+      "recording": "Requests admitted by operation.",
+      "cost": "Per event",
+      "displayKind": "Counter",
+      "compatibility": "unreleased server"
     },
     {
       "name": "leancorpus.server.request.duration",
@@ -1508,35 +1618,47 @@
       "numericType": "double",
       "path": "src/server/Rowles.LeanCorpus.Server.Core/Services/LocalServerCore.cs",
       "unit": "ms",
-      "description": null,
+      "description": "Elapsed time by operation.",
       "scope": "Rowles.LeanCorpus.Server",
       "tags": "operation",
       "level": "development",
-      "compatibility": "development only"
+      "section": "Community Server",
+      "recording": "Elapsed time by operation.",
+      "cost": "Per event",
+      "displayKind": "Histogram",
+      "compatibility": "unreleased server"
     },
     {
       "name": "leancorpus.server.bulk.operations",
       "kind": "Counter",
       "numericType": "long",
       "path": "src/server/Rowles.LeanCorpus.Server.Core/Services/LocalServerCore.cs",
-      "unit": null,
-      "description": null,
+      "unit": "{operation}",
+      "description": "Bulk document operations submitted.",
       "scope": "Rowles.LeanCorpus.Server",
       "tags": "",
       "level": "development",
-      "compatibility": "development only"
+      "section": "Community Server",
+      "recording": "Bulk document operations submitted.",
+      "cost": "Per event",
+      "displayKind": "Counter",
+      "compatibility": "unreleased server"
     },
     {
       "name": "leancorpus.server.bulk.failures",
       "kind": "Counter",
       "numericType": "long",
       "path": "src/server/Rowles.LeanCorpus.Server.Core/Services/LocalServerCore.cs",
-      "unit": null,
-      "description": null,
+      "unit": "{operation}",
+      "description": "Failed bulk document operations.",
       "scope": "Rowles.LeanCorpus.Server",
       "tags": "",
       "level": "development",
-      "compatibility": "development only"
+      "section": "Community Server",
+      "recording": "Failed bulk document operations.",
+      "cost": "Per event",
+      "displayKind": "Counter",
+      "compatibility": "unreleased server"
     },
     {
       "name": "leancorpus.server.search.duration",
@@ -1544,11 +1666,47 @@
       "numericType": "double",
       "path": "src/server/Rowles.LeanCorpus.Server.Core/Services/LocalServerCore.cs",
       "unit": "ms",
-      "description": null,
+      "description": "Elapsed time per search across all indexes.",
       "scope": "Rowles.LeanCorpus.Server",
-      "tags": "index",
+      "tags": "",
       "level": "development",
-      "compatibility": "development only"
+      "section": "Community Server",
+      "recording": "Elapsed time per search across all indexes.",
+      "cost": "Per event",
+      "displayKind": "Histogram",
+      "compatibility": "unreleased server"
+    },
+    {
+      "name": "leancorpus.server.audit.lost",
+      "kind": "Counter",
+      "numericType": "long",
+      "path": "src/server/Rowles.LeanCorpus.Server.Security/Audit/JsonlAuditPublisher.cs",
+      "unit": "{record}",
+      "description": "Audit records lost.",
+      "scope": "Rowles.LeanCorpus.Server.Security",
+      "tags": "",
+      "level": "development",
+      "section": "Community Server",
+      "recording": "Audit records lost.",
+      "cost": "Per event",
+      "displayKind": "Counter",
+      "compatibility": "unreleased server"
+    },
+    {
+      "name": "leancorpus.server.audit.write_failures",
+      "kind": "Counter",
+      "numericType": "long",
+      "path": "src/server/Rowles.LeanCorpus.Server.Security/Audit/JsonlAuditPublisher.cs",
+      "unit": "{failure}",
+      "description": "Failed audit writes.",
+      "scope": "Rowles.LeanCorpus.Server.Security",
+      "tags": "",
+      "level": "development",
+      "section": "Community Server",
+      "recording": "Failed audit writes.",
+      "cost": "Per event",
+      "displayKind": "Counter",
+      "compatibility": "unreleased server"
     }
   ],
   "activities": [
@@ -1997,6 +2155,50 @@
       "events": []
     }
   ],
+  "requestSpans": {
+    "ReadHealth": "leancorpus.server.request.read_health",
+    "ReadReadiness": "leancorpus.server.request.read_readiness",
+    "ListIndexes": "leancorpus.server.request.list_indexes",
+    "CreateIndex": "leancorpus.server.request.create_index",
+    "DeleteIndex": "leancorpus.server.request.delete_index",
+    "UpdateIndexSettings": "leancorpus.server.request.update_index_settings",
+    "WriteDocuments": "leancorpus.server.request.write_documents",
+    "RefreshIndex": "leancorpus.server.request.refresh_index",
+    "Search": "leancorpus.server.request.search",
+    "ReadIndexMetadata": "leancorpus.server.request.read_index_metadata",
+    "Inspect": "leancorpus.server.request.inspect",
+    "ReadCluster": "leancorpus.server.request.read_cluster",
+    "ReadShards": "leancorpus.server.request.read_shards",
+    "DrainNode": "leancorpus.server.request.drain_node",
+    "RecoverShard": "leancorpus.server.request.recover_shard",
+    "ManageLicence": "leancorpus.server.request.manage_licence",
+    "ManageSnapshot": "leancorpus.server.request.manage_snapshot",
+    "ReadDiagnostics": "leancorpus.server.request.read_diagnostics",
+    "CommitIndex": "leancorpus.server.request.commit_index",
+    "ForceMergeIndex": "leancorpus.server.request.force_merge_index",
+    "SignIn": "leancorpus.server.request.sign_in",
+    "ManageSecurity": "leancorpus.server.request.manage_security",
+    "ReadAudit": "leancorpus.server.request.read_audit",
+    "Scan": "leancorpus.server.request.scan",
+    "UpdateIndexSchema": "leancorpus.server.request.update_index_schema",
+    "ReadCapabilities": "leancorpus.server.request.read_capabilities",
+    "ManageOperations": "leancorpus.server.request.manage_operations",
+    "ReadOperations": "leancorpus.server.request.read_operations",
+    "ReadTelemetry": "leancorpus.server.request.read_telemetry",
+    "EnableTelemetry": "leancorpus.server.request.enable_telemetry",
+    "DisableTelemetry": "leancorpus.server.request.disable_telemetry"
+  },
+  "privateProjections": [
+    {
+      "name": "leancorpus.server.search.duration_by_index",
+      "unit": "ms",
+      "tags": [
+        "index"
+      ],
+      "kind": "Distribution",
+      "audience": "active session only"
+    }
+  ],
   "tagValues": {
     "phase": [
       "flush",
@@ -2064,6 +2266,68 @@
     "operation.succeeded and the index.migration.*, index.backup.*, index.restore.* flags": [
       "true",
       "false"
+    ],
+    "code": [
+      "timeout",
+      "cancelled",
+      "invalid_query",
+      "index_not_found",
+      "query_too_complex",
+      "unsupported_search",
+      "invalid_sort",
+      "invalid_search_request",
+      "other"
+    ],
+    "operation (server)": [
+      "ReadHealth",
+      "ReadReadiness",
+      "ListIndexes",
+      "CreateIndex",
+      "DeleteIndex",
+      "UpdateIndexSettings",
+      "WriteDocuments",
+      "RefreshIndex",
+      "Search",
+      "ReadIndexMetadata",
+      "Inspect",
+      "ReadCluster",
+      "ReadShards",
+      "DrainNode",
+      "RecoverShard",
+      "ManageLicence",
+      "ManageSnapshot",
+      "ReadDiagnostics",
+      "CommitIndex",
+      "ForceMergeIndex",
+      "SignIn",
+      "ManageSecurity",
+      "ReadAudit",
+      "Scan",
+      "UpdateIndexSchema",
+      "ReadCapabilities",
+      "ManageOperations",
+      "ReadOperations",
+      "ReadTelemetry",
+      "EnableTelemetry",
+      "DisableTelemetry",
+      "other"
+    ],
+    "type": [
+      "ForceMerge",
+      "Backup",
+      "Restore",
+      "CodecMigration",
+      "Reindex",
+      "other"
+    ],
+    "state": [
+      "Queued",
+      "Running",
+      "Cancelling",
+      "Succeeded",
+      "Failed",
+      "Cancelled",
+      "other"
     ]
   },
   "events": [

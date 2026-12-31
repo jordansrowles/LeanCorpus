@@ -48,8 +48,8 @@ public sealed class UnicodeScalarTests
         tokeniser.Tokenise(input, sink);
         Assert.Equal((text, start, end), Projection(Assert.Single(sink.Tokens)));
         var offsets = new List<(int Start, int End)>();
-        tokeniser.TokeniseOffsets(input, offsets);
-        Assert.Equal(sink.Tokens.Select(t => (t.StartOffset, t.EndOffset)), offsets);
+        LetterTokeniser.TokeniseOffsets(input, offsets);
+        Assert.Equal((start, end), Assert.Single(offsets));
     }
 
     [Fact]
@@ -187,18 +187,18 @@ public sealed class UnicodeScalarTests
     public void Accent_folding_normalises_valid_runs_and_removes_supplementary_marks(string input, string expected)
     {
         (input, expected) = (Halves(input), Halves(expected));
-        var token = Assert.Single(Apply(new AccentFoldingFilter(), input));
+        var token = Assert.Single(Apply(new TextFoldingFilter(TextFolding.AccentsOnly), input));
         Assert.Equal(expected, token.Text);
         Assert.Equal((7, 27), (token.StartOffset, token.EndOffset));
-        Assert.Equal(expected, AccentFoldingFilter.Fold(input));
-        if (expected == input) Assert.Same(input, AccentFoldingFilter.Fold(input));
+        Assert.Equal(expected, TextFolding.AccentsOnly.Fold(input));
+        if (expected == input) Assert.Same(input, TextFolding.AccentsOnly.Fold(input));
     }
 
     [Fact]
     public void Long_transforms_exercise_pooled_buffers()
     {
         string input = string.Concat(Enumerable.Repeat("é" + Mark + Digit + Emoji, 100));
-        Assert.Equal(string.Concat(Enumerable.Repeat("e" + Digit + Emoji, 100)), Assert.Single(Apply(new AccentFoldingFilter(), input)).Text);
+        Assert.Equal(string.Concat(Enumerable.Repeat("e" + Digit + Emoji, 100)), Assert.Single(Apply(new TextFoldingFilter(TextFolding.AccentsOnly), input)).Text);
         Assert.Equal(OracleDigits(input), Assert.Single(Apply(new DecimalDigitFilter(), input)).Text);
         Assert.Equal(OracleReverse(input), Assert.Single(Apply(new ReverseStringFilter(), input)).Text);
     }
@@ -217,7 +217,7 @@ public sealed class UnicodeScalarTests
     public void Scalar_filter_chain_preserves_graph_metadata_after_text_shrinks()
     {
         var token = Assert.Single(Apply(new DecimalDigitFilter(), Digit + "é"));
-        foreach (ISpanTokenFilter filter in new ISpanTokenFilter[] { new AccentFoldingFilter(), new TruncateTokenFilter(1), new ReverseStringFilter(), new LengthFilter(1, 1) })
+        foreach (ISpanTokenFilter filter in new ISpanTokenFilter[] { new TextFoldingFilter(TextFolding.AccentsOnly), new TruncateTokenFilter(1), new ReverseStringFilter(), new LengthFilter(1, 1) })
         {
             var sink = new MaterialisingTokenSink();
             filter.Apply(token.Text, token.StartOffset, token.EndOffset, token.Type, token.PositionIncrement, token.PositionLength, token.Payload, sink);
@@ -273,7 +273,7 @@ public sealed class UnicodeScalarTests
                 var letters = new MaterialisingTokenSink();
                 new LetterTokeniser().Tokenise(input, letters);
                 foreach (var token in letters.Tokens) AssertTokenBounds(token, input);
-                foreach (ISpanTokenFilter filter in new ISpanTokenFilter[] { new LengthFilter(0, int.MaxValue), new DecimalDigitFilter(), new AccentFoldingFilter(), new WordDelimiterFilter() })
+                foreach (ISpanTokenFilter filter in new ISpanTokenFilter[] { new LengthFilter(0, int.MaxValue), new DecimalDigitFilter(), new TextFoldingFilter(TextFolding.AccentsOnly), new WordDelimiterFilter() })
                     foreach (var token in Apply(filter, input, 0, input.Length)) AssertTokenBounds(token, input);
             }
         }

@@ -99,6 +99,20 @@ LeanCorpusIndexReference products = await provider
 - Two names for one directory, or a second mode for an open directory, are rejected.
 - Disposing the service provider closes every index.
 
+### Language packs
+
+Requires LeanCorpus 5.0 and `LeanCorpus.DI` 1.0.0-preview.3. Register the lexicon of each
+[language pack](../analysis/01-analysers.md#language-packs) you installed:
+
+```csharp
+services.AddLeanCorpusLexicon(JapaneseLexiconPack.LanguageCode, JapaneseLexiconPack.Open, JapaneseLexiconPack.Identity);
+```
+
+- The data loads when the language is first used, so registering many languages costs little.
+- A `LanguageLexicon` works too, for a dictionary file of your own. The last one registered for a language is used.
+- A language has one lexicon for the life of the process. Resolving the index services fails if a different one is
+  already in use.
+
 ## Options
 
 ```json
@@ -130,3 +144,7 @@ profile passed to `CreateProfile`. Unknown keys, undeclared index names and
 out-of-range values fail with their configuration path. `Path` is not allowed
 in `Defaults`. A configuration reload changes indexes opened afterwards, never
 an index that is already open.
+
+Community Server reads `LeanCorpus:Defaults` the same way for every index it
+opens. Its own schema, analysers, sequence tracking and refresh interval still
+apply.

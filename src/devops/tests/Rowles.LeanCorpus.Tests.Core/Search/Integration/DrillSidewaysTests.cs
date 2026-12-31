@@ -22,7 +22,7 @@ public sealed class DrillSidewaysTests : IClassFixture<TestDirectoryFixture>
         var directoryPath = SubDir(nameof(DrillSideways_SelectedDimensionsExcludeTheirOwnConstraint));
         using (var writer = new IndexWriter(
             new MMapDirectory(directoryPath),
-            new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
+            new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
         {
             AddProduct(writer, "apple-red", "Apple", "Red", "Phones", new FacetPath("Technology", "Phones", "Apple"));
             AddProduct(writer, "apple-white", "Apple", "White", "Phones", new FacetPath("Technology", "Phones", "Apple"));
@@ -73,7 +73,7 @@ public sealed class DrillSidewaysTests : IClassFixture<TestDirectoryFixture>
         var directoryPath = SubDir(nameof(DrillSideways_ZeroHitCombinationsKeepAlternatives));
         using (var writer = new IndexWriter(
             new MMapDirectory(directoryPath),
-            new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
+            new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
         {
             AddProduct(writer, "apple-red", "Apple", "Red", "Phones", null);
             AddProduct(writer, "apple-white", "Apple", "White", "Phones", null);
@@ -106,7 +106,7 @@ public sealed class DrillSidewaysTests : IClassFixture<TestDirectoryFixture>
         var directoryPath = SubDir(nameof(DrillSideways_SelectedHierarchyUsesBaseScopeAndMissingBucket));
         using (var writer = new IndexWriter(
             new MMapDirectory(directoryPath),
-            new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
+            new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance }))
         {
             AddProduct(writer, "apple-red", "Apple", "Red", "Phones", new FacetPath("Technology", "Phones", "Apple"));
             AddProduct(writer, "apple-white", "Apple", "White", "Phones", new FacetPath("Technology", "Phones", "Apple"));
@@ -140,7 +140,7 @@ public sealed class DrillSidewaysTests : IClassFixture<TestDirectoryFixture>
     public void DrillSideways_HitsMatchNormalDrillDownIncludingBoostAndZeroTopN()
     {
         var directoryPath = SubDir(nameof(DrillSideways_HitsMatchNormalDrillDownIncludingBoostAndZeroTopN));
-        using (var writer = new IndexWriter(new MMapDirectory(directoryPath), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(directoryPath), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             AddScoredProduct(writer, "one", "phone phone phone", "Apple", "Red", new FacetPath("Technology", "Phones"));
             AddScoredProduct(writer, "two", "phone phone", "Apple", "White", new FacetPath("Technology", "Phones"));

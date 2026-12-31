@@ -1,4 +1,6 @@
 using Rowles.LeanCorpus.Codecs.Vectors;
+using Rowles.LeanCorpus.Index.Indexer;
+
 namespace Rowles.LeanCorpus.Search.Searcher;
 
 /// <summary>
@@ -180,6 +182,7 @@ public sealed partial class IndexSearcher
         if (aggregations.Length == 0)
             return (Search(query, topN), []);
 
+        RequireAggregationUsage(aggregations);
         var sideCollector = new AggregationSideCollector(aggregations, _readers);
         var (results, _) = SearchWithSideCollector(query, topN, sideCollector);
         if (results.TotalHits == 0) return (results, []);
@@ -197,6 +200,7 @@ public sealed partial class IndexSearcher
         if (aggregations.Length == 0)
             return (Search(query, topN, cancellationToken), []);
 
+        RequireAggregationUsage(aggregations);
         var sideCollector = new AggregationSideCollector(aggregations, _readers, cancellationToken);
         var (results, _) = SearchWithSideCollector(query, topN, sideCollector);
         return results.TotalHits == 0 ? (results, []) : (results, sideCollector.GetResults());
@@ -210,9 +214,20 @@ public sealed partial class IndexSearcher
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(aggregations);
+        RequireAggregationUsage(aggregations);
         var sideCollector = new HeterogeneousAggregationSideCollector(aggregations, _readers, cancellationToken);
         var (results, _) = SearchWithSideCollector(query, topN, sideCollector);
         return (results, sideCollector.GetResults(cancellationToken));
+    }
+
+    /// <summary>Numeric aggregations read numeric doc values, which Sort or Facet declares.</summary>
+    private void RequireAggregationUsage(IEnumerable<ISearchAggregationRequest> aggregations)
+    {
+        foreach (var aggregation in aggregations)
+        {
+            if (aggregation is AggregationRequest numeric)
+                FieldUsageGuard.Require(_readers, numeric.Field, FieldUsage.Sort | FieldUsage.Facet, "aggregate");
+        }
     }
 
     #endregion
@@ -225,6 +240,8 @@ public sealed partial class IndexSearcher
     /// </summary>
     public TopDocs SearchWithCollapse(Query query, int topN, CollapseField collapse)
     {
+        ArgumentNullException.ThrowIfNull(collapse);
+        FieldUsageGuard.Require(_readers, collapse.FieldName, FieldUsage.Sort, "collapse");
         var sideCollector = new CollapseSideCollector(collapse, topN);
         var (results, _) = SearchWithSideCollector(query, topN: 0, sideCollector);
         if (results.TotalHits == 0) return TopDocs.Empty;
@@ -236,10 +253,10 @@ public sealed partial class IndexSearcher
         if (reader.TryGetSortedDocValue(fieldName, localDocId, out string value))
             return value;
 
-        if (reader.TryGetSortedSetDocValues(fieldName, localDocId, out var setValues) && setValues.Count > 0)
+        if (reader.TryGetSortedSetView(fieldName, localDocId, out var setValues) && setValues.Count > 0)
             return setValues[0];
 
-        if (reader.TryGetBinaryDocValues(fieldName, localDocId, out var binaryValues) && binaryValues.Count > 0)
+        if (reader.TryGetBinaryView(fieldName, localDocId, out var binaryValues) && binaryValues.Count > 0)
             return System.Text.Encoding.UTF8.GetString(binaryValues[0]);
 
         return null;

@@ -52,7 +52,7 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
     public void KeepLatestCommitPolicy_PrunesOldCommitFiles()
     {
         var dir = new MMapDirectory(SubDir("del_policy_latest"));
-        var config = new IndexWriterConfig { DeletionPolicy = new KeepLatestCommitPolicy(), MaxBufferedDocs = 5 };
+        var config = new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, DeletionPolicy = new KeepLatestCommitPolicy(), MaxBufferedDocs = 5 };
 
         using (var writer = new IndexWriter(dir, config))
         {
@@ -77,7 +77,7 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
     public void KeepLastNCommitsPolicy_KeepsSpecifiedCount()
     {
         var dir = new MMapDirectory(SubDir("del_policy_n"));
-        var config = new IndexWriterConfig { DeletionPolicy = new KeepLastNCommitsPolicy(2), MaxBufferedDocs = 5 };
+        var config = new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, DeletionPolicy = new KeepLastNCommitsPolicy(2), MaxBufferedDocs = 5 };
 
         using (var writer = new IndexWriter(dir, config))
         {
@@ -143,7 +143,7 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
     public async Task BackgroundMerge_CommitReturnsImmediately_MergeRunsInBackground()
     {
         var dir = new MMapDirectory(SubDir("bg_merge"));
-        var config = new IndexWriterConfig { MaxBufferedDocs = 2, UseCompoundFile = true };
+        var config = new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 2, UseCompoundFile = true };
 
         using (var writer = new IndexWriter(dir, config))
         {
@@ -322,7 +322,7 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
     public void TermVectors_IntegrationWithIndexWriter()
     {
         var dir = new MMapDirectory(SubDir("tv_integration"));
-        var config = new IndexWriterConfig { StoreTermVectors = true };
+        var config = new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, StoreTermVectors = true };
 
         using (var writer = new IndexWriter(dir, config))
         {
@@ -350,6 +350,7 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
 
         using (var writer = new IndexWriter(dir, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             UseCompoundFile = true,
             StoreTermVectors = true
         }))
@@ -387,7 +388,7 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
     {
         var dir = new MMapDirectory(SubDir("cfs_docvalues"));
 
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig { UseCompoundFile = true }))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, UseCompoundFile = true }))
         {
             var first = new LeanDocument();
             first.Add(new TextField("body", "first document"));
@@ -428,7 +429,7 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
     {
         var path = SubDir("cfs_corrupt");
         var dir = new MMapDirectory(path);
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig { UseCompoundFile = true }))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, UseCompoundFile = true }))
         {
             var doc = new LeanDocument();
             doc.Add(new TextField("body", "hello"));
@@ -450,7 +451,7 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
     {
         var path = SubDir("cfs_corrupt_member");
         var dir = new MMapDirectory(path);
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig { UseCompoundFile = true }))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, UseCompoundFile = true }))
         {
             var doc = new LeanDocument();
             doc.Add(new TextField("body", "hello"));
@@ -497,7 +498,7 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
     [Fact(DisplayName = "Index Writer Config: Default Similarity Is BM25")]
     public void IndexWriterConfig_DefaultSimilarity_IsBm25()
     {
-        var config = new IndexWriterConfig();
+        var config = new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet };
         Assert.IsType<Bm25Similarity>(config.Similarity);
     }
 
@@ -507,7 +508,7 @@ public sealed class Stage2IndexTests : IClassFixture<TestDirectoryFixture>
     [Fact(DisplayName = "Index Writer Config: Custom Similarity Is Retained")]
     public void IndexWriterConfig_CustomSimilarity_IsRetained()
     {
-        var config = new IndexWriterConfig { Similarity = TfIdfSimilarity.Instance };
+        var config = new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, Similarity = TfIdfSimilarity.Instance };
         Assert.IsType<TfIdfSimilarity>(config.Similarity);
     }
 

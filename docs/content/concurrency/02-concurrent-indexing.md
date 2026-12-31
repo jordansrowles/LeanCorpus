@@ -49,9 +49,9 @@ Set the number of concurrent DWPT producers when the writer is constructed:
 var config = new IndexWriterConfig { IndexingConcurrency = 4 };
 ```
 
-`InitialiseDwptPool` is deprecated in favour of `IndexingConcurrency`, and
-`AddDocumentLockFree` is deprecated because it has no distinct lock-free
-execution path.
+`InitialiseDwptPool` was removed in 5.0; configure `IndexingConcurrency` before
+constructing the writer. `AddDocumentLockFree` was also removed because it had no distinct lock-free
+execution path. Use `AddDocument` instead.
 
 ## Tune bulk ingest
 
@@ -72,6 +72,17 @@ Background merges run while documents are added and after each commit, and casca
 next one. For a one-off bulk build, add the documents, call `Commit()`, then
 `ForceMerge(n)`: it waits for running merges and merges the remaining segments in
 balanced, concurrent groups.
+
+## Commit and refresh while documents change
+
+`Commit()`, `PrepareCommit()`, `GetNrtSegments()` and `CreateSnapshot()` include every change made before the call. They
+first write the buffered documents, and other threads can go on adding, updating and deleting meanwhile. Those later
+changes are in the next commit or refresh. An update is never split: the old document goes and the new one comes in the
+same commit.
+
+A few steps still hold up updates and deletes for a moment: applying the deletes and writing the commit file. A thread
+that fills a buffer while an earlier one is still waiting behind the commit waits too, so the backlog cannot grow from
+commit to commit.
 
 ## See also
 

@@ -18,7 +18,7 @@ namespace Rowles.LeanCorpus.Analysis.Analysers;
 /// Convenience factory methods are provided for common stemmer configurations.
 /// </para>
 /// </remarks>
-public sealed class StemmerAnalyser : IThreadLocalAnalyser
+public sealed class StemmerAnalyser : IThreadLocalAnalyser, ITermNormaliser
 {
     private readonly Analyser _inner;
 
@@ -43,6 +43,9 @@ public sealed class StemmerAnalyser : IThreadLocalAnalyser
     {
         _inner.Analyse(input, sink);
     }
+
+    /// <inheritdoc/>
+    public bool TryNormalise(ReadOnlySpan<char> input, out string normalised) => _inner.TryNormalise(input, out normalised);
 
     /// <inheritdoc/>
     public IAnalyser CreateThreadLocalAnalyser() => new StemmerAnalyser(_inner.Clone());

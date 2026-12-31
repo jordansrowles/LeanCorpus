@@ -21,7 +21,7 @@ public static partial class IndexRecovery
     /// <param name="cleanupOrphans">
     /// When <c>true</c>, deletes orphan segment files and stale temp files, unless a writer has the index open: its
     /// unpublished files look like orphans. The write lock is held meanwhile, so no writer can open the index.
-    /// When <c>false</c> (reader-side polling), only inspects the directory and never mutates it —
+    /// When <c>false</c> (reader-side polling), only inspects the directory and never mutates it because
     /// reader threads must not race the writer by deleting in-flight segment files.
     /// </param>
     /// <param name="catalog">The immutable codec catalogue used for file validation and temporary-file recognition.</param>
@@ -102,13 +102,11 @@ public static partial class IndexRecovery
         bool structureOnly)
     {
         var activity = trace.Activity;
-        RecoveryResult? committed = null;
-        List<CommitRejection>? committedRejections = null;
-        int committedCommitCount = 0;
         if (cleanupOrphans)
         {
+            RecoveryResult? committed = null;
+            List<CommitRejection>? committedRejections = null;
             var existingCommits = FindCommitFiles(directoryPath);
-            committedCommitCount = existingCommits.Count;
             for (int index = 0; index < existingCommits.Count; index++)
             {
                 var (generation, file) = existingCommits[index];
@@ -121,35 +119,16 @@ public static partial class IndexRecovery
             }
             if (committed is not null)
                 beforeMutation?.Invoke(committed);
-            foreach (string pending in FileOpenRetry.GetFiles(directoryPath, "segments_*.pending"))
-            {
-                string name = Path.GetFileName(pending);
-                if (int.TryParse(name.AsSpan("segments_".Length, name.Length - "segments_".Length - ".pending".Length), out int generation)
-                    && !FileOpenRetry.FileExists(Path.Combine(directoryPath, $"segments_{generation}")))
-                {
-                    var candidate = TryLoadCommit(directoryPath, pending, generation, catalog, wasFallback: false, out var pendingRejection);
-                    StopIfUndecidable(directoryPath, pendingRejection, trace, forWriting: false, pendingRejection is null ? null : [pendingRejection]);
-                    if (candidate is null)
-                        continue;
-                    using var directory = new MMapDirectory(directoryPath);
-                    if (committed is not null)
-                        VectorMutationGuard.EnsureCanRewrite(directory, committed.SegmentInfos);
-                    VectorMutationGuard.EnsureCanRewrite(directory, candidate.SegmentInfos);
-                    beforeMutation?.Invoke(candidate);
-                }
-            }
-        }
 
-        // Clean up any leftover temp files from interrupted commits (writer-side only).
-        if (cleanupOrphans)
-        {
+            CheckPendingCommits(directoryPath, catalog, committed, beforeMutation, trace);
+
             CleanupTempFiles(directoryPath, catalog);
             DiscardPendingCommits(directoryPath);
 
             // Cleanup changes no commit file, so validating the commits again would select the same one.
             if (committed is not null)
             {
-                activity?.SetTag("index.recovery.commit_count", committedCommitCount);
+                activity?.SetTag("index.recovery.commit_count", existingCommits.Count);
                 foreach (CommitRejection rejection in committedRejections ?? [])
                     RecordRejection(activity, rejection);
                 return Select(committed, committedRejections, directoryPath, cleanupOrphans: true, catalog, activity);
@@ -202,6 +181,32 @@ public static partial class IndexRecovery
         throw new InvalidDataException(
             $"Index at '{directoryPath}' is corrupt: {commitFiles.Count} commit file(s) found but none reference a valid set of segment files. "
             + "Rejected: " + string.Join("; ", rejections?.Select(static rejection => rejection.Describe()) ?? []) + ".");
+    }
+
+    private static void CheckPendingCommits(
+        string directoryPath,
+        CodecCatalog catalog,
+        RecoveryResult? committed,
+        Action<RecoveryResult>? beforeMutation,
+        RecoveryTrace trace)
+    {
+        foreach (string pending in FileOpenRetry.GetFiles(directoryPath, "segments_*.pending"))
+        {
+            string name = Path.GetFileName(pending);
+            if (!int.TryParse(name.AsSpan("segments_".Length, name.Length - "segments_".Length - ".pending".Length), out int generation)
+                || FileOpenRetry.FileExists(Path.Combine(directoryPath, $"segments_{generation}")))
+                continue;
+
+            var candidate = TryLoadCommit(directoryPath, pending, generation, catalog, wasFallback: false, out var pendingRejection);
+            StopIfUndecidable(directoryPath, pendingRejection, trace, forWriting: false, pendingRejection is null ? null : [pendingRejection]);
+            if (candidate is null)
+                continue;
+            using var directory = new MMapDirectory(directoryPath);
+            if (committed is not null)
+                VectorMutationGuard.EnsureCanRewrite(directory, committed.SegmentInfos);
+            VectorMutationGuard.EnsureCanRewrite(directory, candidate.SegmentInfos);
+            beforeMutation?.Invoke(candidate);
+        }
     }
 
     private static RecoveryResult Select(
@@ -357,12 +362,16 @@ public static partial class IndexRecovery
                 validSegments.Add(segId);
                 resolvedSegments.Add(segmentInfo);
             }
+            // Merged segments that another process deleted would otherwise be remembered for good.
+            if (structureOnly && directory.CheckedFiles.SegmentCount > 2 * validSegments.Count)
+                directory.CheckedFiles.PruneSegments(directory.ListAll().ToHashSet(StringComparer.Ordinal));
 
             return new RecoveryResult
             {
                 Generation = generation,
                 ContentToken = commitData.ContentToken,
                 FieldAnalysisIdentities = commitData.FieldAnalysisIdentities,
+                FieldUsages = commitData.FieldUsages,
                 SegmentIds = validSegments,
                 SegmentInfos = resolvedSegments,
                 CommitFilePath = commitFilePath,
@@ -465,6 +474,7 @@ public static partial class IndexRecovery
         /// predates recorded identities (ADR051).
         /// </summary>
         internal IReadOnlyDictionary<string, string>? FieldAnalysisIdentities { get; init; }
+        internal IReadOnlyDictionary<string, Indexer.FieldUsage>? FieldUsages { get; init; }
 
         /// <summary>Gets immutable segment metadata overlaid with this commit's deletion state.</summary>
         internal List<Segment.SegmentInfo> SegmentInfos { get; init; } = [];

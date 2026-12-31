@@ -286,7 +286,7 @@ internal sealed partial class HnswGraph : IDisposable
         NodeCount++;
     }
 
-    /// <summary>Returns the neighbours of a node at a given layer. Used by the writer.</summary>
+    /// <summary>Returns the neighbours of a node at a given layer.</summary>
     internal ReadOnlySpan<int> GetNeighbours(int docId, int level)
     {
         if (_frozenLevels is not null)
@@ -323,15 +323,6 @@ internal sealed partial class HnswGraph : IDisposable
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int LevelDegree(int level) => level == 0 ? M0 : M;
-
-    private ReadOnlySpan<int> NeighboursAt(int docId, int level)
-    {
-        if (_frozenLevels is not null)
-            return _frozenLevels[level].GetNeighbours(docId);
-        return _mutableLevels[level].TryGetValue(docId, out var list)
-            ? CollectionsMarshal.AsSpan(list)
-            : ReadOnlySpan<int>.Empty;
-    }
 
     public void Dispose() => ReleaseRetainedInput();
 

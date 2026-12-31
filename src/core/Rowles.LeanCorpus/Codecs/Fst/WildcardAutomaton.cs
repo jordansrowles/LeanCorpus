@@ -53,20 +53,25 @@ public sealed class WildcardAutomaton : IAutomaton
 
         var dfaTransitions = new List<int[]>();
         var dfaAccept = new List<bool>();
-        var setToId = new Dictionary<string, int>(StringComparer.Ordinal);
+        var setToId = new Dictionary<int[], int>(StateSetComparer<int>.Instance);
         var queue = new Queue<int[]>();
 
         int[] initialSet = EpsilonClosure(nfa, [0], acceptState);
-        setToId[SetKey(initialSet)] = 0;
+        setToId[initialSet] = 0;
         dfaTransitions.Add(NewTransitionRow());
         dfaAccept.Add(Array.IndexOf(initialSet, acceptState) >= 0);
         queue.Enqueue(initialSet);
 
-        var next = new SortedSet<int>();
+        // Neighbouring bytes usually move to the same NFA states. Reusing the previous byte's
+        // target skips the closure and lookup without changing which DFA state numbers are assigned.
+        var next = new List<int>();
+        var previousNext = new List<int>();
+        var inNext = new bool[nfa.Count];
         while (queue.Count > 0)
         {
             int[] currentSet = queue.Dequeue();
-            int currentDfa = setToId[SetKey(currentSet)];
+            int currentDfa = setToId[currentSet];
+            int previousDfa = -1;
 
             for (int b = 0; b < 256; b++)
             {
@@ -75,28 +80,48 @@ public sealed class WildcardAutomaton : IAutomaton
                 {
                     foreach (var (low, high, target) in nfa[state].Transitions)
                     {
-                        if (b >= low && b <= high)
+                        if (b >= low && b <= high && !inNext[target])
+                        {
+                            inNext[target] = true;
                             next.Add(target);
+                        }
                     }
                 }
 
                 if (next.Count == 0)
+                {
+                    previousDfa = -1;
                     continue;
+                }
+
+                foreach (int target in next)
+                    inNext[target] = false;
+                next.Sort();
+
+                if (previousDfa >= 0
+                    && System.Runtime.InteropServices.CollectionsMarshal.AsSpan(next)
+                        .SequenceEqual(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(previousNext)))
+                {
+                    dfaTransitions[currentDfa][b] = previousDfa;
+                    continue;
+                }
 
                 int[] nextSet = EpsilonClosure(nfa, next, acceptState);
-                string nextKey = SetKey(nextSet);
-                if (!setToId.TryGetValue(nextKey, out int nextDfa))
+                if (!setToId.TryGetValue(nextSet, out int nextDfa))
                 {
                     nextDfa = dfaTransitions.Count;
                     if (nextDfa == maxStates)
                         return;
-                    setToId[nextKey] = nextDfa;
+                    setToId[nextSet] = nextDfa;
                     dfaTransitions.Add(NewTransitionRow());
                     dfaAccept.Add(Array.IndexOf(nextSet, acceptState) >= 0);
                     queue.Enqueue(nextSet);
                 }
 
                 dfaTransitions[currentDfa][b] = nextDfa;
+                previousDfa = nextDfa;
+                previousNext.Clear();
+                previousNext.AddRange(next);
             }
         }
 
@@ -210,8 +235,6 @@ public sealed class WildcardAutomaton : IAutomaton
 
         return [.. result];
     }
-
-    private static string SetKey(int[] set) => string.Join(',', set);
 
     private static int[] NewTransitionRow()
     {

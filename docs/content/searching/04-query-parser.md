@@ -60,7 +60,7 @@ string.
 |---|---|
 | `term` | Match default field |
 | `field:term` | Match specific field |
-| `"a phrase"` | Phrase query |
+| `"a phrase"` | Phrase query. One word in quotes is searched as that word |
 | `"a phrase"~2` | Phrase with slop |
 | `+term` | Required clause |
 | `-term` | Excluded clause |
@@ -85,23 +85,81 @@ var hits = searcher.Search("body", "+quick -fox", topN: 10);
 
 The third arg accepts an analyser; pass `null` for the searcher default.
 
-## Analysing multi-term queries
+## Fields with different analysers
 
-`AnalysingQueryParser` also analyses the literal sections of wildcard and
-prefix terms:
+The parser's analyser is used for every field that has no other. Name the rest in `FieldAnalysers`, with the analysers
+the index is written with. A `StringField` holds exact values, which nothing analyses, so give it a `KeywordAnalyser`:
+
+```csharp
+var parser = new QueryParser("body", new StandardAnalyser())
+{
+    FieldAnalysers = new Dictionary<string, IAnalyser>
+    {
+        ["title"] = AnalyserFactory.Create("en"),
+        ["code"] = new KeywordAnalyser()
+    }
+};
+Query query = parser.Parse("Universit* AND code:AB*");
+```
+
+A parser that is made with an analyser factory can be used by several threads at once. Each parse then takes its own copy
+of these analysers, so they must implement `IThreadLocalAnalyser`, as the built-in ones do.
+
+## Wildcards and ranges
+
+The text of wildcards, prefixes and ranges gets the letters of the index from the analyser of its field, as words do. In
+a field with a `StandardAnalyser`, `Universit*` becomes `universit*` and `[Unicorn TO Unix]` becomes `[unicorn TO unix]`.
+Stop words are kept, so `THE*` becomes `the*`. Regular expressions are always used as typed.
+
+The analyser does this through `ITermNormaliser`, which turns a text into one word. Without it, or when the text is not
+one word, `QueryParser` uses the text as typed. `Wi-Fi*` is two words for a `StandardAnalyser`, so it stays `Wi-Fi*` and
+finds nothing. `AnalysingQueryParser` throws a `QueryParseException` instead, which suits an application that wants to
+tell its users why:
 
 ```csharp
 var parser = new AnalysingQueryParser("body", new StandardAnalyser());
-Query query = parser.Parse("QUICK*");
+Query query = parser.Parse("Wi-Fi*"); // throws
 ```
 
-Wildcard and range literals use the analyser's `ITermNormaliser` contract,
-which must map each literal to one non-empty term. `StandardAnalyser` applies
-lowercasing without stop-word removal, so `THE*` normalises to `the*`. A
-literal that produces no term or multiple tokens is rejected. Custom analysers
-that need analysed wildcard or range queries should implement
-`ITermNormaliser`; full `IAnalyser.Analyse` remains responsible for ordinary
-terms and phrases.
+A parser of your own can override `AnalyseMultiTerm` and `AnalyseRangeBound`, which are told the field.
+
+### Wildcards on a field with a stemmer
+
+On a Spanish field `Corazón*` becomes `corazon*`. The index of such a field holds stems, not whole words. English stores both
+`university` and `universities` as `universiti`:
+
+| Search | Finds them | Why |
+| --- | --- | --- |
+| `Universit*` | Yes | The stem starts with it |
+| `universities*` | No | It is longer than the stem |
+| `*sities` | No | The ending is not in the index |
+
+Stemmers also replace some endings. Spanish stores `conferencia` as `conferent`,
+so `conferenc*` does not find it, and `conferen*` does. Arabic stemming removes
+some beginnings as well.
+
+For wildcards on whole words, index the same text a second time in a field
+without a stemmer, and send wildcard searches there:
+
+```csharp
+var config = new IndexWriterConfig
+{
+    FieldAnalysers =
+    {
+        ["body"] = AnalyserFactory.Create("en"),
+        ["body_words"] = new StandardAnalyser()
+    }
+};
+
+document.Add(new TextField("body", text));
+document.Add(new TextField("body_words", text));
+
+Query query = new QueryParser("body_words", new StandardAnalyser()).Parse("Universities*");
+```
+
+Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer have no stemmer, but the
+typed text must be one word for the analyser. A longer text that it splits is
+used as typed.
 
 ## Complex phrases
 

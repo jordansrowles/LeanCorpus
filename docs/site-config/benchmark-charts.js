@@ -18,7 +18,7 @@ document.head.appendChild(chartJs);
 
 function render(full){
   var benchmarks = full.Benchmarks;
-  if(!benchmarks||!benchmarks.length){showError();return;}
+  if(!benchmarks?.length){showError();return;}
   status.remove();
 
   var colors=["#4e79a7","#f28e2b","#e15759","#76b7b2","#59a14f","#edc948","#b07aa1","#ff9da7","#9c755f","#bab0ac"];
@@ -39,18 +39,14 @@ function render(full){
 
   var labels=chartData.map(function(x){return x.label;});
 
-  var datasets=[];
-
-  datasets.push({
+  var datasets=[{
     type:"bar",
     label:"Allocated",
     data:chartData.map(function(x){return x.allocBytes;}),
     backgroundColor:colors[0]+"cc",
     yAxisID:"y",
     order:1
-  });
-
-  datasets.push({
+  },{
     type:"line",
     label:"Mean time",
     data:chartData.map(function(x){return x.meanNs;}),
@@ -60,7 +56,7 @@ function render(full){
     pointRadius:4,
     pointHoverRadius:6,
     order:0
-  });
+  }];
 
   chartData.forEach(function(m,i){
     datasets.push({
@@ -124,35 +120,35 @@ function render(full){
       chart.resize();
     });
   }
-
-  function makeScale(mode){
-    var base = {
-      type:"logarithmic",
-      position:"right",
-      title:{display:true,text:"Time (log\u2082)"},
-      ticks:{callback:fmtNs}
-    };
-    if(mode==="log10"){
-      base.title.text = "Time (log\u2081\u2080)";
-    } else if(mode==="linear"){
-      base.type = "linear";
-      base.title.text = "Time (linear)";
-    } else {
-      // log2 — afterBuildTicks to show powers of 2
-      base.afterBuildTicks = function(axis){
-        var min = axis.min, max = axis.max;
-        var ticks = [];
-        var v = Math.pow(2, Math.floor(Math.log2(min||1)));
-        while(v <= max){ ticks.push({value:v}); v *= 2; }
-        axis.ticks = ticks;
-      };
-    }
-    return base;
-  }
-
-  function fmtBytes(v){if(v>=1e9)return(v/1e9).toFixed(1)+" GB";if(v>=1e6)return(v/1e6).toFixed(1)+" MB";if(v>=1e3)return(v/1e3).toFixed(1)+" KB";return v+" B";}
-  function fmtNs(v){if(v>=1e9)return(v/1e9).toFixed(2)+" s";if(v>=1e6)return(v/1e6).toFixed(2)+" ms";if(v>=1e3)return(v/1e3).toFixed(2)+" μs";return v.toFixed(0)+" ns";}
 }
+
+function makeScale(mode){
+  var base = {
+    type:"logarithmic",
+    position:"right",
+    title:{display:true,text:"Time (log\u2082)"},
+    ticks:{callback:fmtNs}
+  };
+  if(mode==="log10"){
+    base.title.text = "Time (log\u2081\u2080)";
+  } else if(mode==="linear"){
+    base.type = "linear";
+    base.title.text = "Time (linear)";
+  } else {
+    // Show powers of 2 on the log2 scale.
+    base.afterBuildTicks = function(axis){
+      var min = axis.min, max = axis.max;
+      var ticks = [];
+      var v = Math.pow(2, Math.floor(Math.log2(min||1)));
+      while(v <= max){ ticks.push({value:v}); v *= 2; }
+      axis.ticks = ticks;
+    };
+  }
+  return base;
+}
+
+function fmtBytes(v){if(v>=1e9)return(v/1e9).toFixed(1)+" GB";if(v>=1e6)return(v/1e6).toFixed(1)+" MB";if(v>=1e3)return(v/1e3).toFixed(1)+" KB";return v+" B";}
+function fmtNs(v){if(v>=1e9)return(v/1e9).toFixed(2)+" s";if(v>=1e6)return(v/1e6).toFixed(2)+" ms";if(v>=1e3)return(v/1e3).toFixed(2)+" μs";return v.toFixed(0)+" ns";}
 
 function showError(){
   status.textContent = "The interactive chart could not be loaded. The benchmark table and JSON results are still available."

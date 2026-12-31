@@ -6,6 +6,7 @@ using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Analysis.Filters;
 using Rowles.LeanCorpus.Analysis.Tokenisers;
 using Rowles.LeanCorpus.Analysis.Tokenisers.Japanese;
+using Rowles.LeanCorpus.Tests.Analysis;
 using Rowles.LeanCorpus.Tests.Shared.Infrastructure;
 
 using Xunit;
@@ -64,6 +65,48 @@ public sealed class CJKTokeniserTests
         sink.Tokens.Clear();
         tokeniser.Tokenise("日本語べる", sink);
         Assert.Equal(["日本", "本語", "べる"], sink.Tokens.Select(static token => token.Text));
+    }
+
+    [Theory]
+    [InlineData("東京は日本の首都です", "東京 は 日本 の 首都 です")]
+    [InlineData("2024年北京", "2024 年北 北京")]
+    [InlineData("iPhone手机很好", "iPhone 手机 机很 很好")]
+    [InlineData("대한민국大韓民國", "대한민국 大韓 韓民 民國")]
+    [InlineData("서울 漢字를 한자漢로", "서울 漢字 를 한자 漢 로")]
+    [InlineData("York\U00020000\U00020001 Leeds", "York \U00020000\U00020001 Leeds")]
+    public void CJKBigramTokeniser_IdeographsAfterAWord_AreBigrammed(string input, string expected)
+    {
+        var sink = new MaterialisingTokenSink();
+        new CJKBigramTokeniser().Tokenise(input, sink);
+
+        Assert.Equal(expected.Split(' '), sink.Tokens.Select(static token => token.Text));
+        Assert.All(sink.Tokens, token => Assert.Equal(token.Text, input[token.StartOffset..token.EndOffset]));
+        Assert.All(sink.Tokens, static token =>
+            Assert.Equal(CjkUnicode.IsIdeograph(char.ConvertToUtf32(token.Text, 0)), token.Type == CJKBigramTokeniser.CjkType));
+    }
+
+    [Fact]
+    public void CJKBigramTokeniser_MixedText_GivesTheTokensOfItsPartsInOrder()
+    {
+        // Parts alternate between ideographs and other text, so a word must never run into the next part.
+        string[] ideographs = ["日", "日本", "大韓民國", "\U00020000", "北\U00020001京"];
+        string[] others = ["London", "42", "한국어", "は", "テスト", " ", ", ", "e\u0301", "Leeds 7 ", "\U00010400"];
+        var random = new Random(20261230); // NOSONAR: S2245, repeatable test data.
+        for (int round = 0; round < 500; round++)
+        {
+            var parts = Enumerable.Range(0, random.Next(2, 9))
+                .Select(i => i % 2 == 0 ? others[random.Next(others.Length)] : ideographs[random.Next(ideographs.Length)]).ToArray();
+            var expected = parts.SelectMany(static part => Tokens(part));
+
+            Assert.Equal(expected, Tokens(string.Concat(parts)));
+        }
+
+        static string[] Tokens(string text)
+        {
+            var sink = new MaterialisingTokenSink();
+            new CJKBigramTokeniser().Tokenise(text, sink);
+            return sink.Tokens.Select(static token => token.Text).ToArray();
+        }
     }
 
     [Fact(DisplayName = "CJKBigramTokeniser: CJK compatibility ideographs bigrammed")]
@@ -686,7 +729,7 @@ public sealed class CJKTokeniserTests
     [Fact(DisplayName = "AnalyserFactory: Chinese has stop words configured")]
     public void AnalyserFactory_Chinese_HasStopWords()
     {
-        var analyser = AnalyserFactory.Create("zh");
+        var analyser = AnalyserFactory.CreateWithLexicon("zh", LexiconFixtures.Fixture("zh"));
         var sink = new MaterialisingTokenSink();
         analyser.Analyse("\u7684", sink); // 的 alone (Chinese stop word)
         Assert.Empty(sink.Tokens);
@@ -728,20 +771,16 @@ public sealed class CJKTokeniserTests
         }
     }
 
-    [Theory(DisplayName = "AnalyserFactory: Chinese, Japanese and Korean use their own tokenisers")]
-    [InlineData("zh", "\u6211\u7684\u732B\u5728\u4E2D\u534E\u4EBA\u6C11\u5171\u548C\u56FD, \u5317\u4EAC\u5927\u5B66 test", "\u732B")]
+    [Theory(DisplayName = "AnalyserFactory: Japanese and Korean use their own tokenisers")]
     [InlineData("ja", "\u79C1\u306F\u5B66\u751F\u3067\u3059\u3002\u6771\u4EAC\u90FD\u306B\u4F4F\u3080\u30C6\u30B9\u30C8", "\u5B66\u751F")]
     [InlineData("ko", "\uD55C\uAD6D\uC5B4 \uD14C\uC2A4\uD2B8 \u65E5\u672C\u8A9E test", "\uD55C\uAD6D\uC5B4")]
     public void AnalyserFactory_Cjk_UsesItsOwnTokeniser(string language, string text, string word)
     {
-#pragma warning disable CS0618 // The small built-in lexicon is what the factory uses until another is registered.
         ISpanTokeniser tokeniser = language switch
         {
-            "zh" => new ChineseLexiconTokeniser(ChineseLexicon.Default),
             "ja" => new JapaneseTokeniser(),
             _ => new CJKBigramTokeniser(),
         };
-#pragma warning restore CS0618
         var raw = new MaterialisingTokenSink();
         tokeniser.Tokenise(text, raw);
         var analysed = new MaterialisingTokenSink();

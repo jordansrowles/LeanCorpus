@@ -115,7 +115,7 @@ public sealed class LostDocumentTests : IDisposable
             writer.Commit();
         }
 
-        Thread.Sleep(20);
+        SoftDeleteTiming.WaitForMillisecondRetention();
         using (var reopened = new IndexWriter(directory, new IndexWriterConfig { SoftDeletesEnabled = false, SoftDeleteRetentionSeconds = retention }))
         {
             if (compact)

@@ -117,13 +117,18 @@ public sealed class NumericPointReadTests(TestDirectoryFixture fixture) : IClass
     #region Values that are not numbers
 
     [Theory(DisplayName = "Number Trees: Repeated values beside NaN are found before and after merges")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void RepeatedValuesBesideNaNSurviveMerges(bool storeDocValues)
+    [InlineData(FieldUsage.Sort)]
+    [InlineData(FieldUsage.None)]
+    public void RepeatedValuesBesideNaNSurviveMerges(FieldUsage usage)
     {
         string path = NewPath();
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { BKDMaxLeafSize = 2, MergePolicy = NoMergePolicy.Instance });
+        using var writer = new IndexWriter(directory, new IndexWriterConfig
+        {
+            BKDMaxLeafSize = 2,
+            MergePolicy = NoMergePolicy.Instance,
+            Schema = new IndexSchema { DefaultUsage = usage },
+        });
         Add(double.NaN, double.NaN, 7, 99);
         writer.Commit();
         Add(100);
@@ -144,7 +149,7 @@ public sealed class NumericPointReadTests(TestDirectoryFixture fixture) : IClass
         {
             var document = new LeanDocument();
             foreach (double value in values)
-                document.Add(new NumericField("n", value, stored: false, boost: 1f, storeDocValues));
+                document.Add(new NumericField("n", value, stored: false));
             writer.AddDocument(document);
         }
     }

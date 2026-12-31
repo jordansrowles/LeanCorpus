@@ -159,7 +159,6 @@ public sealed partial class IndexSearcher
     private void ExecuteVectorQuery(
         VectorQuery query,
         SegmentReader reader,
-        Dictionary<(string Field, string Term), int> globalDFs,
         ref TopNCollector collector)
     {
         var prepared = GetPreparedVectorQuery(query);

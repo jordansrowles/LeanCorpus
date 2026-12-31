@@ -27,3 +27,13 @@ assertion failed. A sleep cannot establish ordering.
 
 Keep the controller independent of Engine types. Source-link it into the owning
 test project and keep the adapter beside the tests that understand the operation.
+
+## Server scheduling on 5.0
+
+Bind the adapter to the runtime that owns the refresh, receipt, reservation or
+save. Await asynchronous rendezvous and run continuations asynchronously. Exercise
+two independent runtimes and verify that pausing one leaves the other free to
+progress. Cancel a paused operation and check that disposal drains its callbacks.
+
+Keep the one-shot persistence failure slot separate. A notification that a save
+is about to begin cannot replace the failure returned by persistence itself.

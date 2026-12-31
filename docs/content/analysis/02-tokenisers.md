@@ -10,7 +10,7 @@ Tokenisers split raw text into token boundaries. Choose based on the input struc
 | `LetterTokeniser` | Emits letter runs only; drops digits and punctuation |
 | `NGramTokeniser` | Sliding n-grams across tokens |
 | `EdgeNGramTokeniser` | Prefix n-grams; useful for autocomplete-style matching |
-| `CJKBigramTokeniser` | Overlapping bigrams for CJK ideographs with supplementary-plane support |
+| `CJKBigramTokeniser` | Overlapping bigrams for CJK ideographs with supplementary-plane support. Other text is split into words, which end where ideographs begin |
 | `ChineseLexiconTokeniser` | Greedy longest-match Chinese segmentation with unigram fallback |
 | `ChineseWordGraphTokeniser` | Chinese segmentation by the most probable path through the dictionary word graph, using jieba-format word frequencies (jieba without its HMM) |
 | `JapaneseTokeniser` | Dictionary-backed least-cost segmentation using the versioned Japanese `.jlc` codec. Custom dictionaries are owned by `JapaneseDictionary` and borrowed by the tokeniser |
@@ -22,6 +22,9 @@ Tokenisers split raw text into token boundaries. Choose based on the input struc
 | `ThaiTokeniser` | Thai segmentation with dictionary. Needs a lexicon loaded from file or stream |
 | `PatternTokeniser` | Regex-based tokenisation. Accepts a pattern string and optional group index |
 | `MediaWikiTokeniser` | MediaWiki markup: headings, bold and italic text, links, categories, citations. Each word gets the type of its markup. Bold, italic and external links end on their own line |
+
+`Uax29UrlEmailTokeniser` was removed in LeanCorpus 5.0 and Rowles.Text 3.0. Use
+`UrlEmailTokeniser` instead, including for the optional `MediaWikiTokeniser` body-text parameter.
 
 Thai delegation in `IcuTokeniser` and `UrlEmailTokeniser` preserves the nested tokeniser's position increments, graph position lengths, types and payloads. Only character offsets are shifted back to the original input.
 

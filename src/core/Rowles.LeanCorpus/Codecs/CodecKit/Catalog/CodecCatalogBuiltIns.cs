@@ -103,10 +103,9 @@ internal static class CodecCatalogBuiltIns
                 isWritable: version == currentVersion,
                 legacyFraming,
                 migrationBehaviour: currentMigrationBehaviour == CodecMigrationBehaviour.CoordinatedRewrite
-                    ? CodecMigrationBehaviour.CoordinatedRewrite
-                    : version == currentVersion
-                        ? currentMigrationBehaviour
-                        : CodecMigrationBehaviour.Rewrite);
+                    || version == currentVersion
+                    ? currentMigrationBehaviour
+                    : CodecMigrationBehaviour.Rewrite);
         }
 
         return new CodecFileDescriptor(

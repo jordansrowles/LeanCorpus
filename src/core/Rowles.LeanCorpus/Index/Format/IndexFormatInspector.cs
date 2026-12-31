@@ -182,6 +182,7 @@ public static partial class IndexFormatInspector
             CommitGeneration = commitGeneration,
             ContentToken = commitData.ContentToken,
             FieldAnalysisIdentities = commitData.FieldAnalysisIdentities,
+            FieldUsages = commitData.FieldUsages,
             SegmentIds = segmentIds,
             SegmentStates = segmentStates,
             Segments = segments,

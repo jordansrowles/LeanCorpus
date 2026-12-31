@@ -396,7 +396,9 @@ public sealed partial class SegmentReader : IDisposable
     {
         using var fileAccess = SegmentFileAccess.Open(directory, info);
         SegmentStructureValidator.ValidateRequiredFiles(info, fileAccess.LogicalFiles);
-        if (fileAccess.Exists(".fln"))
+        // The check at opening has usually read this file just now, and loading the lengths reads it again.
+        if (fileAccess.Exists(".fln") && !directory.CheckedFiles.IsFileUnchanged(
+            directory.DirectoryPath, info.SegmentId + (fileAccess.IsCompound ? ".cfs" : ".fln")))
             FieldLengthReader.Validate(fileAccess.OpenInput(".fln"), info.DocCount);
     }
 
@@ -454,10 +456,39 @@ public sealed partial class SegmentReader : IDisposable
     internal ParentBitSet? GetParentBitSet() { using var lease = AcquireReadLease(); return lease.State.GetParentBitSet(); }
     internal bool FileExists(string extension) { using var lease = AcquireReadLease(); return lease.State.FileExists(extension); }
     internal IndexInput OpenInput(string extension) { using var lease = AcquireReadLease(); return lease.State.OpenInput(extension); }
-    public float GetNorm(int docId, string field) { if (TryGetFastState(out var state)) return state.GetNorm(docId, field); using var lease = AcquireReadLease(); return lease.State.GetNorm(docId, field); }
-    public float GetFieldBoost(int docId, string field) { if (TryGetFastState(out var state)) return state.GetFieldBoost(docId, field); using var lease = AcquireReadLease(); return lease.State.GetFieldBoost(docId, field); }
-    internal bool TryGetFieldBoosts(string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out float[]? boosts) { if (TryGetFastState(out var state)) return state.TryGetFieldBoosts(field, out boosts); using var lease = AcquireReadLease(); return lease.State.TryGetFieldBoosts(field, out boosts); }
-    public int GetFieldLength(int docId, string field) { if (TryGetFastState(out var state)) return state.GetFieldLength(docId, field); using var lease = AcquireReadLease(); return lease.State.GetFieldLength(docId, field); }
+    public float GetNorm(int docId, string field)
+    {
+        if (TryGetFastState(out var state))
+            return state.GetNorm(docId, field);
+        using var lease = AcquireReadLease();
+        return lease.State.GetNorm(docId, field);
+    }
+    public float GetFieldBoost(int docId, string field)
+    {
+        if (TryGetFastState(out var state))
+            return state.GetFieldBoost(docId, field);
+        using var lease = AcquireReadLease();
+        return lease.State.GetFieldBoost(docId, field);
+    }
+    internal void CopyNorms(string field, ReadOnlySpan<int> docIdMap, Span<float> norms, Span<float> boosts)
+    {
+        using var lease = AcquireReadLease();
+        lease.State.CopyNorms(field, docIdMap, norms, boosts);
+    }
+    internal bool TryGetFieldBoosts(string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out float[]? boosts)
+    {
+        if (TryGetFastState(out var state))
+            return state.TryGetFieldBoosts(field, out boosts);
+        using var lease = AcquireReadLease();
+        return lease.State.TryGetFieldBoosts(field, out boosts);
+    }
+    public int GetFieldLength(int docId, string field)
+    {
+        if (TryGetFastState(out var state))
+            return state.GetFieldLength(docId, field);
+        using var lease = AcquireReadLease();
+        return lease.State.GetFieldLength(docId, field);
+    }
     /// <summary>
     /// Tries to retrieve field lengths for this segment. The returned array is a
     /// defensive copy and can be changed without affecting later reads.
@@ -503,13 +534,20 @@ public sealed partial class SegmentReader : IDisposable
     internal int[] GetDocIds(string qualifiedTerm) { using var lease = AcquireReadLease(); return lease.State.GetDocIds(qualifiedTerm); }
     public int GetDocFreq(string field, string term) { using var lease = AcquireReadLease(); return lease.State.GetDocFreq(field, term); }
     internal int GetDocFreq(string qualifiedTerm) { using var lease = AcquireReadLease(); return lease.State.GetDocFreq(qualifiedTerm); }
-    public int GetDocFreqByQualified(string qualifiedTerm) { if (TryGetFastState(out var state)) return state.GetDocFreqByQualified(qualifiedTerm); using var lease = AcquireReadLease(); return lease.State.GetDocFreqByQualified(qualifiedTerm); }
+    public int GetDocFreqByQualified(string qualifiedTerm)
+    {
+        if (TryGetFastState(out var state))
+            return state.GetDocFreqByQualified(qualifiedTerm);
+        using var lease = AcquireReadLease();
+        return lease.State.GetDocFreqByQualified(qualifiedTerm);
+    }
     internal int GetDocFreqByQualified(ReadOnlySpan<char> qualifiedTerm) { using var lease = AcquireReadLease(); return lease.State.GetDocFreqByQualified(qualifiedTerm); }
     internal long GetCollectionFrequency(string qualifiedTerm) { using var lease = AcquireReadLease(); return lease.State.GetCollectionFrequency(qualifiedTerm); }
     internal int ReadDocFreqAtOffset(long offset) { using var lease = AcquireReadLease(); return lease.State.ReadDocFreqAtOffset(offset); }
     internal int TermOffsetCacheCount { get { using var lease = AcquireReadLease(); return lease.State.TermOffsetCacheCount; } }
     internal long TermOffsetCacheHits { get { using var lease = AcquireReadLease(); return lease.State.TermOffsetCacheHits; } }
 
+    internal DocumentPresence FindDocumentsWithTerms(string field) { using var lease = AcquireReadLease(); return lease.State.FindDocumentsWithTerms(field); }
     public PostingsEnum GetPostingsEnum(string qualifiedTerm)
     {
         if (TryGetFastState(out var state)) return state.GetPostingsEnum(qualifiedTerm);
@@ -598,8 +636,20 @@ public sealed partial class SegmentReader : IDisposable
     public IReadOnlyDictionary<string, IReadOnlyList<byte[]>> GetStoredBinaryFields(int docId) { using var lease = AcquireReadLease(); return lease.State.GetStoredBinaryFields(docId); }
     public IReadOnlyDictionary<string, IReadOnlyList<byte[]>> GetStoredBinaryFields(int docId, ISet<string>? fieldsToLoad) { using var lease = AcquireReadLease(); return lease.State.GetStoredBinaryFields(docId, fieldsToLoad); }
 
-    public bool TryGetNumericValue(string field, int docId, out double value) { if (TryGetFastState(out var state)) return state.TryGetNumericValue(field, docId, out value); using var lease = AcquireReadLease(); return lease.State.TryGetNumericValue(field, docId, out value); }
-    internal bool TryGetNumericDocValues(string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out NumericDocValuesColumn? values) { if (TryGetFastState(out var state)) return state.TryGetNumericDocValues(field, out values); using var lease = AcquireReadLease(); return lease.State.TryGetNumericDocValues(field, out values); }
+    public bool TryGetNumericValue(string field, int docId, out double value)
+    {
+        if (TryGetFastState(out var state))
+            return state.TryGetNumericValue(field, docId, out value);
+        using var lease = AcquireReadLease();
+        return lease.State.TryGetNumericValue(field, docId, out value);
+    }
+    internal bool TryGetNumericDocValues(string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out NumericDocValuesColumn? values)
+    {
+        if (TryGetFastState(out var state))
+            return state.TryGetNumericDocValues(field, out values);
+        using var lease = AcquireReadLease();
+        return lease.State.TryGetNumericDocValues(field, out values);
+    }
     internal bool TryGetNumericDocValuesPresence(string field, out Util.RoaringBitmap? presence)
     {
         if (TryGetFastState(out var state) && state.TryGetNumericDocValues(field, out var fastValues))
@@ -618,17 +668,88 @@ public sealed partial class SegmentReader : IDisposable
         presence = null;
         return false;
     }
-    internal bool HasNumericDocValues(string field) { if (TryGetFastState(out var state)) return state.HasNumericDocValues(field); using var lease = AcquireReadLease(); return lease.State.HasNumericDocValues(field); }
-    internal bool HasInt64DocValues(string field) { if (TryGetFastState(out var state)) return state.HasInt64DocValues(field); using var lease = AcquireReadLease(); return lease.State.HasInt64DocValues(field); }
-    internal bool HasSortedDocValues(string field) { if (TryGetFastState(out var state)) return state.HasSortedDocValues(field); using var lease = AcquireReadLease(); return lease.State.HasSortedDocValues(field); }
-    internal bool HasSortedSetDocValues(string field) { if (TryGetFastState(out var state)) return state.HasSortedSetDocValues(field); using var lease = AcquireReadLease(); return lease.State.HasSortedSetDocValues(field); }
-    internal bool HasSortedNumericDocValues(string field) { if (TryGetFastState(out var state)) return state.HasSortedNumericDocValues(field); using var lease = AcquireReadLease(); return lease.State.HasSortedNumericDocValues(field); }
-    internal bool HasSortedInt64DocValues(string field) { if (TryGetFastState(out var state)) return state.HasSortedInt64DocValues(field); using var lease = AcquireReadLease(); return lease.State.HasSortedInt64DocValues(field); }
-    internal bool HasBinaryDocValues(string field) { if (TryGetFastState(out var state)) return state.HasBinaryDocValues(field); using var lease = AcquireReadLease(); return lease.State.HasBinaryDocValues(field); }
+    internal bool HasNumericDocValues(string field)
+    {
+        if (TryGetFastState(out var state))
+            return state.HasNumericDocValues(field);
+        using var lease = AcquireReadLease();
+        return lease.State.HasNumericDocValues(field);
+    }
+    internal bool HasInt64DocValues(string field)
+    {
+        if (TryGetFastState(out var state))
+            return state.HasInt64DocValues(field);
+        using var lease = AcquireReadLease();
+        return lease.State.HasInt64DocValues(field);
+    }
+    internal bool HasSortedDocValues(string field)
+    {
+        if (TryGetFastState(out var state))
+            return state.HasSortedDocValues(field);
+        using var lease = AcquireReadLease();
+        return lease.State.HasSortedDocValues(field);
+    }
+    internal bool HasSortedSetDocValues(string field)
+    {
+        if (TryGetFastState(out var state))
+            return state.HasSortedSetDocValues(field);
+        using var lease = AcquireReadLease();
+        return lease.State.HasSortedSetDocValues(field);
+    }
+    internal bool HasSortedNumericDocValues(string field)
+    {
+        if (TryGetFastState(out var state))
+            return state.HasSortedNumericDocValues(field);
+        using var lease = AcquireReadLease();
+        return lease.State.HasSortedNumericDocValues(field);
+    }
+    internal bool HasSortedInt64DocValues(string field)
+    {
+        if (TryGetFastState(out var state))
+            return state.HasSortedInt64DocValues(field);
+        using var lease = AcquireReadLease();
+        return lease.State.HasSortedInt64DocValues(field);
+    }
+    internal bool HasBinaryDocValues(string field)
+    {
+        if (TryGetFastState(out var state))
+            return state.HasBinaryDocValues(field);
+        using var lease = AcquireReadLease();
+        return lease.State.HasBinaryDocValues(field);
+    }
     internal void ValidateDocValuesDocumentCounts() { using var lease = AcquireReadLease(); lease.State.ValidateDocValuesDocumentCounts(); }
-    public bool TryGetInt64Value(string field, int docId, out long value) { if (TryGetFastState(out var state)) return state.TryGetInt64Value(field, docId, out value); using var lease = AcquireReadLease(); return lease.State.TryGetInt64Value(field, docId, out value); }
-    public bool TryGetSortedDocValue(string field, int docId, out string value) { if (TryGetFastState(out var state)) return state.TryGetSortedDocValue(field, docId, out value); using var lease = AcquireReadLease(); return lease.State.TryGetSortedDocValue(field, docId, out value); }
-    public bool TryGetSortedDocOrdinal(string field, int docId, out int ordinal) { if (TryGetFastState(out var state)) return state.TryGetSortedDocOrdinal(field, docId, out ordinal); using var lease = AcquireReadLease(); return lease.State.TryGetSortedDocOrdinal(field, docId, out ordinal); }
+    public bool TryGetInt64Value(string field, int docId, out long value)
+    {
+        if (TryGetFastState(out var state))
+            return state.TryGetInt64Value(field, docId, out value);
+        using var lease = AcquireReadLease();
+        return lease.State.TryGetInt64Value(field, docId, out value);
+    }
+    public bool TryGetSortedDocValue(string field, int docId, out string value)
+    {
+        if (TryGetFastState(out var state))
+            return state.TryGetSortedDocValue(field, docId, out value);
+        using var lease = AcquireReadLease();
+        return lease.State.TryGetSortedDocValue(field, docId, out value);
+    }
+    public bool TryGetSortedDocOrdinal(string field, int docId, out int ordinal)
+    {
+        if (TryGetFastState(out var state))
+            return state.TryGetSortedDocOrdinal(field, docId, out ordinal);
+        using var lease = AcquireReadLease();
+        return lease.State.TryGetSortedDocOrdinal(field, docId, out ordinal);
+    }
+    internal bool TryGetSortedSetView(string field, int docId, out DocValuesView<string> values)
+    {
+        if (TryGetFastState(out var state))
+        {
+            values = state.GetSortedSetView(field, docId);
+            return values.Count > 0;
+        }
+        bool found = TryGetSortedSetDocValues(field, docId, out var owned);
+        values = new DocValuesView<string>(owned);
+        return found;
+    }
     public bool TryGetSortedSetDocValues(string field, int docId, out IReadOnlyList<string> values)
     {
         using var lease = AcquireReadLease();
@@ -717,6 +838,18 @@ public sealed partial class SegmentReader : IDisposable
         ordinals = view.ToArray();
         return true;
     }
+    internal bool TryGetSortedNumericView(string field, int docId, out DocValuesView<double> values)
+    {
+        if (TryGetFastState(out var state))
+        {
+            values = state.GetSortedNumericView(field, docId);
+            return values.Count > 0;
+        }
+        bool found = TryGetSortedNumericDocValues(field, docId, out var owned);
+        values = new DocValuesView<double>(owned);
+        return found;
+    }
+
     public bool TryGetSortedNumericDocValues(string field, int docId, out IReadOnlyList<double> values)
     {
         using var lease = AcquireReadLease();
@@ -724,6 +857,18 @@ public sealed partial class SegmentReader : IDisposable
         values = view.ToArray();
         return true;
     }
+    internal bool TryGetSortedInt64View(string field, int docId, out DocValuesView<long> values)
+    {
+        if (TryGetFastState(out var state))
+        {
+            values = state.GetSortedInt64View(field, docId);
+            return values.Count > 0;
+        }
+        bool found = TryGetSortedInt64DocValues(field, docId, out var owned);
+        values = new DocValuesView<long>(owned);
+        return found;
+    }
+
     public bool TryGetSortedInt64DocValues(string field, int docId, out IReadOnlyList<long> values)
     {
         using var lease = AcquireReadLease();
@@ -885,10 +1030,34 @@ public sealed partial class SegmentReader : IDisposable
     public List<(int DocId, double Value)> GetNumericPointsInSet(string field, IReadOnlySet<double> values) { using var lease = AcquireReadLease(); return lease.State.GetNumericPointsInSet(field, values, LiveDocuments); }
     public List<(int DocId, long Value)> GetInt64Range(string field, long min, long max) { using var lease = AcquireReadLease(); return lease.State.GetInt64Range(field, min, max, LiveDocuments); }
     internal bool VisitInt64Range(string field, long min, long max, Action<int, long> visitor) { using var lease = AcquireReadLease(); return lease.State.VisitInt64Range(field, min, max, visitor, LiveDocuments); }
-    internal bool TryGetNumericRangeColumn(string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out NumericDocValuesColumn? column) { if (TryGetFastState(out var state)) return state.TryGetNumericRangeColumn(field, out column); using var lease = AcquireReadLease(); return lease.State.TryGetNumericRangeColumn(field, out column); }
-    internal bool TryGetInt64RangeColumn(string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Int64DocValuesColumn? column) { if (TryGetFastState(out var state)) return state.TryGetInt64RangeColumn(field, out column); using var lease = AcquireReadLease(); return lease.State.TryGetInt64RangeColumn(field, out column); }
-    internal long EstimateNumericRange(string field, double min, double max) { if (TryGetFastState(out var state)) return state.EstimateNumericRange(field, min, max); using var lease = AcquireReadLease(); return lease.State.EstimateNumericRange(field, min, max); }
-    internal long EstimateInt64Range(string field, long min, long max) { if (TryGetFastState(out var state)) return state.EstimateInt64Range(field, min, max); using var lease = AcquireReadLease(); return lease.State.EstimateInt64Range(field, min, max); }
+    internal bool TryGetNumericRangeColumn(string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out NumericDocValuesColumn? column)
+    {
+        if (TryGetFastState(out var state))
+            return state.TryGetNumericRangeColumn(field, out column);
+        using var lease = AcquireReadLease();
+        return lease.State.TryGetNumericRangeColumn(field, out column);
+    }
+    internal bool TryGetInt64RangeColumn(string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Int64DocValuesColumn? column)
+    {
+        if (TryGetFastState(out var state))
+            return state.TryGetInt64RangeColumn(field, out column);
+        using var lease = AcquireReadLease();
+        return lease.State.TryGetInt64RangeColumn(field, out column);
+    }
+    internal long EstimateNumericRange(string field, double min, double max)
+    {
+        if (TryGetFastState(out var state))
+            return state.EstimateNumericRange(field, min, max);
+        using var lease = AcquireReadLease();
+        return lease.State.EstimateNumericRange(field, min, max);
+    }
+    internal long EstimateInt64Range(string field, long min, long max)
+    {
+        if (TryGetFastState(out var state))
+            return state.EstimateInt64Range(field, min, max);
+        using var lease = AcquireReadLease();
+        return lease.State.EstimateInt64Range(field, min, max);
+    }
     internal bool HasNumericCompanionPoints(string field) { using var lease = AcquireReadLease(); return lease.State.HasNumericCompanionPoints(field); }
     internal bool HasInt64CompanionPoints(string field) { using var lease = AcquireReadLease(); return lease.State.HasInt64CompanionPoints(field); }
     internal void VisitNumericCompanionPoints(string field, Action<int, double> visitor) { using var lease = AcquireReadLease(); lease.State.VisitNumericCompanionPoints(field, visitor); }

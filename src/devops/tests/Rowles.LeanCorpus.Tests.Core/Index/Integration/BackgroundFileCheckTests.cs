@@ -2,6 +2,7 @@ using Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine;
 using Rowles.LeanCorpus.Tests.Core.Index.Chaos.StateMachine.Lifecycle;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index;
 
@@ -48,6 +49,7 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
             using var directory = new MMapDirectory(path);
             using var writer = new IndexWriter(directory, new IndexWriterConfig
             {
+                Schema = FieldUsageSchemas.SortAndFacet,
                 DurableCommits = false, UseCompoundFile = compound, StoreTermVectors = true, MaxBufferedDocs = DocumentCount * 2,
             });
             var random = new Random(66); // NOSONAR: S2245, a seeded generator makes the index reproducible; nothing here is security-sensitive.
@@ -115,7 +117,7 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
     {
         string path = indices.NewPath();
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = false }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, UseCompoundFile = false }))
         {
             for (int i = 0; i < 3; i++)
                 writer.AddDocument(ModelDocument.Create(i).ToLeanDocument());
@@ -161,20 +163,29 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
     }
 
     [Theory(DisplayName = "File check: Damage inside a compound file is reported with the member's name")]
-    [InlineData(0.3)]
-    [InlineData(0.7)]
-    public void DamagedCompoundMember_IsReported(double position)
+    [InlineData(".fdt")]
+    [InlineData(".pos")]
+    public void DamagedCompoundMember_IsReported(string suffix)
     {
         string path = indices.Copy(compound: true);
         string container = Assert.Single(Directory.GetFiles(path, "*.cfs"));
-        FlipByte(container, (long)(new FileInfo(container).Length * position));
+        string member = Path.GetFileNameWithoutExtension(container) + suffix;
+        long middle;
+        using (var directory = new MMapDirectory(path))
+        {
+            using var input = new CompoundSegmentFileSource(directory, Path.GetFileNameWithoutExtension(container)).OpenInput(member);
+            byte[] contents = input.ReadBytes((int)input.Length);
+            middle = File.ReadAllBytes(container).AsSpan().IndexOf(contents) + contents.Length / 2;
+        }
+
+        FlipByte(container, middle);
 
         var damaged = new ConcurrentQueue<DamagedFile>();
         OpenAndWait(path, new IndexSearcherConfig { FileDamaged = damaged.Enqueue });
 
         var file = Assert.Single(damaged);
         Assert.Equal(Path.GetFileName(container), file.FileName);
-        Assert.Matches(@"^seg_\w+\.\w+: |^seg_\S+: ", file.Reason);
+        Assert.StartsWith(member + ": ", file.Reason, StringComparison.Ordinal);
         Assert.Equal(path, file.DirectoryPath);
     }
 
@@ -213,7 +224,7 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
     {
         string path = indices.Copy();
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { DurableCommits = false });
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, DurableCommits = false });
         var before = CheckedFiles(path).ToHashSet(StringComparer.Ordinal);
         var document = new LeanDocument();
         document.Add(new TextField("body", "common"));
@@ -235,7 +246,7 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
         using var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = compound });
-        for (int i = 0; i < 4_000; i++)
+        for (int i = 0; i < 9_000; i++)
         {
             var document = new LeanDocument();
             document.Add(new TextField("body", $"common word{i} other{i % 700}"));
@@ -245,7 +256,7 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
         Assert.NotEmpty(writer.GetNrtSegments());
         string file = LargeFile(path, compound ? ".cfs" : ".pos");
         if (compound)
-            FlipByte(file, new FileInfo(file).Length / 2);
+            FlipByte(file, MiddleOfMember(directory, file, ".pos"));
         else
             FlipBodyByte(file, 0.5);
         File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(1));
@@ -263,7 +274,7 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
         FlipBodyByte(LargeFile(path, ".pos"), 0.5);
 
         using var directory = new MMapDirectory(path);
-        Assert.Throws<InvalidDataException>(() => new IndexWriter(directory, new IndexWriterConfig()));
+        Assert.Throws<InvalidDataException>(() => new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }));
     }
 
     [Theory(DisplayName = "Setting effect: FileCheckMode decides when damage is found")]
@@ -538,6 +549,24 @@ public sealed class BackgroundFileCheckTests(BackgroundFileCheckTests.IndexFixtu
         using (var frame = CodecFileReader.Open(input))
             (start, length) = (frame.Metadata.BodyStart, frame.Metadata.BodyLength);
         FlipByte(file, start + (long)((length - 1) * position));
+    }
+
+    /// <summary>Where the middle of a large file is inside the compound file that holds it.</summary>
+    private static long MiddleOfMember(MMapDirectory directory, string file, string extension)
+    {
+        byte[] middle = new byte[256];
+        using (var compound = CompoundFileReader.Open(directory, Path.GetFileName(file)))
+        using (var member = compound.OpenInput(directory, compound.FileNames.Single(name => name.EndsWith(extension, StringComparison.Ordinal))))
+        {
+            Assert.True(member.Length > IndexRecovery.FullyReadBytes);
+            member.Seek(member.Length / 2);
+            for (int i = 0; i < middle.Length; i++)
+                middle[i] = member.ReadByte();
+        }
+
+        int offset = File.ReadAllBytes(file).AsSpan().IndexOf(middle);
+        Assert.True(offset > 0);
+        return offset;
     }
 
     private static void FlipByte(string file, long offset)

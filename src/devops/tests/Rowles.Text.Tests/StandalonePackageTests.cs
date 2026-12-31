@@ -21,13 +21,9 @@ public sealed class StandalonePackageTests
         Assert.DoesNotContain(assembly.GetReferencedAssemblies(), reference =>
             reference.Name == "Rowles.LeanCorpus.Analysers" || reference.Name!.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal));
         Assert.All(assembly.GetReferencedAssemblies(), static reference => Assert.StartsWith("System", reference.Name, StringComparison.Ordinal));
-        var deadlines = assembly.GetTypes()
-            .SelectMany(type => type.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly).Cast<System.Reflection.MemberInfo>().Append(type))
-            .SelectMany(member => member.GetCustomAttributesData().Where(attribute =>
-                attribute.AttributeType == annotation)).ToArray();
-        Assert.Equal(2, deadlines.Length);
-        Assert.All(deadlines, attribute => Assert.Equal("3.0.0", attribute.ConstructorArguments[0].Value));
+        Assert.Null(assembly.GetType("Rowles.LeanCorpus.Analysis.Tokenisers.ChineseLexicon"));
+        Assert.Null(assembly.GetType("Rowles.LeanCorpus.Analysis.Tokenisers.Uax29UrlEmailTokeniser"));
+        Assert.Null(assembly.GetType("Rowles.LeanCorpus.Analysis.Filters.AccentFoldingFilter"));
     }
 
     [Fact]

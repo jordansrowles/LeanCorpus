@@ -133,7 +133,7 @@ public sealed partial class IndexSearcher
                 }
 
                 // The terms must decide which documents to look at, so a range alone cannot be required.
-                if ((mustCount > 0 || requiredRanges == 0 && shouldCount <= MaxScannedShouldClauses)
+                if ((mustCount > 0 || requiredRanges == 0)
                     && TryCreateRangeClauses(clauses, reader, requiredRanges, prohibitedRanges, out var ranges))
                 {
                     ExecuteBooleanStreaming(clauses, reader, globalDFs, ref collector,
@@ -156,8 +156,14 @@ public sealed partial class IndexSearcher
         }
     }
 
-    /// <summary>The most SHOULD clauses merged by scanning each one's current document. More than that use a heap.</summary>
-    private const int MaxScannedShouldClauses = 64;
+    private TermScoring[] TermScorings(string[] fields, (float, float, float)[] factors, float[] boosts,
+        ReadOnlyMemory<int>?[] fieldLengths, float[]?[] fieldBoosts, int count)
+    {
+        var scoring = new TermScoring[count];
+        for (int i = 0; i < count; i++)
+            scoring[i] = new TermScoring(GetSimilarity(fields[i]), factors[i], boosts[i], fieldLengths[i], fieldBoosts[i]);
+        return scoring;
+    }
 
     /// <summary>
     /// Streaming BooleanQuery execution when all clauses are terms, apart from the number ranges in
@@ -268,85 +274,10 @@ public sealed partial class IndexSearcher
 
             if (mustCount > 0)
             {
-                // Sort Must enums by DocFreq ascending, so the rarest term leads.
-                int leaderIdx = 0;
-                for (int i = 1; i < mustCount; i++)
-                {
-                    if (mustEnums![i].DocFreq < mustEnums[leaderIdx].DocFreq)
-                        leaderIdx = i;
-                }
-                if (leaderIdx != 0)
-                {
-                    (mustEnums![0], mustEnums[leaderIdx]) = (mustEnums[leaderIdx], mustEnums[0]);
-                    (mustFactors![0], mustFactors[leaderIdx]) = (mustFactors[leaderIdx], mustFactors[0]);
-                    (mustFields![0], mustFields[leaderIdx]) = (mustFields[leaderIdx], mustFields[0]);
-                    (mustFieldLens![0], mustFieldLens[leaderIdx]) = (mustFieldLens[leaderIdx], mustFieldLens[0]);
-                    (mustFieldBoosts![0], mustFieldBoosts[leaderIdx]) = (mustFieldBoosts[leaderIdx], mustFieldBoosts[0]);
-                    (mustBoosts![0], mustBoosts[leaderIdx]) = (mustBoosts[leaderIdx], mustBoosts[0]);
-                }
-
-                // Stream through leader, advance followers. Every cursor here is owned by
-                // this method and the caller's segment query lease pins its backing state,
-                // so the unchecked cursor steps are safe (ADR011, ADR027). Each step
-                // returns the current document and frequency, so no guarded getter is read.
-                Span<int> mustFreqs = stackalloc int[mustCount];
-                while (mustEnums![0].MoveNextUnchecked(out int docId, out mustFreqs[0]))
-                {
-                    if (hasDeletions && !reader.IsLive(docId)) continue;
-
-                    // Check all followers match this doc
-                    bool allMatch = true;
-                    for (int i = 1; i < mustCount; i++)
-                    {
-                        if (!mustEnums[i].AdvanceUnchecked(docId, out int followerDoc, out mustFreqs[i]) || followerDoc != docId)
-                        {
-                            allMatch = false;
-                            break;
-                        }
-                    }
-                    if (!allMatch) continue;
-
-                    // Check MustNot exclusions
-                    bool excluded = false;
-                    for (int i = 0; i < mustNotCount; i++)
-                    {
-                        if (mustNotEnums![i].AdvanceUnchecked(docId, out int excludedDoc, out _) && excludedDoc == docId)
-                        {
-                            excluded = true;
-                            break;
-                        }
-                    }
-                    if (excluded || ranges.Exclude(docId)) continue;
-
-                    // Compute BM25 score summed across Must terms (using per-field lengths)
-                    float score = 0f;
-                    for (int i = 0; i < mustCount; i++)
-                    {
-                        int docLength = mustFieldLens![i] is { } mfl && (uint)docId < (uint)mfl.Length ? mfl.Span[docId] : 1;
-                        score += mustBoosts![i] * ApplyFieldBoost(mustFieldBoosts![i], docId, ScoreTerm(
-                            mustFactors![i].Idf, mustFactors[i].K1BOverAvgDL, mustFactors[i].CollectionProb,
-                            mustFreqs[i], docLength, mustFields![i]));
-                    }
-
-                    ranges.AddScore(docId, ref score);
-
-                    // Add Should bonus
-                    int shouldMatches = 0;
-                    for (int i = 0; i < shouldCount; i++)
-                    {
-                        if (shouldEnums![i].AdvanceUnchecked(docId, out int shouldDoc, out int shouldFreq) && shouldDoc == docId)
-                        {
-                            shouldMatches++;
-                            int docLength = shouldFieldLens![i] is { } sfl && (uint)docId < (uint)sfl.Length ? sfl.Span[docId] : 1;
-                            score += shouldBoosts![i] * ApplyFieldBoost(shouldFieldBoosts![i], docId, ScoreTerm(
-                                shouldFactors![i].Idf, shouldFactors[i].K1BOverAvgDL, shouldFactors[i].CollectionProb,
-                                shouldFreq, docLength, shouldFields![i]));
-                        }
-                    }
-
-                    if (shouldMatches >= minimumShouldMatch)
-                        collector.Collect(docBase + docId, score);
-                }
+                ExecuteRequiredTerms(mustEnums!, TermScorings(mustFields!, mustFactors!, mustBoosts!, mustFieldLens!, mustFieldBoosts!, mustCount),
+                    mustCount, shouldEnums,
+                    shouldCount > 0 ? TermScorings(shouldFields!, shouldFactors!, shouldBoosts!, shouldFieldLens!, shouldFieldBoosts!, shouldCount) : null,
+                    shouldCount, mustNotEnums, mustNotCount, reader, ref collector, minimumShouldMatch, ranges);
             }
             else
             {
@@ -355,6 +286,8 @@ public sealed partial class IndexSearcher
 
                 // WAND path: check capability, then use block-max scoring.
                 bool useWand = _config.EnableBlockMaxWand
+                    // Counting needs no scores, so there is nothing to skip.
+                    && !collector.OnlyCounts
                     && collector.ScoreMultiplier.Equals(1f) // NOSONAR: S1244, exactly 1 means no boost.
                     && _config.PerFieldSimilarities is null
                     && mustNotCount == 0
@@ -373,72 +306,11 @@ public sealed partial class IndexSearcher
                         shouldFactors!, shouldFields!, reader, hasDeletions, ref collector,
                         shouldCount);
                 }
-                else if (shouldCount <= MaxScannedShouldClauses)
-                {
-                    // Unchecked steps under the caller's query lease; each cursor's current
-                    // frequency is cached beside its current document.
-                    Span<int> currentDocs = stackalloc int[shouldCount];
-                    Span<int> currentFreqs = stackalloc int[shouldCount];
-                    for (int i = 0; i < shouldCount; i++)
-                        currentDocs[i] = localShouldEnums[i].MoveNextUnchecked(out int doc, out currentFreqs[i]) ? doc : int.MaxValue;
-
-                    while (true)
-                    {
-                        int minDoc = int.MaxValue;
-                        for (int i = 0; i < shouldCount; i++)
-                        {
-                            if (currentDocs[i] < minDoc)
-                                minDoc = currentDocs[i];
-                        }
-                        if (minDoc == int.MaxValue) break;
-
-                        if (hasDeletions && !reader.IsLive(minDoc))
-                        {
-                            for (int i = 0; i < shouldCount; i++)
-                            {
-                                if (currentDocs[i] == minDoc)
-                                    currentDocs[i] = localShouldEnums[i].MoveNextUnchecked(out int doc, out currentFreqs[i]) ? doc : int.MaxValue;
-                            }
-                            continue;
-                        }
-
-                        float score = 0f;
-                        int shouldMatches = 0;
-                        for (int i = 0; i < shouldCount; i++)
-                        {
-                            if (currentDocs[i] == minDoc)
-                            {
-                                shouldMatches++;
-                                int docLength = shouldFieldLens![i] is { } fl && (uint)minDoc < (uint)fl.Length ? fl.Span[minDoc] : 1;
-                                score += shouldBoosts![i] * ApplyFieldBoost(shouldFieldBoosts![i], minDoc, ScoreTerm(
-                                    shouldFactors![i].Idf, shouldFactors[i].K1BOverAvgDL, shouldFactors[i].CollectionProb,
-                                    currentFreqs[i], docLength, shouldFields![i]));
-                                currentDocs[i] = localShouldEnums[i].MoveNextUnchecked(out int doc, out currentFreqs[i]) ? doc : int.MaxValue;
-                            }
-                        }
-
-                        bool excluded = false;
-                        for (int i = 0; i < mustNotCount; i++)
-                        {
-                            if (mustNotEnums![i].AdvanceUnchecked(minDoc, out int excludedDoc, out _) && excludedDoc == minDoc)
-                            {
-                                excluded = true;
-                                break;
-                            }
-                        }
-                        if (!excluded && shouldMatches >= minimumShouldMatch && !ranges.Exclude(minDoc))
-                        {
-                            ranges.AddScore(minDoc, ref score);
-                            collector.Collect(docBase + minDoc, score);
-                        }
-                    }
-                }
                 else
                 {
-                    ExecuteShouldOnlyHeap(localShouldEnums, shouldFieldLens!, shouldFieldBoosts!, shouldFactors!,
-                        shouldFields!, shouldBoosts!, mustNotEnums, reader, ref collector,
-                        docBase, hasDeletions, shouldCount, mustNotCount,
-                        minimumShouldMatch);
+                    var orClauses = TermScorings(shouldFields!, shouldFactors!, shouldBoosts!, shouldFieldLens!, shouldFieldBoosts!, shouldCount);
+                    ExecuteShouldOnlyWindows(localShouldEnums, orClauses, shouldCount, mustNotEnums, mustNotCount,
+                        reader, ref collector, minimumShouldMatch, ranges);
                 }
             }
         }

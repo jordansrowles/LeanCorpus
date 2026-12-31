@@ -1,4 +1,4 @@
-﻿using Rowles.LeanCorpus.Annotations;
+using Rowles.LeanCorpus.Annotations;
 using System.Threading.Channels;
 using System.Runtime.ExceptionServices;
 using Rowles.LeanCorpus.Analysis.Analysers;
@@ -26,11 +26,12 @@ public sealed partial class IndexWriter : IDisposable
     private readonly int _resolvedIndexingConcurrency;
     private readonly Lock _vectorDimensionLock = new();
     private readonly Dictionary<string, int> _vectorDimensions = new(StringComparer.Ordinal);
+    private readonly SpatialKindRegistry _spatialKinds = new();
     private readonly HashSet<string> _documentVectorFields = new(StringComparer.Ordinal);
 
     #region Commit state
 
-    private long _nextSequenceNumber;
+
     private int _nextSegmentOrdinal;
     private int _publishedGeneration;
     private long _publishedContentToken;
@@ -69,15 +70,14 @@ public sealed partial class IndexWriter : IDisposable
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly CancellationToken _shutdownToken;
     private readonly Lock _mergeLock = new();
-    private readonly Lock _mergeIoLock = new();
+    // One commit, refresh, snapshot, rollback, import or merge by a caller at a time. It is taken before the write lock,
+    // which a commit or refresh lets go of while buffered documents are written.
+    private readonly Lock _commitLock = new();
 
     #endregion
 
     // Snapshot state
     private readonly List<IndexSnapshot> _heldSnapshots = [];
-
-    // DWPT state
-    private DocumentsWriterPerThread[]? _dwptPool;
 
     // Detached flush state
     private readonly FlushCoordinator _flushCoordinator;
@@ -174,6 +174,7 @@ public sealed partial class IndexWriter : IDisposable
             {
                 foreach (var vectorField in segment.VectorFields)
                     _vectorDimensions.TryAdd(vectorField.FieldName, vectorField.Dimension);
+                _spatialKinds.AddSegment(segment);
             }
             DwptManager.InitialiseDwptPool(this);
         }
@@ -189,10 +190,6 @@ public sealed partial class IndexWriter : IDisposable
         // the synchronous API and must not depend on a thread-pool worker at disposal.
     }
 
-    /// <summary>The next flush sequence number when <see cref="IndexWriterConfig.TrackSequenceNumbers"/> is enabled.</summary>
-    [RemoveIn("5.0.0")]
-    [Obsolete("Sequence ranges record flush order, not admission order, and nothing reads them. They will be removed in 5.0; see ADR061.")]
-    public long NextSequenceNumber => Volatile.Read(ref _nextSequenceNumber);
 
     public bool HasPreparedCommit => _preparedGeneration >= 0;
 
@@ -301,6 +298,7 @@ public sealed partial class IndexWriter : IDisposable
     /// A field of the source was analysed differently, or in a way that was not recorded (LeanCorpus 3.x or earlier).
     /// </exception>
     /// <exception cref="ArgumentException">A vector field has another dimension here.</exception>
+    /// <exception cref="InvalidOperationException">A spatial field holds another kind of value here.</exception>
     public void AddIndexes(MMapDirectory sourceDirectory)
     {
         EnterIndexingOperation();
@@ -325,8 +323,9 @@ public sealed partial class IndexWriter : IDisposable
                 .Select(static segment => segment.DeepCopy())
                 .ToList();
 
-            SegmentMerger.ValidateMergeSources(
-                sourceDirectory, sourceSegments, _config.CodecCatalog, _config.VectorQuantisation);
+            List<(string Field, SpatialFieldKind Kind)> incomingKinds = SegmentMerger.ValidateMergeSources(
+                    sourceDirectory, sourceSegments, _config.CodecCatalog, _config.VectorQuantisation)
+                .ConvertAll(static field => (field.FieldName, field.Kind));
 
             var incomingDimensions = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var segment in sourceSegments)
@@ -340,12 +339,15 @@ public sealed partial class IndexWriter : IDisposable
                 }
             }
 
+            lock (_commitLock)
             lock (_writeLock)
             {
                 AnalysisIdentities.EnsureImport(recovery.FieldAnalysisIdentities, sourceSegments);
 
                 // Reject incompatible imports before flushing. Do not hold the registry
                 // lock while waiting for DWPTs: admission acquires it from inside a DWPT.
+                foreach ((string field, SpatialFieldKind kind) in incomingKinds)
+                    EnsureSpatialKindAccepted(field, kind);
                 lock (_vectorDimensionLock)
                     EnsureImportedVectorDimensionsMatch(incomingDimensions);
 
@@ -356,6 +358,7 @@ public sealed partial class IndexWriter : IDisposable
                 {
                     // Admission may have registered a field during the flush barrier.
                     EnsureImportedVectorDimensionsMatch(incomingDimensions);
+                    _spatialKinds.Reserve(incomingKinds);
                     var merger = new SegmentMerger(_directory, _config.MergePolicy,
                         _config.EffectiveSoftDeleteRetentionSeconds, _config.HnswBuildConfig,
                         useCompoundFile: _config.UseCompoundFile,
@@ -380,7 +383,14 @@ public sealed partial class IndexWriter : IDisposable
                     if (merged is not null)
                     {
                         _committedSegments.Add(merged);
+                        _spatialKinds.AddSegment(merged);
                         AnalysisIdentities.RecordImport(recovery.FieldAnalysisIdentities);
+                        // Later documents build what the imported content serves (ADR060). The source
+                        // commit's declaration is preferred; the merged segment's record covers a source
+                        // commit that has none.
+                        var importedUsages = recovery.FieldUsages ?? merged.FieldUsages;
+                        if (importedUsages is not null)
+                            FieldUsages.Adopt(importedUsages);
                         // Imported documents are admitted now: earlier queued deletes do not apply.
                         if (HasOrderedDeletes)
                             _segmentDeleteFilters.MarkResolved(merged.SegmentId, _admissionSequence.Current);
@@ -403,19 +413,9 @@ public sealed partial class IndexWriter : IDisposable
 
     public void Commit()
     {
-        if (Volatile.Read(ref _indexingFailed) != 0)
-        {
-            // A background physical flush may have failed before this barrier
-            // entered. Terminalise its coordinator state first, so Dispose does
-            // not encounter the same already-observed failure a second time.
-            if (_flushCoordinator.HasPendingFlush)
-            {
-                DwptManager.ReconcileFatalFailure(this);
-                lock (_writeLock)
-                    DwptManager.WaitForPendingFlushes(this);
-            }
-        }
-        ThrowIfIndexingFailedWithCause();
+        if (HasIndexingFailed && _flushCoordinator.HasPendingFlush)
+            DwptManager.ReconcileFatalFailure(this);
+        ThrowIfFlushFailed();
         EnterIndexingOperation();
         try
         {
@@ -442,7 +442,7 @@ public sealed partial class IndexWriter : IDisposable
     /// </summary>
     public void PrepareCommit()
     {
-        ThrowIfIndexingFailedWithCause();
+        ThrowIfFlushFailed();
         EnterIndexingOperation();
         try
         {
@@ -463,7 +463,7 @@ public sealed partial class IndexWriter : IDisposable
         EnterIndexingOperation();
         try
         {
-            lock (_mergeIoLock)
+            lock (_commitLock)
             lock (_writeLock)
             {
                 CommitManager.RollbackPrepared(this);
@@ -553,7 +553,7 @@ public sealed partial class IndexWriter : IDisposable
     public IReadOnlyList<SegmentInfo> GetNrtSegments()
     {
         ThrowIfClosingOrDisposed();
-        ThrowIfIndexingFailedWithCause();
+        ThrowIfFlushFailed();
         // Applying deletes writes files, so closing must wait for this before another writer may open.
         EnterIndexingOperation();
         try
@@ -571,7 +571,7 @@ public sealed partial class IndexWriter : IDisposable
     public IndexSnapshot CreateSnapshot()
     {
         ThrowIfClosingOrDisposed();
-        ThrowIfIndexingFailedWithCause();
+        ThrowIfFlushFailed();
         EnterIndexingOperation();
         try
         {
@@ -714,7 +714,7 @@ public sealed partial class IndexWriter : IDisposable
         // A prepared commit that was never committed is abandoned, as if Rollback() had been called.
         CaptureDisposeFailure(ref failure, () =>
         {
-            lock (_mergeIoLock)
+            lock (_commitLock)
             lock (_writeLock)
                 CommitManager.RollbackPrepared(this);
         }, "dispose-rollback-prepared");
@@ -832,12 +832,23 @@ public sealed partial class IndexWriter : IDisposable
     }
 
     /// <summary>
+    /// Waits until a commit or refresh has written its documents when enough later ones wait behind them. The caller must
+    /// not hold the write lock, or updates that still have room in a buffer would wait too.
+    /// </summary>
+    internal void ThrottleForCut()
+    {
+        if (_flushCoordinator.HoldsEnough)
+            _flushCoordinator.WaitForHeld();
+    }
+
+    /// <summary>
     /// Waits for a running merge when the segment or merge byte limit is reached. The caller must not hold the write
     /// lock, which the merge needs to finish.
     /// </summary>
     internal void ThrottleForMerge()
     {
         System.Diagnostics.Debug.Assert(!_writeLock.IsHeldByCurrentThread, "Waiting for a merge while holding the write lock stops the merge.");
+        ThrottleForCut();
         if (!ShouldThrottleForMerge())
             return;
 
@@ -845,6 +856,8 @@ public sealed partial class IndexWriter : IDisposable
         // physical work has completed and ordered publication has run. This
         // throttle is intentionally the producer-side barrier which makes the
         // configured segment ceiling effective rather than merely advisory.
+        // Most of the wait is over before the write lock is taken, so deletes go on.
+        _flushCoordinator.WaitForHeld();
         lock (_writeLock)
             DwptManager.WaitForPendingFlushes(this);
 

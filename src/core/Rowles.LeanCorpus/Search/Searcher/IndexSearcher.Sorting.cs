@@ -1,4 +1,4 @@
-﻿using Rowles.LeanCorpus.Index.Indexer;
+using Rowles.LeanCorpus.Index.Indexer;
 
 namespace Rowles.LeanCorpus.Search.Searcher;
 
@@ -68,6 +68,7 @@ public sealed partial class IndexSearcher
             throw new ArgumentException("At least one sort field is required.", nameof(sorts));
         if (sorts.Count == 1)
             return Search(query, topN, sorts[0], options);
+        FieldUsageGuard.RequireSort(_readers, sorts);
         if (topN <= 0)
             return TopDocs.Empty;
 
@@ -108,6 +109,7 @@ public sealed partial class IndexSearcher
                 "The search-after document is outside this searcher snapshot.");
         if (sorts.Length == 0)
             sorts = [SortField.Score];
+        FieldUsageGuard.RequireSort(_readers, sorts);
         topN = NormaliseTopN(topN);
 
         ITopNCollectorStrategy strategy = sorts.Length == 1
@@ -144,6 +146,7 @@ public sealed partial class IndexSearcher
             throw new ArgumentException("The search-after value count must match the sort field count.", nameof(afterValues));
         if (topN <= 0)
             return TopDocs.Empty;
+        FieldUsageGuard.RequireSort(_readers, sorts);
 
         for (int i = 0; i < sorts.Count; i++)
         {
@@ -211,6 +214,7 @@ public sealed partial class IndexSearcher
 
         if (topN <= 0)
             return TopDocs.Empty;
+        FieldUsageGuard.RequireSort(_readers, [sort]);
 
         ValidateSortedTopNBudget(topN, options);
         topN = NormaliseTopN(topN);
@@ -422,11 +426,9 @@ public sealed partial class IndexSearcher
         SortValueSelector selector)
     {
         int readerOrdinal = FindReaderOrdinal(globalId);
-        if (readerOrdinal >= 0)
-        {
-            if (_readers[readerOrdinal].TryGetInt64SortValue(fieldName, globalId - _docBases[readerOrdinal], selector, out long value))
-                return value;
-        }
+        if (readerOrdinal >= 0
+            && _readers[readerOrdinal].TryGetInt64SortValue(fieldName, globalId - _docBases[readerOrdinal], selector, out long value))
+            return value;
         if (FindStoredSortValue(readerOrdinal, globalId, fieldName) is { } stored
             && long.TryParse(stored, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
             return parsed;
@@ -454,7 +456,7 @@ public sealed partial class IndexSearcher
             if (reader.TryGetSortedSetBoundaryValue(fieldName, localDocId, selector == SortValueSelector.Max, out string value)
                 || reader.TryGetSortedDocValue(fieldName, localDocId, out value))
                 return value;
-            if (reader.TryGetBinaryDocValues(fieldName, localDocId, out var binaryValues)
+            if (reader.TryGetBinaryView(fieldName, localDocId, out var binaryValues)
                 && binaryValues.Count > 0)
                 return System.Text.Encoding.UTF8.GetString(binaryValues[0]);
         }

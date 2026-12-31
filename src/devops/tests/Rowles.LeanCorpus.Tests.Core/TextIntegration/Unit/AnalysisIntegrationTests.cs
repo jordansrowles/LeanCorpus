@@ -14,7 +14,7 @@ namespace Rowles.LeanCorpus.Tests.Core;
 
 /// <summary>
 /// End-to-end integration tests verifying that custom analysers (NGramTokeniser,
-/// EdgeNGramTokeniser, AccentFoldingFilter) work correctly through the full
+/// EdgeNGramTokeniser, TextFoldingFilter) work correctly through the full
 /// index→search pipeline.
 /// </summary>
 [Category(TestCategory.Unit)]
@@ -219,18 +219,18 @@ public sealed class AnalysisIntegrationTests : IClassFixture<TestDirectoryFixtur
 
     #endregion
 
-    #region AccentFoldingFilter end-to-end
+    #region TextFoldingFilter end-to-end
 
     /// <summary>
     /// Verifies the Accent Folding Filter: Index Accented Search Unaccented Finds Doc scenario.
     /// </summary>
     [Fact(DisplayName = "Accent Folding Filter: Index Accented Search Unaccented Finds Doc")]
-    public void AccentFoldingFilter_IndexAccented_SearchUnaccented_FindsDoc()
+    public void TextFoldingFilter_IndexAccented_SearchUnaccented_FindsDoc()
     {
         var analyser = new Analyser(
             new Tokeniser(),
             new LowercaseFilter(),
-            new AccentFoldingFilter());
+            new TextFoldingFilter(TextFolding.AccentsOnly));
 
         var dir = new MMapDirectory(SubDir("accent_e2e"));
         var config = new IndexWriterConfig { DefaultAnalyser = analyser };
@@ -248,7 +248,7 @@ public sealed class AnalysisIntegrationTests : IClassFixture<TestDirectoryFixtur
         foreach (var term in new[] { "cafe", "naive", "resume" })
         {
             var results = searcher.Search(new TermQuery("body", term), 10, TestContext.Current.CancellationToken);
-            _output.WriteLine($"AccentFolding E2E: TermQuery('{term}') → {results.TotalHits} hits");
+            _output.WriteLine($"TextFolding E2E: TermQuery('{term}') → {results.TotalHits} hits");
             Assert.Equal(1, results.TotalHits);
         }
     }
@@ -257,12 +257,12 @@ public sealed class AnalysisIntegrationTests : IClassFixture<TestDirectoryFixtur
     /// Verifies the Accent Folding Filter: Index Unaccented Search Unaccented Still Works scenario.
     /// </summary>
     [Fact(DisplayName = "Accent Folding Filter: Index Unaccented Search Unaccented Still Works")]
-    public void AccentFoldingFilter_IndexUnaccented_SearchUnaccented_StillWorks()
+    public void TextFoldingFilter_IndexUnaccented_SearchUnaccented_StillWorks()
     {
         var analyser = new Analyser(
             new Tokeniser(),
             new LowercaseFilter(),
-            new AccentFoldingFilter());
+            new TextFoldingFilter(TextFolding.AccentsOnly));
 
         var dir = new MMapDirectory(SubDir("accent_noaccent"));
         var config = new IndexWriterConfig { DefaultAnalyser = analyser };
@@ -277,7 +277,7 @@ public sealed class AnalysisIntegrationTests : IClassFixture<TestDirectoryFixtur
 
         using var searcher = new IndexSearcher(dir);
         var results = searcher.Search(new TermQuery("body", "cafe"), 10, TestContext.Current.CancellationToken);
-        _output.WriteLine($"AccentFolding (no accents): TermQuery('cafe') → {results.TotalHits} hits");
+        _output.WriteLine($"TextFolding (no accents): TermQuery('cafe') → {results.TotalHits} hits");
         Assert.Equal(1, results.TotalHits);
     }
 

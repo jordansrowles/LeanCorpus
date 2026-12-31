@@ -9,51 +9,6 @@ namespace Rowles.LeanCorpus.Codecs.Postings;
 
 public unsafe partial struct PostingsEnum // NOSONAR: S6640, reads postings in mapped memory in place, under a lease on the file.
 {
-    /// <summary>The positions follow the skip entries of the document blocks.</summary>
-    private static long FindPositions(IndexInput input, long skipOffset)
-    {
-        using var reader = input.BeginReadSession();
-        long cursor = skipOffset;
-        int skipCount = reader.ReadInt32(ref cursor);
-        cursor += (long)skipCount * 15;
-        if (skipCount < 0 || cursor >= input.Length)
-            throw DamagedPositions();
-        return cursor;
-    }
-
-    internal static void ReadTermMetadata(IndexInput input, long offset, out long docStartOffset,
-        out int docFreq, out long skipOffset, out bool hasFreqs, out bool hasPositions,
-        out bool hasPayloads)
-    {
-        using var reader = input.BeginReadSession();
-        long versionCursor = 0;
-        byte version = reader.ReadByte(ref versionCursor);
-        long cursor = offset;
-        docStartOffset = version >= PostingsFileHeader.V4 ? reader.ReadInt64(ref cursor) : cursor;
-        docFreq = reader.ReadInt32(ref cursor);
-        skipOffset = reader.ReadInt64(ref cursor);
-        hasFreqs = reader.ReadByte(ref cursor) != 0;
-        hasPositions = reader.ReadByte(ref cursor) != 0;
-        hasPayloads = reader.ReadByte(ref cursor) != 0;
-        if (version < PostingsFileHeader.V4)
-        {
-            docStartOffset = cursor;
-            if (docFreq <= 0 || skipOffset < docStartOffset || skipOffset >= input.Length)
-            {
-                // Migration tests and interrupted upgrades may expose v4-shaped data
-                // whose version byte still identifies the previous layout.
-                cursor = offset;
-                docStartOffset = reader.ReadInt64(ref cursor);
-                docFreq = reader.ReadInt32(ref cursor);
-                skipOffset = reader.ReadInt64(ref cursor);
-                hasFreqs = reader.ReadByte(ref cursor) != 0;
-                hasPositions = reader.ReadByte(ref cursor) != 0;
-                hasPayloads = reader.ReadByte(ref cursor) != 0;
-            }
-        }
-
-    }
-
     /// <summary>
     /// Returns positions for the current document. Supports both eager (pre-decoded) and
     /// lazy (on-demand) position data. Returns empty span if positions were not available.
@@ -92,7 +47,7 @@ public unsafe partial struct PostingsEnum // NOSONAR: S6640, reads postings in m
             return new ReadOnlySpan<int>(shared.PositionBuffer, 0, shared.DecodedPositionCount);
 
         long pos = FindCurrentPositions(shared);
-        int posCount = ReadPositionNumber(ref pos);
+        int posCount = _countsAreFrequencies ? FrequencyAt(shared, _index) : ReadPositionNumber(ref pos);
         // Every position takes at least one byte, so damaged data cannot ask for a huge buffer.
         if (posCount > _posDataEnd - pos)
             throw DamagedPositions();
@@ -142,6 +97,10 @@ public unsafe partial struct PostingsEnum // NOSONAR: S6640, reads postings in m
             }
         }
 
+        // Only version 5 says where the positions of a term end.
+        if (_countsAreFrequencies && _index == DocFreq - 1 && pos != _posDataEnd)
+            throw DamagedPositions();
+
         shared.NextPositionsIndex = _index + 1;
         shared.NextPositions = pos;
         shared.DecodedPositionIndex = _index;
@@ -185,9 +144,17 @@ public unsafe partial struct PostingsEnum // NOSONAR: S6640, reads postings in m
             pos = _positionsStart;
         }
 
+        if (_countsAreFrequencies && !_hasPayloads)
+        {
+            long skipped = 0;
+            for (; index < _index; index++)
+                skipped += FrequencyAt(shared, index);
+            SkipPositionNumbers(ref pos, skipped);
+        }
+
         for (; index < _index; index++)
         {
-            int count = ReadPositionNumber(ref pos);
+            int count = _countsAreFrequencies ? FrequencyAt(shared, index) : ReadPositionNumber(ref pos);
             if (_hasPayloads)
             {
                 for (; count > 0; count--)
@@ -207,6 +174,10 @@ public unsafe partial struct PostingsEnum // NOSONAR: S6640, reads postings in m
         return pos;
     }
 
+    /// <summary>Gets the frequency of any document of the list. Going back to an earlier one starts from the first.</summary>
+    private readonly int FrequencyAt(SharedState shared, int index)
+        => _lazyMode ? shared.Counts!.FrequencyAt(_sourceInput!, index) : _freqs![index];
+
     private readonly void SkipPayload(ref long pos, int length)
     {
         if (length > _posDataEnd - pos)
@@ -216,7 +187,7 @@ public unsafe partial struct PostingsEnum // NOSONAR: S6640, reads postings in m
 
     /// <summary>Skips numbers of one or more bytes. The last byte of each is the one without the highest bit.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private readonly void SkipPositionNumbers(ref long pos, int count)
+    private readonly void SkipPositionNumbers(ref long pos, long count)
     {
         const ulong HighBits = 0x8080808080808080;
         while (count > 0 && _posDataEnd - pos >= sizeof(ulong))
@@ -284,20 +255,20 @@ public unsafe partial struct PostingsEnum // NOSONAR: S6640, reads postings in m
             if (!_hasPayloads || _guard is not { PayloadByteOffsets: { } payloadByteOffsets, PayloadLengths: { } payloadLengths } shared || _posBasePtr == null)
                 return ReadOnlySpan<byte>.Empty;
 
-        // Reading a document's positions finds its payloads, so before that they belong to another document.
-        if (_index < 0 || _index != shared.DecodedPositionIndex || (_lazyMode ? _blockEnum.IsExhausted : _index >= _count))
-            return ReadOnlySpan<byte>.Empty;
+            // Reading a document's positions finds its payloads, so before that they belong to another document.
+            if (_index < 0 || _index != shared.DecodedPositionIndex || (_lazyMode ? _blockEnum.IsExhausted : _index >= _count))
+                return ReadOnlySpan<byte>.Empty;
 
-        if ((uint)positionIndex >= (uint)shared.DecodedPositionCount)
-            return ReadOnlySpan<byte>.Empty;
+            if ((uint)positionIndex >= (uint)shared.DecodedPositionCount)
+                return ReadOnlySpan<byte>.Empty;
 
-        int len = payloadLengths[positionIndex];
-        if (len <= 0)
-            return ReadOnlySpan<byte>.Empty;
+            int len = payloadLengths[positionIndex];
+            if (len <= 0)
+                return ReadOnlySpan<byte>.Empty;
 
-        long offset = payloadByteOffsets[positionIndex];
-        if ((ulong)offset + (ulong)(uint)len > (ulong)_posDataEnd)
-            return ReadOnlySpan<byte>.Empty;
+            long offset = payloadByteOffsets[positionIndex];
+            if ((ulong)offset + (ulong)(uint)len > (ulong)_posDataEnd)
+                return ReadOnlySpan<byte>.Empty;
 
             return new ReadOnlySpan<byte>(_posBasePtr + offset, len);
         }

@@ -87,9 +87,9 @@ public sealed partial class IndexWriter
     internal Lock WriteLock => _writeLock;
     internal CancellationTokenSource MergeCts => _mergeCts;
     internal Lock MergeLock => _mergeLock;
-    internal Lock MergeIoLock => _mergeIoLock;
+    internal Lock CommitLock => _commitLock;
 
-    internal ref long NextSequenceNumberMut => ref _nextSequenceNumber;
+
 
     /// <summary>
     /// Reserves one globally unique segment ordinal. Every segment-producing
@@ -158,6 +158,9 @@ public sealed partial class IndexWriter
     /// <summary>Records and enforces each analysed field's analysis identity (ADR051).</summary>
     internal AnalysisIdentityTracker AnalysisIdentities { get; set; } = null!;
 
+    /// <summary>The field usages this writer builds structures for (ADR060).</summary>
+    internal FieldUsageTracker FieldUsages { get; set; } = null!;
+
     internal List<DeleteTerm> PendingDeletes => _deleteQueue.GetOrderedList();
     internal PendingDeleteQueue DeleteQueue => _deleteQueue;
     internal AdmissionSequence AdmissionSequence => _admissionSequence;
@@ -176,7 +179,7 @@ public sealed partial class IndexWriter
 
     internal Dictionary<string, int> FieldOrdinals => _fieldOrdinals;
     internal List<IndexSnapshot> HeldSnapshots => _heldSnapshots;
-    internal DocumentsWriterPerThread[]? DwptPool { get => _dwptPool; set => _dwptPool = value; }
+    internal DocumentsWriterPerThread[]? DwptPool { get; set; }
 
     internal SemaphoreSlim? BackpressureSemaphore => _backpressureSemaphore;
 
@@ -185,6 +188,11 @@ public sealed partial class IndexWriter
     /// can each hold part of the admission permits while none can complete (#166).
     /// </summary>
     internal SemaphoreSlim? BlockAdmissionGate => _blockAdmissionGate;
+    internal SpatialKindRegistry SpatialKinds => _spatialKinds;
+
+    /// <summary>Lets a test write an index whose spatial fields hold several kinds, as LeanCorpus 4.x could.</summary>
+    internal bool AcceptsAnySpatialKindForTests { get; init; }
+
     internal SemaphoreSlim? BackpressureSemaphoreForTests => _backpressureSemaphore;
 
     internal CancellationToken ShutdownToken => _shutdownToken;

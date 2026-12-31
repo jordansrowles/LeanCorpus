@@ -242,7 +242,6 @@ internal sealed class PackedBkdReader : IDisposable
         body.Seek(directoryOffset);
         int fieldCount = ReadInt32(body, body.Length - PackedBkdFormat.FooterLength);
         if (fieldCount != footerFieldCount
-            || fieldCount < 0
             || fieldCount > (body.Length - body.Position) / 17)
             throw new InvalidDataException("Packed BKD directory field count is invalid.");
 

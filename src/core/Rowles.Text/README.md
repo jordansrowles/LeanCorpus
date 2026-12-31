@@ -13,7 +13,7 @@ Rowles.Text is the standalone text-analysis package from LeanCorpus. Use it when
 Install the package:
 
 ```bash
-dotnet add package Rowles.Text --version 2.0.0
+dotnet add package Rowles.Text --version 3.0.0
 ```
 
 Create an analyser and receive its tokens:
@@ -58,6 +58,12 @@ The sink receives each analysed token together with its source offsets and posit
 The [analysis documentation](../../../docs/content/analysis/index.md) describes the available components and language support.
 
 ## Use a lexicon-backed component
+
+Chinese analysis requires an explicit lexicon in Rowles.Text 3.0. Register a language
+pack with `AnalyserFactory.UseLexicon`, or pass a `LanguageLexicon` to
+`AnalyserFactory.CreateWithLexicon("zh", lexicon)`. The implicit Chinese dictionary and
+`ChineseLexicon` utility have been removed. Use `UrlEmailTokeniser` in place of the removed
+`Uax29UrlEmailTokeniser`, including as `MediaWikiTokeniser`'s optional body-text tokeniser.
 
 Some language components need data from the repository's `lexicons` directory or a custom path:
 

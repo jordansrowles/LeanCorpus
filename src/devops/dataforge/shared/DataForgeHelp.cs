@@ -30,49 +30,31 @@ internal static class DataForgeHelp
         var terminator = IndexOf(arguments, "--");
         var visibleCount = terminator < 0 ? arguments.Count : terminator;
         var explicitHelp = arguments[0].Equals("help", StringComparison.OrdinalIgnoreCase);
-        var helpIndex = -1;
-        if (explicitHelp)
-        {
-            helpIndex = 0;
-        }
-        else
-        {
-            for (var index = 0; index < visibleCount; index++)
-            {
-                if (IsHelpToken(arguments[index]))
-                {
-                    helpIndex = index;
-                    break;
-                }
-            }
-        }
-
-        if (helpIndex < 0)
+        var helpIndex = FindHelpOption(arguments, explicitHelp ? 1 : 0, visibleCount);
+        if (!explicitHelp && helpIndex < 0)
             return new DataForgeHelpRequest(false);
+        if (helpIndex >= 0 && helpIndex + 1 < visibleCount)
+            return Invalid(explicitHelp ? "Help does not accept trailing arguments." : "Help options do not accept trailing arguments.");
 
-        string[] commandTokens;
-        if (explicitHelp)
-        {
-            var nestedHelp = -1;
-            for (var index = 1; index < visibleCount; index++)
-            {
-                if (IsHelpToken(arguments[index]))
-                {
-                    nestedHelp = index;
-                    break;
-                }
-            }
-            if (nestedHelp >= 0 && nestedHelp + 1 < visibleCount)
-                return Invalid("Help does not accept trailing arguments.");
-            commandTokens = arguments.Skip(1).Take((nestedHelp >= 0 ? nestedHelp : visibleCount) - 1).ToArray();
-        }
-        else
-        {
-            if (helpIndex + 1 < visibleCount)
-                return Invalid("Help options do not accept trailing arguments.");
-            commandTokens = arguments.Take(helpIndex).ToArray();
-        }
+        var end = helpIndex >= 0 ? helpIndex : visibleCount;
+        var commandTokens = explicitHelp
+            ? arguments.Skip(1).Take(end - 1).ToArray()
+            : arguments.Take(end).ToArray();
+        return ResolveHelpTopic(commandTokens, explicitHelp, includeQualification);
+    }
 
+    private static int FindHelpOption(IReadOnlyList<string> arguments, int start, int visibleCount)
+    {
+        for (var index = start; index < visibleCount; index++)
+        {
+            if (IsHelpToken(arguments[index]))
+                return index;
+        }
+        return -1;
+    }
+
+    private static DataForgeHelpRequest ResolveHelpTopic(string[] commandTokens, bool explicitHelp, bool includeQualification)
+    {
         var commandIndex = Array.FindIndex(commandTokens, static token => !token.StartsWith("-", StringComparison.Ordinal));
         if (commandIndex < 0)
             return new DataForgeHelpRequest(true);
@@ -93,7 +75,7 @@ internal static class DataForgeHelp
         if (topic == "reference")
         {
             var operationIndex = commandIndex + 1;
-            if (operationIndex < commandTokens.Length && !commandTokens[operationIndex].StartsWith("-", StringComparison.Ordinal))
+            if (operationIndex < commandTokens.Length)
             {
                 var operation = commandTokens[operationIndex].ToLowerInvariant();
                 if (!ReferenceOperations.Contains(operation, StringComparer.Ordinal))
@@ -109,9 +91,8 @@ internal static class DataForgeHelp
 
         if (explicitHelp)
         {
-            var allowedTopicCount = topic.StartsWith("reference ", StringComparison.Ordinal) ? 2 : topic == "" ? 0 : 1;
-            var positionalCount = commandTokens.Skip(commandIndex).Count(static token => !token.StartsWith("-", StringComparison.Ordinal));
-            if (positionalCount > allowedTopicCount)
+            var allowedTopicCount = topic.StartsWith("reference ", StringComparison.Ordinal) ? 2 : 1;
+            if (commandTokens.Length - commandIndex > allowedTopicCount)
                 return Invalid("Help accepts a command name and, for reference, one operation name.");
         }
 

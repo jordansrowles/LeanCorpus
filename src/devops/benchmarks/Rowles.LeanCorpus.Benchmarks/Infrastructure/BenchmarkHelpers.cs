@@ -67,9 +67,13 @@ public static class BenchmarkHelpers
     /// </summary>
     internal static string ResolveRunName(string? inherited, string? runId)
     {
-        string name = !string.IsNullOrWhiteSpace(inherited) ? inherited
-            : !string.IsNullOrWhiteSpace(runId) ? string.Concat("run-", runId)
-            : string.Concat("local-", Guid.NewGuid().ToString("N"));
+        string name;
+        if (!string.IsNullOrWhiteSpace(inherited))
+            name = inherited;
+        else if (!string.IsNullOrWhiteSpace(runId))
+            name = string.Concat("run-", runId);
+        else
+            name = string.Concat("local-", Guid.NewGuid().ToString("N"));
         if (name.Length > 80 || !name.All(static character => char.IsAsciiLetterOrDigit(character) || character == '-'))
             throw new InvalidOperationException($"Benchmark temporary run name '{name}' is not a plain name.");
         return name;
@@ -118,8 +122,8 @@ public static class BenchmarkHelpers
             GC.WaitForPendingFinalizers();
             GC.Collect();
 
-            // If it still fails after GC, let the exception propagate —
-            // a transient /tmp-full run just has to clean up on the next attempt.
+            // If it still fails after GC, let the exception propagate.
+            // A transient /tmp-full run just has to clean up on the next attempt.
             if (Directory.Exists(path))
                 Directory.Delete(path, recursive: true);
         }

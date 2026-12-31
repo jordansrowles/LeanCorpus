@@ -26,13 +26,13 @@ public sealed class BlockPostingsEnumTests : IDisposable
     }
 
     private (string docPath, TermPostingMetadata meta) WritePostings(
-        int[] docIds, int[] freqs)
+        int[] docIds, int[] freqs, byte version = PostingsFileHeader.V5)
     {
         var docPath = Path.Combine(_tempDir, $"test_{Guid.NewGuid():N}.doc");
         TermPostingMetadata meta;
         using (var docOut = new IndexOutput(docPath))
         {
-            using var writer = new BlockPostingsWriter(docOut);
+            using var writer = new BlockPostingsWriter(docOut, version);
             writer.StartTerm();
             for (int i = 0; i < docIds.Length; i++)
                 writer.AddPosting(docIds[i], freqs[i]);
@@ -543,32 +543,44 @@ public sealed class BlockPostingsEnumTests : IDisposable
     [InlineData(5, 4)]
     public void Create_WrongDocumentCount_IsRefused(int written, int declared)
     {
-        var (docPath, meta) = WritePostings([.. Enumerable.Range(0, written)], [.. Enumerable.Repeat(1, written)]);
-        using var input = new IndexInput(docPath);
-
-        Assert.Throws<InvalidDataException>(() =>
+        // The current layout leaves the count of the last block out, so there only a wrong number of blocks shows.
+        byte[] versions = written / 128 == declared / 128 ? [PostingsFileHeader.V4] : [PostingsFileHeader.V4, PostingsFileHeader.V5];
+        foreach (byte version in versions)
         {
-            using var postings = BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, declared);
-            while (postings.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+            var (docPath, meta) = WritePostings([.. Enumerable.Range(0, written)], [.. Enumerable.Repeat(1, written)], version);
+            using var input = new IndexInput(docPath);
+
+            Assert.Throws<InvalidDataException>(() =>
             {
-            }
-        });
+                using var postings = BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, declared, false, version, streamHasFreqs: true);
+                while (postings.NextDoc() != BlockPostingsEnum.NoMoreDocs)
+                {
+                }
+            });
+        }
     }
 
-    [Fact(DisplayName = "Create: More skip entries than the file has room for are refused")]
-    public void Create_SkipEntriesPastTheEnd_AreRefused()
+    [Theory(DisplayName = "Create: More skip entries than the file has room for are refused")]
+    [InlineData(PostingsFileHeader.V4)]
+    [InlineData(PostingsFileHeader.V5)]
+    public void Create_SkipEntriesPastTheEnd_AreRefused(byte version)
     {
         const int Blocks = 10_000_000;
-        var (docPath, meta) = WritePostings([1], [1]);
-        using (var file = new FileStream(docPath, FileMode.Open, FileAccess.ReadWrite))
+        var (docPath, meta) = WritePostings([1], [1], version);
+        using (var file = new BinaryWriter(new FileStream(docPath, FileMode.Open, FileAccess.ReadWrite)))
         {
-            file.Position = meta.SkipOffset;
-            file.Write(BitConverter.GetBytes(Blocks));
+            file.BaseStream.Position = meta.SkipOffset;
+            if (version == PostingsFileHeader.V4)
+                file.Write(Blocks);
+            else
+                file.Write7BitEncodedInt(Blocks);
         }
 
         using var input = new IndexInput(docPath);
         long before = GC.GetAllocatedBytesForCurrentThread();
-        Assert.Throws<InvalidDataException>(() => BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, Blocks * PackedIntCodec.BlockSize));
+        var exception = Assert.Throws<InvalidDataException>(() => BlockPostingsEnum.Create(
+            input, meta.DocStartOffset, meta.SkipOffset, Blocks * PackedIntCodec.BlockSize, false, version, streamHasFreqs: true));
+        Assert.Contains("do not fit in the file", exception.Message, StringComparison.Ordinal);
         Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1 << 20);
     }
 
@@ -603,7 +615,7 @@ public sealed class BlockPostingsEnumTests : IDisposable
     public void Create_WithPositionOffsets_ReadsTheSamePostings(int count)
     {
         int[] docIds = [.. Enumerable.Range(0, count).Select(static i => i * 3)];
-        var (docPath, meta) = WritePostings(docIds, [.. docIds.Select(static id => id % 7 + 1)]);
+        var (docPath, meta) = WritePostings(docIds, [.. docIds.Select(static id => id % 7 + 1)], PostingsFileHeader.V4);
 
         // Each entry has a document, an offset, the offset in another file, the highest frequency and the norm.
         byte[] bytes = File.ReadAllBytes(docPath);
@@ -624,7 +636,7 @@ public sealed class BlockPostingsEnumTests : IDisposable
         (int, int)[] Read(string path, bool hasPositions)
         {
             using var input = new IndexInput(path);
-            using var postings = BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, meta.DocFreq, hasPositions);
+            using var postings = BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, meta.DocFreq, hasPositions, PostingsFileHeader.V4, streamHasFreqs: true);
             var read = new List<(int, int)>();
             while (postings.NextDoc() != BlockPostingsEnum.NoMoreDocs)
                 read.Add((postings.DocId, postings.Freq));
@@ -632,7 +644,7 @@ public sealed class BlockPostingsEnumTests : IDisposable
             foreach (var entry in postings.SkipEntries)
                 Assert.InRange(entry.MaxFreqInBlock, 1, 7);
 
-            using var skipping = BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, meta.DocFreq, hasPositions);
+            using var skipping = BlockPostingsEnum.Create(input, meta.DocStartOffset, meta.SkipOffset, meta.DocFreq, hasPositions, PostingsFileHeader.V4, streamHasFreqs: true);
             Assert.Equal(docIds[^1], skipping.Advance(docIds[^1] - 1));
             return [.. read];
         }

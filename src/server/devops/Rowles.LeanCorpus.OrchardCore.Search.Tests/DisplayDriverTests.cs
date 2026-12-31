@@ -17,7 +17,7 @@ using Rowles.LeanCorpus.OrchardCore.Search.Queries;
 
 namespace Rowles.LeanCorpus.OrchardCore.Search.Tests;
 
-[Trait("Area", "Orchard")]
+[Area(TestArea.Orchard)]
 public sealed class DisplayDriverTests
 {
     [Fact]

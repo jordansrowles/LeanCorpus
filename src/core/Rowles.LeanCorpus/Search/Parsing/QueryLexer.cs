@@ -16,10 +16,7 @@ internal sealed class QueryLexer
         if (_limitsAreComplexity)
             throw new QueryParseLimitException(message, offset);
 
-        if (offset is int value)
-            throw new QueryParseException(message, value);
-
-        throw new QueryParseException(message);
+        throw QueryParseException.LimitExceeded(message, offset);
     }
 
     private static bool ContainsEscape(ReadOnlySpan<char> raw)
@@ -72,174 +69,166 @@ internal sealed class QueryLexer
                 case '}': AddToken(new QueryToken(QueryTokenType.CloseCurly, "}", i, EndOffset: i + 1)); i++; continue;
             }
 
-            if (c == '/')
+            QueryToken token = c switch
             {
-                int slashOffset = i++;
-                int rawPatternStart = i;
-                int rawPatternEnd = -1;
-                var pattern = new System.Text.StringBuilder();
-                bool closed = false;
+                '/' => ReadRegex(input, i),
+                '"' => ReadPhrase(input, i),
+                _ => ReadTerm(input, i),
+            };
+            AddToken(token);
+            i = token.EndOffset;
+        }
 
-                void AppendPattern(char value)
-                {
-                    if (pattern.Length >= _options.MaxRegexpPatternChars)
-                    {
-                        ThrowQueryParseLimitExceeded(
-                            $"The regular-expression pattern exceeds the configured character limit of {_options.MaxRegexpPatternChars}.",
-                            slashOffset);
-                    }
-                    pattern.Append(value);
-                }
+        return tokens;
+    }
 
-                while (i < input.Length)
+    private QueryToken ReadRegex(string input, int slashOffset)
+    {
+        int i = slashOffset + 1;
+        var pattern = new System.Text.StringBuilder();
+
+        void AppendPattern(char value)
+        {
+            if (pattern.Length >= _options.MaxRegexpPatternChars)
+            {
+                ThrowQueryParseLimitExceeded(
+                    $"The regular-expression pattern exceeds the configured character limit of {_options.MaxRegexpPatternChars}.",
+                    slashOffset);
+            }
+            pattern.Append(value);
+        }
+
+        while (i < input.Length)
+        {
+            if (input[i] == '\\' && i + 1 < input.Length)
+            {
+                if (input[i + 1] == '/')
                 {
-                    if (input[i] == '\\' && i + 1 < input.Length)
-                    {
-                        if (input[i + 1] == '/')
-                        {
-                            AppendPattern('/');
-                            i += 2;
-                            continue;
-                        }
-                        AppendPattern(input[i]);
-                        AppendPattern(input[i + 1]);
-                        i += 2;
-                        continue;
-                    }
-                    if (input[i] == '/')
-                    {
-                        rawPatternEnd = i;
-                        i++;
-                        closed = true;
-                        break;
-                    }
-                    AppendPattern(input[i++]);
+                    AppendPattern('/');
+                    i += 2;
+                    continue;
                 }
-                if (!closed)
-                    throw new QueryParseException("Unmatched regular expression delimiter.", slashOffset);
-                string rawPattern = input[rawPatternStart..rawPatternEnd];
-                AddToken(new QueryToken(
+                AppendPattern(input[i]);
+                AppendPattern(input[i + 1]);
+                i += 2;
+                continue;
+            }
+            if (input[i] == '/')
+            {
+                string rawPattern = input[(slashOffset + 1)..i];
+                return new QueryToken(
                     QueryTokenType.Regex,
                     pattern.ToString(),
                     slashOffset,
                     rawPattern,
                     HasEscapes: ContainsEscape(rawPattern),
-                    EndOffset: i));
+                    EndOffset: i + 1);
+            }
+            AppendPattern(input[i++]);
+        }
+        throw new QueryParseException("Unmatched regular expression delimiter.", slashOffset);
+    }
+
+    private static QueryToken ReadPhrase(string input, int quoteOffset)
+    {
+        int start = quoteOffset + 1;
+        int i = start;
+        while (i < input.Length)
+        {
+            if (input[i] == '\\' && i + 1 < input.Length)
+            {
+                i += 2;
                 continue;
             }
-
-            if (c == '"')
-            {
-                int quoteOffset = i;
-                i++; // skip opening quote
-                int start = i;
-                while (i < input.Length)
-                {
-                    if (input[i] == '\\' && i + 1 < input.Length)
-                    {
-                        i += 2;
-                        continue;
-                    }
-                    if (input[i] == '"')
-                        break;
-                    i++;
-                }
-                if (i >= input.Length)
-                {
-                    throw new QueryParseException(
-                        "Unmatched quote in query string.", quoteOffset);
-                }
-                ReadOnlySpan<char> phraseRawSpan = input.AsSpan(start, i - start);
-                if (!ContainsEscape(phraseRawSpan))
-                {
-                    AddToken(QueryToken.FromSource(
-                        QueryTokenType.Phrase,
-                        input,
-                        quoteOffset,
-                        start,
-                        phraseRawSpan.Length,
-                        hasUnescapedWildcard: false,
-                        EndOffset: i + 1));
-                }
-                else
-                {
-                    string phraseRaw = phraseRawSpan.ToString();
-                    AddToken(new QueryToken(
-                        QueryTokenType.Phrase,
-                        Unescape(phraseRaw.AsSpan()),
-                        quoteOffset,
-                        phraseRaw,
-                        HasEscapes: true,
-                        EndOffset: i + 1));
-                }
-                i++; // skip closing quote
-                continue;
-            }
-
-            // Regular term (supports backslash escaping)
-            {
-                int start = i;
-                bool hasEscapes = false;
-
-                while (i < input.Length)
-                {
-                    char ch = input[i];
-
-                    if (ch == '\\' && i + 1 < input.Length)
-                    {
-                        hasEscapes = true;
-                        i += 2; // skip backslash and escaped char
-                        continue;
-                    }
-
-                    if (char.IsWhiteSpace(ch) || ch == '(' || ch == ')' ||
-                        ch == ':' || ch == '"' || ch == '~' || ch == '^' ||
-                        ch == '=' || ch == '|' || ch == '[' || ch == ']' ||
-                        ch == '{' || ch == '}')
-                    {
-                        break;
-                    }
-
-                    i++;
-                }
-
-                ReadOnlySpan<char> rawSpan = input.AsSpan(start, i - start);
-                bool hasUnescapedWildcard = HasUnescapedWildcard(rawSpan);
-                if (hasUnescapedWildcard && rawSpan.Length > _options.MaxWildcardPatternChars)
-                {
-                    ThrowQueryParseLimitExceeded(
-                        $"The wildcard pattern exceeds the configured character limit of {_options.MaxWildcardPatternChars}.",
-                        start);
-                }
-
-                if (!hasEscapes)
-                {
-                    QueryTokenType type = GetKeywordType(rawSpan);
-                    AddToken(QueryToken.FromSource(
-                        type,
-                        input,
-                        start,
-                        start,
-                        rawSpan.Length,
-                        hasUnescapedWildcard,
-                        EndOffset: i));
-                    continue;
-                }
-
-                string raw = rawSpan.ToString();
-                string termValue = Unescape(raw.AsSpan());
-                AddToken(new QueryToken(
-                    QueryTokenType.Term,
-                    termValue,
-                    start,
-                    raw,
-                    hasUnescapedWildcard,
-                    HasEscapes: true,
-                    EndOffset: i));
-            }
+            if (input[i] == '"')
+                break;
+            i++;
+        }
+        if (i >= input.Length)
+        {
+            throw new QueryParseException(
+                "Unmatched quote in query string.", quoteOffset);
+        }
+        ReadOnlySpan<char> phraseRawSpan = input.AsSpan(start, i - start);
+        if (!ContainsEscape(phraseRawSpan))
+        {
+            return QueryToken.FromSource(
+                QueryTokenType.Phrase,
+                input,
+                quoteOffset,
+                start,
+                phraseRawSpan.Length,
+                hasUnescapedWildcard: false,
+                EndOffset: i + 1);
         }
 
-        return tokens;
+        string phraseRaw = phraseRawSpan.ToString();
+        return new QueryToken(
+            QueryTokenType.Phrase,
+            Unescape(phraseRaw.AsSpan()),
+            quoteOffset,
+            phraseRaw,
+            HasEscapes: true,
+            EndOffset: i + 1);
+    }
+
+    private QueryToken ReadTerm(string input, int start)
+    {
+        int i = start;
+        bool hasEscapes = false;
+
+        while (i < input.Length)
+        {
+            char ch = input[i];
+
+            if (ch == '\\' && i + 1 < input.Length)
+            {
+                hasEscapes = true;
+                i += 2; // skip backslash and escaped char
+                continue;
+            }
+
+            if (char.IsWhiteSpace(ch) || ch is '(' or ')' or ':' or '"' or '~' or '^'
+                or '=' or '|' or '[' or ']' or '{' or '}')
+            {
+                break;
+            }
+
+            i++;
+        }
+
+        ReadOnlySpan<char> rawSpan = input.AsSpan(start, i - start);
+        bool hasUnescapedWildcard = HasUnescapedWildcard(rawSpan);
+        if (hasUnescapedWildcard && rawSpan.Length > _options.MaxWildcardPatternChars)
+        {
+            ThrowQueryParseLimitExceeded(
+                $"The wildcard pattern exceeds the configured character limit of {_options.MaxWildcardPatternChars}.",
+                start);
+        }
+
+        if (!hasEscapes)
+        {
+            QueryTokenType type = GetKeywordType(rawSpan);
+            return QueryToken.FromSource(
+                type,
+                input,
+                start,
+                start,
+                rawSpan.Length,
+                hasUnescapedWildcard,
+                EndOffset: i);
+        }
+
+        string raw = rawSpan.ToString();
+        string termValue = Unescape(raw.AsSpan());
+        return new QueryToken(
+            QueryTokenType.Term,
+            termValue,
+            start,
+            raw,
+            hasUnescapedWildcard,
+            HasEscapes: true,
+            EndOffset: i);
     }
 
     private static bool HasUnescapedWildcard(ReadOnlySpan<char> raw)

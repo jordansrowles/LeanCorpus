@@ -7,6 +7,7 @@ using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Index;
 using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Search;
+using Rowles.LeanCorpus.Search.Parsing;
 using Rowles.LeanCorpus.Serialisation;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
@@ -416,6 +417,82 @@ public sealed class AnalysisIdentityEnforcementTests : IClassFixture<TestDirecto
         }
         Assert.Equal(1, Hits(target, new MatchAllDocsQuery()));
     }
+
+    #region Registered analysers
+
+    [Fact(DisplayName = "Analysis identity: a registered analyser indexes, records its identity and finds its words")]
+    public void RegisteredAnalyser_WorksInAnIndex()
+    {
+        AnalyserFactory.Register("enforcement.products", "tests/enforcement-products/1", static () => Folded());
+        using var directory = Directory("registered");
+        Write(directory, Config(("body", AnalyserFactory.Create("enforcement.products"))), Doc("1", body: "Crème brûlée"));
+        Write(directory, Config(("body", AnalyserFactory.Create("enforcement.products"))), Doc("2", body: "Creme caramel"));
+
+        Assert.Equal("tests/enforcement-products/1", IndexAnalysisIdentities.Read(directory)!["body"]);
+        IndexAnalysisIdentities.EnsureCompatible(directory, "body", AnalyserFactory.Create("ENFORCEMENT.products"));
+        var parsed = new QueryParser("body", AnalyserFactory.Create("enforcement.products")).Parse("CRÈME");
+        Assert.Equal(2, Hits(directory, parsed));
+    }
+
+    [Fact(DisplayName = "Analysis identity: two registered analysers cannot be swapped on a field")]
+    public void RegisteredAnalysers_CannotBeSwapped()
+    {
+        AnalyserFactory.Register("enforcement.names", "tests/enforcement-names/1", static () => Folded());
+        AnalyserFactory.Register("enforcement.codes", "tests/enforcement-codes/1", static () => new Analyser(new WhitespaceTokeniser()));
+        using var directory = Directory("registered-swapped");
+        Write(directory, Config(("body", AnalyserFactory.Create("enforcement.names"))), Doc("1", body: "Zoë Brontë"));
+
+        var exception = Assert.Throws<AnalysisIdentityMismatchException>(() =>
+            Write(directory, Config(("body", AnalyserFactory.Create("enforcement.codes"))), Doc("2", body: "Zoë")));
+
+        Assert.Equal("tests/enforcement-names/1", exception.RecordedIdentity);
+        Assert.Equal("tests/enforcement-codes/1", exception.CurrentIdentity);
+        Assert.Throws<AnalysisIdentityMismatchException>(() =>
+            IndexAnalysisIdentities.EnsureCompatible(directory, "body", AnalyserFactory.Create("enforcement.codes")));
+        Assert.Equal(1, Hits(directory, new TermQuery("body", "bronte")));
+    }
+
+    [Fact(DisplayName = "Analysis identity: an index refuses the next version of a registered analyser until it is accepted")]
+    public void RegisteredAnalyser_NextVersion_IsRefused()
+    {
+        using var directory = Directory("registered-version");
+        // The earlier run of the application had the first version registered under the same name.
+        Write(directory, Config(("body", AnalysisIdentity.Assign(Folded(), "tests/enforcement-version/1"))), Doc("1", body: "Zoë"));
+        AnalyserFactory.Register("enforcement.version", "tests/enforcement-version/2", static () => new Analyser(new WhitespaceTokeniser()));
+
+        Assert.Throws<AnalysisIdentityMismatchException>(() =>
+            Write(directory, Config(("body", AnalyserFactory.Create("enforcement.version"))), Doc("2", body: "Zoë")));
+
+        var accepted = Config(("body", AnalyserFactory.Create("enforcement.version")));
+        accepted.AcceptAnalysisIdentityChanges = true;
+        Write(directory, accepted, Doc("2", body: "Zoë"));
+        Assert.Equal("tests/enforcement-version/2", IndexAnalysisIdentities.Read(directory)!["body"]);
+    }
+
+    [Fact(DisplayName = "Analysis identity: a registered analyser works for several indexing threads")]
+    public async Task RegisteredAnalyser_IndexesFromSeveralThreads()
+    {
+        const int Documents = 200;
+        AnalyserFactory.Register("enforcement.threads", "tests/enforcement-threads/1", static () => Folded());
+        using var directory = Directory("registered-threads");
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { DefaultAnalyser = AnalyserFactory.Create("enforcement.threads") }))
+        {
+            await Parallel.ForAsync(0, Documents, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = TestContext.Current.CancellationToken }, (number, _) =>
+            {
+                writer.AddDocument(Doc(number.ToString(System.Globalization.CultureInfo.InvariantCulture), body: $"Café nummer{number}"));
+                return ValueTask.CompletedTask;
+            });
+            writer.Commit();
+        }
+
+        Assert.Equal(Documents, Hits(directory, new TermQuery("body", "cafe")));
+        for (int number = 0; number < Documents; number++)
+            Assert.Equal(1, Hits(directory, new TermQuery("body", $"nummer{number}")));
+    }
+
+    private static Analyser Folded() => new(new Tokeniser(), new LowercaseFilter(), new TextFoldingFilter(TextFolding.General));
+
+    #endregion
 
     private static int Hits(MMapDirectory directory, Query query)
     {

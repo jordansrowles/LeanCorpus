@@ -10,7 +10,7 @@ using Microsoft.Playwright;
 
 namespace Rowles.LeanCorpus.OrchardCore.Search.FunctionalTests;
 
-[Trait("Area", "Performance")]
+[Area(TestArea.Performance)]
 public sealed class ProviderPerformanceTests
 {
     private const int DocumentCount = 2000;

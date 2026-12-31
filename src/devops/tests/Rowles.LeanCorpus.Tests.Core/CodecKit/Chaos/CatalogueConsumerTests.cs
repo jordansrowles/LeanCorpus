@@ -37,7 +37,13 @@ public sealed class CatalogueConsumerTests(ChaosDirectoryFixture fixture) : ICla
             "Segment metadata is JSON without a checksum: structural and range validation reject most damage, not every plausible value.",
     };
 
-    private static readonly string[] Sources = ["current-loose", "current-compound", "3.1.1-loose", "3.1.1-compound", "3.1.1-int8-loose"];
+    // On 5.0 the current sources write postings version 5 (ADR058); "current-postings" adds enough
+    // documents per term for compact skip data next to inline singletons. The 4.1.0 fixtures hold version 4.
+    private static readonly string[] Sources =
+    [
+        "current-loose", "current-compound", "current-postings", "3.1.1-loose", "3.1.1-compound", "3.1.1-int8-loose",
+        "4.1.0-postings-loose", "4.1.0-postings-compound"
+    ];
 
     [Fact]
     public void DeepValidationReportsBodyCorruptionInEveryCataloguedFile()
@@ -128,6 +134,12 @@ public sealed class CatalogueConsumerTests(ChaosDirectoryFixture fixture) : ICla
                 return HistoricalIndexFixtures.Extract(HistoricalIndexFixture.Version311ReleaseCompound, root);
             case "3.1.1-int8-loose":
                 return Path.Combine(HistoricalIndexFixtures.Extract(HistoricalIndexFixture.Version311SparseHnsw, root), "int8-loose");
+            case "4.1.0-postings-loose":
+                return HistoricalIndexFixtures.Extract(HistoricalIndexFixture.Version410PostingsLoose, root);
+            case "4.1.0-postings-compound":
+                return HistoricalIndexFixtures.Extract(HistoricalIndexFixture.Version410PostingsCompound, root);
+            case "current-postings":
+                return CreatePostings(root);
         }
 
         Directory.CreateDirectory(root);
@@ -138,6 +150,8 @@ public sealed class CatalogueConsumerTests(ChaosDirectoryFixture fixture) : ICla
             MergePolicy = NoMergePolicy.Instance,
             DurableCommits = true,
             StoreTermVectors = true,
+            // 5.0 writes doc values from declared field usage rather than per field instance.
+            Schema = FieldUsageSchemas.SortAndFacet,
             BuildHnswOnFlush = true,
             HnswSeed = 7
         });
@@ -149,6 +163,8 @@ public sealed class CatalogueConsumerTests(ChaosDirectoryFixture fixture) : ICla
             document.Add(new StoredField("note", $"stored {i}"));
             document.Add(new NumericField("score", i * 1.5));
             document.Add(new Int64Field("tick", 1_000_000_000_000L + i));
+            document.Add(new Int64Field("ticks", i));
+            document.Add(new Int64Field("ticks", -i));
             document.Add(new StringField("category", $"c{i % 3}"));
             document.Add(new BinaryField("payload", new byte[] { (byte)i, 1, 2 }));
             document.Add(new VectorField("embedding", new float[] { i % 4, 1, (i * 7) % 5 }));
@@ -161,6 +177,25 @@ public sealed class CatalogueConsumerTests(ChaosDirectoryFixture fixture) : ICla
         ]);
         writer.Commit();
         writer.DeleteDocuments(new TermQuery("id", "doc-03"));
+        writer.Commit();
+        return root;
+    }
+
+    private static string CreatePostings(string root)
+    {
+        Directory.CreateDirectory(root);
+        using var writer = new IndexWriter(new MMapDirectory(root), new IndexWriterConfig
+        {
+            MergePolicy = NoMergePolicy.Instance,
+            DurableCommits = true
+        });
+        for (int i = 0; i < 300; i++)
+        {
+            var document = new LeanDocument();
+            document.Add(new StringField("id", $"p{i:D3}", stored: true));
+            document.Add(new TextField("body", $"shared shared common{i % 3} unique{i}", stored: false));
+            writer.AddDocument(document);
+        }
         writer.Commit();
         return root;
     }

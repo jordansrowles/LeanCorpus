@@ -282,10 +282,11 @@ public sealed class LevenshteinBoundedTests
         int dist = LevenshteinDistance.ComputeAsciiBounded(a, b, 3);
         Assert.Equal(4, dist);
 
-        // It stops before it reaches the last byte, which would make the answer -1.
+        // The last byte is not ASCII, and makes no difference only when the lengths decide.
         b[^1] = 0xC3;
-        Assert.Equal(4, LevenshteinDistance.ComputeAsciiBounded(a, b, 3));
-        Assert.Equal(-1, LevenshteinDistance.ComputeAsciiBounded(a, b, 10));
+        foreach (int maximum in new[] { 0, 3, 10 })
+            Assert.Equal(-1, LevenshteinDistance.ComputeAsciiBounded(a, b, maximum));
+        Assert.Equal(4, LevenshteinDistance.ComputeAsciiBounded(a.AsSpan(0, 6), b, 3));
     }
 
     #endregion

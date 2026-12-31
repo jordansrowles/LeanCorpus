@@ -1,0 +1,10 @@
+@* Shows that a view is waiting for the server, in text as well as with a spinner. *@
+<div class="lc-loading" role="status" aria-live="polite">
+    <FluentSpinner Size="SpinnerSize.Small" />
+    <span>@(Text ?? "Loading…")</span>
+</div>
+
+@code {
+    /// <summary>What is being loaded.</summary>
+    [Parameter] public string? Text { get; set; }
+}

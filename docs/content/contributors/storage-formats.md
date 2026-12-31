@@ -119,6 +119,39 @@ inverse-norm checks. The `.vgr` role has no migration: a codec migration
 carries it with its segment unchanged, and the
 `VectorGraphPersistenceTests` golden test locks the v1 bytes.
 
+## Postings body versions
+
+`.pos` v5 ([ADR058](../articles/ADRs/ADR058-postings-and-stored-field-size-reduction.md))
+is written by one encoder, `PostingsTermEncoder`, at flush, merge and migration.
+The `.dic` FST maps each term to the offset of its term record, which follows
+the term's body:
+
+```text
+term body:   [doc blocks and tail] [skip data] [positions]
+term record: flags:byte
+             inline singleton:  docId:VarInt  freq:VarInt (if HasFreqs)  positionBytes:VarInt64 (if HasPositions)
+             otherwise:         docFreq:VarInt  docBytes:VarInt64  skipBytes:VarInt64 (if docFreq >= 128)
+                                positionBytes:VarInt64 (if HasPositions)
+flags:       1 HasFreqs  2 HasPositions  4 HasPayloads  8 ExplicitPositionCounts  16 InlineSingleton
+```
+
+The body starts at the record offset minus the stored lengths. A term with one
+document has no doc stream: its document and frequency are in the record.
+Blocks of 128 documents omit frequencies when the term has none, and the tail
+carries no count because it is `docFreq % 128`. Skip data exists only for terms
+with at least one full block: a VarInt count equal to `docFreq / 128`, then per
+block the doc ID delta, doc byte offset delta (VarInt64), position offset delta
+(with positions), maximum frequency (with frequencies) and maximum norm, so
+Block-Max WAND bounds are unchanged.
+Positions omit the per-document count when every document's count equals its
+stored frequency (1 for a term without frequencies); otherwise the term sets
+`ExplicitPositionCounts` and keeps the count before each document's positions.
+
+Versions 1 to 4 remain readable through `PostingsTermMetadata`; version 4 used
+a fixed 23-byte record, fixed-width skip entries and a count before every
+document's positions. Migration rewrites them as version 5 with the source
+term's flags carried exactly. `PostingsV5FormatTests` locks literal v5 bytes.
+
 ## Supported historical framing
 
 Supported 2.x bodies may use:

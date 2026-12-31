@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Document;
+using Rowles.LeanCorpus.Index.Indexer.Columns;
 
 namespace Rowles.LeanCorpus.Index.Indexer;
 
@@ -60,7 +61,7 @@ internal sealed partial class DocumentsWriterPerThread
         return id;
     }
 
-    private void AppendStored(string name, StoredFieldValue value, bool mirrorStringToBinaryDocValues = true, bool storeDocValues = true)
+    private void AppendStored(string name, StoredFieldValue value, bool storeDocValues)
     {
         if (!_storedFieldNameToId.TryGetValue(name, out int id))
             id = NumberStoredField(name);
@@ -71,15 +72,10 @@ internal sealed partial class DocumentsWriterPerThread
             : RetainedSize.OfString(value.StringValue);
         if (storeDocValues)
         {
+            // Both columns hold the same copy, which was counted above.
             if (value.IsBinary)
-            {
-                // Both columns hold the same copy, which was counted above.
                 AddMultiValue(BinaryDocValues, name, DocCount, value.BinaryValue ?? []);
-            }
-            else if (mirrorStringToBinaryDocValues && value.StringValue is not null)
-            {
-                AddBinaryDocValue(name, DocCount, value.StringValue);
-            }
+
         }
     }
 
@@ -151,12 +147,63 @@ internal sealed partial class DocumentsWriterPerThread
         DocTokenCounts[fieldName] = counts; // Update reference in case of resize
     }
 
-    private void IndexStringField(string fieldName, string value, int docId, StringDocValues docValues)
+    /// <summary>
+    /// The usage the field is written with. A buffer keeps the usage it first wrote a field with, so its
+    /// segment record stays true; the per-thread cache is dropped when imported content widens a usage.
+    /// </summary>
+    /// <remarks>Called only for the field types whose structures follow the usage.</remarks>
+    private FieldUsage UsageOf(string fieldName)
+    {
+        if (_bufferUsages.TryGetValue(fieldName, out FieldUsage usage))
+            return usage;
+        int version = _fieldUsages.Version;
+        if (version != _usageCacheVersion)
+        {
+            _usageCache.Clear();
+            _usageCacheVersion = version;
+        }
+
+        if (!_usageCache.TryGetValue(fieldName, out usage))
+        {
+            usage = _fieldUsages.Resolve(fieldName);
+            _usageCache[fieldName] = usage;
+        }
+
+        _bufferUsages[fieldName] = usage;
+        return usage;
+    }
+
+    /// <summary>
+    /// Every field this buffer holds, with the usage it was written with. Fields whose type builds no
+    /// usage structures (text, stored-only, spatial and vector fields) are recorded as
+    /// <see cref="FieldUsage.None"/>.
+    /// </summary>
+    internal Dictionary<string, FieldUsage> SegmentFieldUsages()
+    {
+        var usages = new Dictionary<string, FieldUsage>(_bufferUsages, StringComparer.Ordinal);
+        foreach (string field in FieldNames)
+            usages.TryAdd(field, FieldUsage.None);
+
+        // The names are shared by the writer's segments, so only those with a value here count.
+        var stored = new bool[StoredFieldIdToName.Count];
+        foreach (int id in StoredFieldIds)
+        {
+            if (stored[id])
+                continue;
+            stored[id] = true;
+            usages.TryAdd(StoredFieldIdToName[id], FieldUsage.None);
+        }
+
+        return usages;
+    }
+
+    private void IndexStringField(string fieldName, string value, int docId, FieldUsage usage)
     {
         FieldNames.Add(fieldName);
         Postings.AddDocOnly(fieldName, value.AsSpan(), docId);
 
-        if ((docValues & StringDocValues.Sorted) != 0)
+
+        if ((usage & FieldUsage.Sort) != 0)
         {
             // Populate sorted DV column so collapse/facet behave the same as on the main writer.
             if (!SortedDocValues.TryGetValue(fieldName, out var dvList))
@@ -164,12 +211,21 @@ internal sealed partial class DocumentsWriterPerThread
                 dvList = new List<string?>();
                 SortedDocValues[fieldName] = dvList;
             }
+            // The sorted column holds one value per document. A sort by the lowest or highest needs them all, so a
+            // document with several also keeps them in the sorted-set column, which faceting fills for every document.
+            if ((usage & FieldUsage.Facet) == 0 && docId < dvList.Count && dvList[docId] is { } earlier)
+            {
+                if (!SortedSetDocValues.TryGetValue(fieldName, out var sets) || !sets.ContainsKey(docId))
+                    AddMultiValue(SortedSetDocValues, fieldName, docId, earlier);
+                AddMultiValue(SortedSetDocValues, fieldName, docId, value);
+            }
+
             SetPadded(dvList, docId, value);
         }
-        if ((docValues & StringDocValues.SortedSet) != 0)
+        if ((usage & FieldUsage.Facet) != 0)
             AddMultiValue(SortedSetDocValues, fieldName, docId, value);
         // A stored value is the same string and is counted there as well: too much is safer than too little.
-        if ((docValues & (StringDocValues.Sorted | StringDocValues.SortedSet)) != 0)
+        if (usage != FieldUsage.None)
             _estimatedRamBytes += RetainedSize.OfString(value);
     }
 
@@ -196,6 +252,15 @@ internal sealed partial class DocumentsWriterPerThread
         int before = list.Capacity;
         list.Add(item);
         _estimatedRamBytes += (long)(list.Capacity - before) * Unsafe.SizeOf<T>();
+    }
+
+    /// <summary>Adds to a number column and counts the places it gets.</summary>
+    private void AddCounted<T>(NumericColumn<T> column, int docId, T value, bool storeDocValues)
+        where T : unmanaged, System.Numerics.INumber<T>
+    {
+        long before = column.AllocatedBytes;
+        column.Add(docId, value, storeDocValues);
+        _estimatedRamBytes += column.AllocatedBytes - before;
     }
 
     /// <summary>Sets the value of a document and counts the places the dictionary gets.</summary>
@@ -226,28 +291,14 @@ internal sealed partial class DocumentsWriterPerThread
         AddCounted(values, value);
     }
 
-    private void IndexNumericField(string fieldName, double value, int docId, bool storeDocValues = true, bool keepEarlierValues = true)
+    private void IndexNumericField(string fieldName, double value, int docId, bool storeDocValues, bool keepEarlierValues = true)
     {
         FieldNames.Add(fieldName);
-        if (!NumericIndex.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, double>();
-            NumericIndex[fieldName] = fieldMap;
-        }
-        if (keepEarlierValues && fieldMap.TryGetValue(docId, out double earlier))
+        if (!NumericColumns.TryGetValue(fieldName, out var column))
+            NumericColumns[fieldName] = column = new NumericColumn<double>(storeDocValues);
+        if (keepEarlierValues && column.TryGetLatest(docId, out double earlier))
             AddExtraPoint(NumericExtraPoints, fieldName, docId, earlier);
-        SetCounted(fieldMap, docId, value);
-
-        if (storeDocValues)
-        {
-            if (!NumericDocValues.TryGetValue(fieldName, out var dvList))
-            {
-                dvList = new List<double>();
-                NumericDocValues[fieldName] = dvList;
-            }
-            SetPadded(dvList, docId, value);
-            AddMultiValue(SortedNumericDocValues, fieldName, docId, value);
-        }
+        AddCounted(column, docId, value, storeDocValues);
     }
 
     private void AddExtraPoint<T>(Dictionary<string, List<(int DocId, T Value)>> extras, string fieldName, int docId, T value)
@@ -257,28 +308,14 @@ internal sealed partial class DocumentsWriterPerThread
         AddCounted(points, (docId, value));
     }
 
-    private void IndexInt64Field(string fieldName, long value, int docId, bool storeDocValues = true)
+    private void IndexInt64Field(string fieldName, long value, int docId, bool storeDocValues)
     {
         FieldNames.Add(fieldName);
-        if (!Int64Index.TryGetValue(fieldName, out var fieldMap))
-        {
-            fieldMap = new Dictionary<int, long>();
-            Int64Index[fieldName] = fieldMap;
-        }
-        if (fieldMap.TryGetValue(docId, out long earlier))
+        if (!Int64Columns.TryGetValue(fieldName, out var column))
+            Int64Columns[fieldName] = column = new NumericColumn<long>(storeDocValues);
+        if (column.TryGetLatest(docId, out long earlier))
             AddExtraPoint(Int64ExtraPoints, fieldName, docId, earlier);
-        SetCounted(fieldMap, docId, value);
-
-        if (storeDocValues)
-        {
-            if (!Int64DocValues.TryGetValue(fieldName, out var dvList))
-            {
-                dvList = new List<long>();
-                Int64DocValues[fieldName] = dvList;
-            }
-            SetPadded(dvList, docId, value);
-            AddMultiValue(Int64SortedDocValues, fieldName, docId, value);
-        }
+        AddCounted(column, docId, value, storeDocValues);
     }
 
     private void AddBinaryDocValue(string fieldName, int docId, string value)

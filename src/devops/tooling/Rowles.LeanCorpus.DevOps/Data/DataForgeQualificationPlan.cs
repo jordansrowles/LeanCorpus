@@ -144,60 +144,66 @@ internal sealed record DataForgeQualificationPlan(IReadOnlyList<DataForgeQualifi
         foreach (var step in Steps)
         {
             if (step.Kind == DataForgeQualificationStepKind.Test)
-            {
-                if (string.IsNullOrWhiteSpace(step.Suite) || !configuration.TestSuites.TryGetValue(step.Suite, out var testSuite))
-                {
-                    failures.Add($"Qualification step '{step.Name}' references unknown test suite '{step.Suite}'.");
-                    continue;
-                }
-                if (!testSuite.DataForgeQualification)
-                    failures.Add($"Qualification test suite '{step.Suite}' is not marked for DataForge qualification.");
-                if (!testSuite.Runner.Equals("Mtp", StringComparison.Ordinal))
-                    failures.Add($"Qualification test suite '{step.Suite}' must use the Mtp runner.");
-                if (string.IsNullOrWhiteSpace(step.Framework) || !testSuite.Frameworks.Contains(step.Framework, StringComparer.OrdinalIgnoreCase))
-                    failures.Add($"Test suite '{step.Suite}' does not support qualification framework '{step.Framework}'.");
-                continue;
-            }
-
-            if (step.Kind != DataForgeQualificationStepKind.Benchmark)
-                continue;
-
-            if (string.IsNullOrWhiteSpace(step.Suite))
-            {
-                failures.Add($"Qualification step '{step.Name}' requires a benchmark suite or project selector.");
-                continue;
-            }
-
-            configuration.BenchmarkSuites.TryGetValue(step.Suite, out var benchmarkSuite);
-            if (benchmarkSuite?.IsSelector == true)
-            {
-                failures.Add($"Qualification step '{step.Name}' references non-runnable benchmark selector '{step.Suite}'.");
-                continue;
-            }
-            var projectId = benchmarkSuite?.Project ?? step.Suite;
-            if (!configuration.BenchmarkProjects.TryGetValue(projectId, out var benchmarkProject))
-            {
-                failures.Add($"Qualification step '{step.Name}' references unknown benchmark suite or project '{step.Suite}'.");
-                continue;
-            }
-            if (!configuration.BenchmarkStrategies.ContainsKey(step.Strategy ?? string.Empty))
-                failures.Add($"Qualification benchmark step '{step.Name}' references unknown strategy '{step.Strategy}'.");
-            if (string.IsNullOrWhiteSpace(step.Framework) || !benchmarkProject.Frameworks.Contains(step.Framework, StringComparer.OrdinalIgnoreCase))
-                failures.Add($"Benchmark project '{projectId}' does not support qualification framework '{step.Framework}'.");
-            if (benchmarkSuite is not null && !benchmarkSuite.Frameworks.IsDefaultOrEmpty && !benchmarkSuite.Frameworks.Contains(step.Framework ?? string.Empty, StringComparer.OrdinalIgnoreCase))
-                failures.Add($"Benchmark suite '{step.Suite}' does not support qualification framework '{step.Framework}'.");
-            if (benchmarkSuite is not null && !benchmarkSuite.Datasets.IsDefaultOrEmpty && !benchmarkSuite.Datasets.Contains(step.Dataset, StringComparer.OrdinalIgnoreCase))
-                failures.Add($"Benchmark suite '{step.Suite}' does not support qualification dataset '{step.Dataset}'.");
-            if (!step.Dataset.Equals(configuration.DefaultBenchmarkDataset, StringComparison.OrdinalIgnoreCase) &&
-                (!configuration.BenchmarkDatasets.TryGetValue(step.Dataset, out var eligibleSuites) ||
-                 !eligibleSuites.Contains(step.Suite, StringComparer.Ordinal)))
-                failures.Add($"Qualification benchmark suite '{step.Suite}' is not eligible for dataset '{step.Dataset}'.");
-            if (step.Dataset.Equals("wikipedia", StringComparison.OrdinalIgnoreCase) &&
-                !step.Arguments.Contains("-ReferencePath", StringComparer.OrdinalIgnoreCase))
-                failures.Add($"Qualification benchmark step '{step.Name}' is missing its frozen Wikipedia reference path.");
+                ValidateTestStep(step, configuration, failures);
+            else if (step.Kind == DataForgeQualificationStepKind.Benchmark)
+                ValidateBenchmarkStep(step, configuration, failures);
         }
 
         return failures;
+    }
+
+    private static void ValidateTestStep(
+        DataForgeQualificationStep step, DevOpsConfiguration configuration, List<string> failures)
+    {
+        if (string.IsNullOrWhiteSpace(step.Suite) || !configuration.TestSuites.TryGetValue(step.Suite, out var testSuite))
+        {
+            failures.Add($"Qualification step '{step.Name}' references unknown test suite '{step.Suite}'.");
+            return;
+        }
+        if (!testSuite.DataForgeQualification)
+            failures.Add($"Qualification test suite '{step.Suite}' is not marked for DataForge qualification.");
+        if (!testSuite.Runner.Equals("Mtp", StringComparison.Ordinal))
+            failures.Add($"Qualification test suite '{step.Suite}' must use the Mtp runner.");
+        if (string.IsNullOrWhiteSpace(step.Framework) || !testSuite.Frameworks.Contains(step.Framework, StringComparer.OrdinalIgnoreCase))
+            failures.Add($"Test suite '{step.Suite}' does not support qualification framework '{step.Framework}'.");
+    }
+
+    private static void ValidateBenchmarkStep(
+        DataForgeQualificationStep step, DevOpsConfiguration configuration, List<string> failures)
+    {
+        if (string.IsNullOrWhiteSpace(step.Suite))
+        {
+            failures.Add($"Qualification step '{step.Name}' requires a benchmark suite or project selector.");
+            return;
+        }
+
+        configuration.BenchmarkSuites.TryGetValue(step.Suite, out var benchmarkSuite);
+        if (benchmarkSuite?.IsSelector == true)
+        {
+            failures.Add($"Qualification step '{step.Name}' references non-runnable benchmark selector '{step.Suite}'.");
+            return;
+        }
+        var projectId = benchmarkSuite?.Project ?? step.Suite;
+        if (!configuration.BenchmarkProjects.TryGetValue(projectId, out var benchmarkProject))
+        {
+            failures.Add($"Qualification step '{step.Name}' references unknown benchmark suite or project '{step.Suite}'.");
+            return;
+        }
+        if (!configuration.BenchmarkStrategies.ContainsKey(step.Strategy ?? string.Empty))
+            failures.Add($"Qualification benchmark step '{step.Name}' references unknown strategy '{step.Strategy}'.");
+        if (string.IsNullOrWhiteSpace(step.Framework) || !benchmarkProject.Frameworks.Contains(step.Framework, StringComparer.OrdinalIgnoreCase))
+            failures.Add($"Benchmark project '{projectId}' does not support qualification framework '{step.Framework}'.");
+        if (benchmarkSuite is not null && !benchmarkSuite.Frameworks.IsDefaultOrEmpty && !benchmarkSuite.Frameworks.Contains(step.Framework ?? string.Empty, StringComparer.OrdinalIgnoreCase))
+            failures.Add($"Benchmark suite '{step.Suite}' does not support qualification framework '{step.Framework}'.");
+        if (benchmarkSuite is not null && !benchmarkSuite.Datasets.IsDefaultOrEmpty && !benchmarkSuite.Datasets.Contains(step.Dataset, StringComparer.OrdinalIgnoreCase))
+            failures.Add($"Benchmark suite '{step.Suite}' does not support qualification dataset '{step.Dataset}'.");
+        if (!step.Dataset.Equals(configuration.DefaultBenchmarkDataset, StringComparison.OrdinalIgnoreCase) &&
+            (!configuration.BenchmarkDatasets.TryGetValue(step.Dataset, out var eligibleSuites) ||
+             !eligibleSuites.Contains(step.Suite, StringComparer.Ordinal)))
+            failures.Add($"Qualification benchmark suite '{step.Suite}' is not eligible for dataset '{step.Dataset}'.");
+        if (step.Dataset.Equals("wikipedia", StringComparison.OrdinalIgnoreCase) &&
+            !step.Arguments.Contains("-ReferencePath", StringComparer.OrdinalIgnoreCase))
+            failures.Add($"Qualification benchmark step '{step.Name}' is missing its frozen Wikipedia reference path.");
     }
 
     private static void AddTest(List<DataForgeQualificationStep> steps, string name, string suite, string framework)

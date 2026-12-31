@@ -170,7 +170,7 @@ public static class WikipediaReferenceBuilder
             var licenceSource = Path.Combine(Path.GetDirectoryName(typeof(WikipediaReferenceBuilder).Assembly.Location) ?? string.Empty,
                 "Licenses", "CC-BY-SA-4.0.txt");
             if (!File.Exists(licenceSource))
-                licenceSource = Path.Combine(Directory.GetCurrentDirectory(), "src", "devops", "Rowles.DataForge.Tool", "Licenses", "CC-BY-SA-4.0.txt");
+                licenceSource = Path.Combine(Directory.GetCurrentDirectory(), "src", "devops", "dataforge", "Rowles.DataForge.Tool", "Licenses", "CC-BY-SA-4.0.txt");
             if (!File.Exists(licenceSource))
                 throw new FileNotFoundException("The repository CC BY-SA 4.0 legal text is missing.", licenceSource);
             var licenceDestination = Path.Combine(supportPath, "CC-BY-SA-4.0.txt");

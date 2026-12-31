@@ -35,6 +35,26 @@ internal sealed partial class SegmentReaderState
     public PostingsEnum GetPostingsEnumAtOffset(long offset)
         => PostingsEnum.Create(PostingsInput, offset);
 
+    /// <summary>Finds the documents that have a term in a field, whether they are deleted or not.</summary>
+    internal DocumentPresence FindDocumentsWithTerms(string field)
+    {
+        var found = new DocumentPresence(MaxDoc);
+        foreach (long offset in DictionaryReader.GetTermOffsetsWithPrefix(field + '\0'))
+        {
+            using var postings = PostingsEnum.Create(PostingsInput, offset);
+            while (postings.MoveNext())
+            {
+                if ((uint)postings.DocId < (uint)MaxDoc)
+                    found.Add(postings.DocId);
+            }
+
+            if (found.Count == MaxDoc)
+                break;
+        }
+
+        return found;
+    }
+
     /// <summary>
     /// Returns a PostingsEnum with decoded positions for phrase queries.
     /// </summary>

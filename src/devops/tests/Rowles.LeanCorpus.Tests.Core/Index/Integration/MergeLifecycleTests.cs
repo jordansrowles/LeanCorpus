@@ -9,6 +9,7 @@ using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Search.Queries;
 using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Tests.Core.Foundation;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Index;
@@ -187,13 +188,16 @@ public sealed class MergeLifecycleTests : IClassFixture<TestDirectoryFixture>
     {
         string path = SubDir("long-passes");
         using var directory = new MMapDirectory(path);
-        using var writer = new IndexWriter(directory, Config(NoMergePolicy.Instance));
+        var config = Config(NoMergePolicy.Instance);
+        config.Schema = new IndexSchema { DefaultUsage = FieldUsage.Sort };
+        using var writer = new IndexWriter(directory, config);
         const int documents = 1_500;
         for (int i = 0; i < 2 * documents; i++)
         {
             var document = Doc(i);
             document.Add(new NumericField("price", i));
-            document.Add(new StringField("kind", $"kind{i % 5}", stored: false, boost: 1f, StringDocValues.Sorted));
+            document.Add(new Int64Field("count", i));
+            document.Add(new StringField("kind", $"kind{i % 5}", stored: false));
             document.Add(new VectorField("vector", new ReadOnlyMemory<float>([1f, i, 2f])));
             writer.AddDocument(document);
             if ((i + 1) % documents == 0)
@@ -234,10 +238,23 @@ public sealed class MergeLifecycleTests : IClassFixture<TestDirectoryFixture>
         // Nothing runs yet, so there is nothing to wait for.
         writer.WaitForMerges(TestContext.Current.CancellationToken);
         int started = 0;
+        using var merging = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
         using var hooks = new WriterTestHooks(writer);
-        hooks.MergeStarting = () => { Interlocked.Increment(ref started); Thread.Sleep(200); };
+        hooks.MergeStarting = () =>
+        {
+            Interlocked.Increment(ref started);
+            merging.Set();
+            release.Wait(TimeSpan.FromSeconds(30));
+        };
         Seed(writer, batches: 4);
-        writer.WaitForMerges(TestContext.Current.CancellationToken);
+        Assert.True(merging.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        var token = TestContext.Current.CancellationToken;
+        using (var waiter = new DedicatedThreadOperation(() => writer.WaitForMerges(token), "wait-for-merges"))
+        {
+            try { waiter.WaitUntilBlocked(); }
+            finally { release.Set(); }
+        }
 
         Assert.Equal(0, writer.ActiveMergeCount);
         Assert.True(started > 0);
@@ -370,7 +387,7 @@ public sealed class MergeLifecycleTests : IClassFixture<TestDirectoryFixture>
             .Where(suffix => int.TryParse(suffix, out _))
             .Select(int.Parse)
             .Max();
-        string json = File.ReadAllText(Path.Combine(path, $"segments_{generation}")).TrimStart('﻿');
+        string json = File.ReadAllText(Path.Combine(path, $"segments_{generation}")).TrimStart('\uFEFF');
         int checksum = json.IndexOf("\n#crc32", StringComparison.Ordinal);
         if (checksum >= 0)
             json = json[..checksum];

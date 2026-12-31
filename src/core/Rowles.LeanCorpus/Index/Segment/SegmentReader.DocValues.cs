@@ -23,10 +23,6 @@ internal sealed partial class SegmentReaderState
             if (_numericDocValues is not null)
                 return _numericDocValues;
             _numericDocValues = MaterialiseColumns(columns, static column => column.Materialise());
-            _numericDocValuesPresence = columns.ToDictionary(
-                static entry => entry.Key,
-                static entry => entry.Value.Presence,
-                StringComparer.Ordinal);
             return _numericDocValues;
         }
     }
@@ -47,10 +43,6 @@ internal sealed partial class SegmentReaderState
             if (_int64DocValues is not null)
                 return _int64DocValues;
             _int64DocValues = MaterialiseColumns(columns, static column => column.Materialise());
-            _int64DocValuesPresence = columns.ToDictionary(
-                static entry => entry.Key,
-                static entry => entry.Value.Presence,
-                StringComparer.Ordinal);
             return _int64DocValues;
         }
     }
@@ -88,10 +80,6 @@ internal sealed partial class SegmentReaderState
             if (_sortedDocValues is not null)
                 return _sortedDocValues;
             _sortedDocValues = MaterialiseColumns(columns, static column => column.Materialise());
-            _sortedDocValuesPresence = columns.ToDictionary(
-                static entry => entry.Key,
-                static entry => entry.Value.Presence,
-                StringComparer.Ordinal);
             return _sortedDocValues;
         }
     }
@@ -270,6 +258,11 @@ internal sealed partial class SegmentReaderState
         return column.TryGetOrdinal(docId, out ordinal);
     }
 
+    internal DocValuesView<string> GetSortedSetView(string field, int docId)
+        => EnsureSortedSetDocValueColumns().TryGetValue(field, out var column)
+            ? new DocValuesView<string>(column, docId)
+            : default;
+
     public bool TryGetSortedSetDocValues(string field, int docId, out IReadOnlyList<string> values)
     {
         if (!EnsureSortedSetDocValueColumns().TryGetValue(field, out var column)
@@ -371,7 +364,7 @@ internal sealed partial class SegmentReaderState
         // Single-valued fields are the common case: read the value in place instead of copying a slice.
         if (TryGetSingleSortedNumericValue(field, docId, out value, out bool multiValued))
             return true;
-        if (multiValued && TryGetSortedNumericDocValues(field, docId, out var values) && values.Count > 0)
+        if (multiValued && GetSortedNumericView(field, docId) is { Count: > 0 } values)
         {
             value = selector == Search.Scoring.SortValueSelector.Max ? values[^1] : values[0];
             return true;
@@ -388,7 +381,7 @@ internal sealed partial class SegmentReaderState
     {
         if (TryGetSingleSortedInt64Value(field, docId, out value, out bool multiValued))
             return true;
-        if (multiValued && TryGetSortedInt64DocValues(field, docId, out var values) && values.Count > 0)
+        if (multiValued && GetSortedInt64View(field, docId) is { Count: > 0 } values)
         {
             value = selector == Search.Scoring.SortValueSelector.Max ? values[^1] : values[0];
             return true;
@@ -419,6 +412,11 @@ internal sealed partial class SegmentReaderState
         return true;
     }
 
+    internal DocValuesView<double> GetSortedNumericView(string field, int docId)
+        => EnsureSortedNumericDocValueColumns().TryGetValue(field, out var column)
+            ? new DocValuesView<double>(column, docId)
+            : default;
+
     public bool TryGetSortedNumericDocValues(string field, int docId, out IReadOnlyList<double> values)
     {
         if (!EnsureSortedNumericDocValueColumns().TryGetValue(field, out var column)
@@ -431,6 +429,11 @@ internal sealed partial class SegmentReaderState
         values = column.GetValues(docId);
         return true;
     }
+
+    internal DocValuesView<long> GetSortedInt64View(string field, int docId)
+        => EnsureInt64SortedDocValueColumns().TryGetValue(field, out var column)
+            ? new DocValuesView<long>(column, docId)
+            : default;
 
     public bool TryGetSortedInt64DocValues(string field, int docId, out IReadOnlyList<long> values)
     {

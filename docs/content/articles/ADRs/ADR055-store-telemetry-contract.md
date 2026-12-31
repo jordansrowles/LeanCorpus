@@ -2,6 +2,7 @@
 adr: ADR055
 title: "Store and commit telemetry is one explicit, bounded contract"
 date: 2026-12-01
+last-updated: 2026-12-31
 status: Accepted
 version-added: v4.1.0
 summary: "Commit phases, durability fan-out, compound packing, publication and the reopen durability baseline are observed through writer-owned diagnostics, a permanent checkpoint vocabulary and low-cardinality instruments on the existing meter."
@@ -31,13 +32,13 @@ own.
 
 ## Decision
 
-Use `LeanCorpusTelemetry` for meter, operational and investigation subscriptions. 4.2 retains unversioned scopes and the legacy segment count dimension for compatibility. The versioned inventory in `.config/devops/telemetry-contract.json` owns the published tables.
+Use `LeanCorpusTelemetry` for meter, operational and investigation subscriptions. Scopes now report the producer informational version without build metadata. Remove metric filters on `index.legacy_segment_count`. The segment count and inspection span remain available. The versioned inventory in `.config/devops/telemetry-contract.json` owns the published tables.
 
 ### Writer-owned commit diagnostics
 
 Every commit-publishing operation (`Commit`, `PrepareCommit`, publishing a prepared commit,
-`Compact` and `ForceMerge`) runs with one explicit diagnostics context owned by the write-lock
-holder. Code that does the work receives it directly. `AsyncLocal` is not used, so evidence is not
+`Compact` and `ForceMerge`) runs with one explicit diagnostics context owned by the holder
+of the commit lock. Code that does the work receives it directly. `AsyncLocal` is not used, so evidence is not
 lost when work moves between threads.
 
 The context records, in protocol order, the phases `Flush`, `ApplyDeletes`, `Merge`,
@@ -226,3 +227,4 @@ the existing Store benchmarks together.
 | Date | Type | Change | Reference |
 | --- | --- | --- | --- |
 | 2026-12-01 | Accepted | Original decision accepted. | `5.0/store-telemetry` |
+| 2026-12-31 | Clarified | The commit lock and not the write lock is held from start to end, so the `Flush` phase includes waiting without the write lock (ADR061). | 4.5.0 |

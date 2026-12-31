@@ -210,7 +210,7 @@ public static partial class IndexValidator
                 false);
         }
 
-        CheckFormatVersions(dirPath, info, options.Catalog, result);
+        CheckFormatVersions(dirPath, info, result);
 
         if (info.IsCompoundFile)
         {
@@ -227,7 +227,7 @@ public static partial class IndexValidator
         result.DocumentsChecked += Math.Max(info.DocCount, 0);
         CheckStoredFields(basePath, segmentId, info, options.Catalog, result);
         CheckDeletionGeneration(basePath, segmentId, info, result);
-        CheckVectors(basePath, segmentId, info, options, result);
+        CheckVectors(basePath, segmentId, info, result);
         RunDeepChecks(directoryPath: dirPath, basePath, info, options, result);
     }
 
@@ -250,7 +250,7 @@ public static partial class IndexValidator
         }
     }
 
-    private static void CheckFormatVersions(string dirPath, SegmentInfo info, CodecCatalog catalog, IndexCheckResult result)
+    private static void CheckFormatVersions(string dirPath, SegmentInfo info, IndexCheckResult result)
     {
         if (info.FormatVersions is null)
             return;
@@ -491,7 +491,7 @@ public static partial class IndexValidator
             repairable);
     }
 
-    private static void CheckVectors(string basePath, string segmentId, SegmentInfo info, IndexCheckOptions options, IndexCheckResult result)
+    private static void CheckVectors(string basePath, string segmentId, SegmentInfo info, IndexCheckResult result)
     {
         foreach (var vectorField in info.VectorFields)
         {

@@ -154,6 +154,43 @@ public sealed class ReaderCacheAccountingTests : IClassFixture<TestDirectoryFixt
         Assert.True(metrics.MappedFileBytes > 0, "mapped files must be reported");
     }
 
+    [Fact(DisplayName = "Reader Cache: Field lengths and remembered words are weighed")]
+    public void ReaderCache_LengthsAndWords_AreWeighed()
+    {
+        string path = Path.Combine(_fixture.Path, "accounting_lengths_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        using var directory = new MMapDirectory(path);
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        {
+            for (int i = 0; i < DocumentCount; i++)
+            {
+                var document = new LeanDocument();
+                document.Add(new TextField("body", "York " + string.Join(' ', Enumerable.Repeat("Leeds", i % 7))));
+                writer.AddDocument(document);
+            }
+
+            writer.Commit();
+        }
+
+        using var searcher = new IndexSearcher(directory);
+        long files = Directory.GetFiles(directory.DirectoryPath)
+            .Where(static file => Path.GetExtension(file) is ".nrm" or ".fln").Sum(static file => new FileInfo(file).Length);
+
+        searcher.Search(new TermQuery("body", "missing"), 1);
+        var one = searcher.SegmentReaderCacheMetrics;
+        for (int i = 0; i < 2_000; i++)
+            searcher.Search(new TermQuery("body", $"missing{i}"), 1);
+        Assert.Equal(DocumentCount, searcher.Search(new TermQuery("body", "york"), 1).TotalHits);
+        var many = searcher.SegmentReaderCacheMetrics;
+
+        // Of the many words, only as many as the cache holds.
+        Assert.Equal(192, one.PostingsAndTermsBytes);
+        Assert.Equal(192 * 1_024, many.PostingsAndTermsBytes);
+        // A byte and a length for each document.
+        Assert.True(many.NormsAndLengthsBytes >= files + (DocumentCount * (sizeof(byte) + sizeof(int))),
+            $"{many.NormsAndLengthsBytes} bytes, of which files {files}");
+    }
+
     [Fact(DisplayName = "Reader Cache: Concurrent Leases Lose No Refresh")]
     public async Task ReaderCache_ConcurrentLeases_LoseNoRefresh()
     {
@@ -198,6 +235,7 @@ public sealed class ReaderCacheAccountingTests : IClassFixture<TestDirectoryFixt
         var directory = new MMapDirectory(path);
         using var writer = new IndexWriter(directory, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = (int)Math.Ceiling(DocumentCount / (double)segments),
             MergePolicy = NoMergePolicy.Instance
         });

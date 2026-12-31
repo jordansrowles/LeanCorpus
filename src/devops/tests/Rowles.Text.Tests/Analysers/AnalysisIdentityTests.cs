@@ -2,6 +2,7 @@ using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Analysis.Filters;
 using Rowles.LeanCorpus.Analysis.Tokenisers;
+using Rowles.LeanCorpus.Tests.Analysis;
 using Rowles.LeanCorpus.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -21,10 +22,11 @@ public sealed class AnalysisIdentityTests
     [MemberData(nameof(Languages))]
     public void FactoryPipelines_DeclareTheirDefaultIdentity_IncludingThreadLocalCopies(string language)
     {
-        var analyser = AnalyserFactory.Create(language);
-        string expected = AnalyserFactory.GetDefaultAnalysisId(language);
+        var lexicon = language == "zh" ? LexiconFixtures.Fixture(language) : null;
+        var analyser = lexicon is null ? AnalyserFactory.Create(language) : AnalyserFactory.CreateWithLexicon(language, lexicon);
+        string expected = lexicon is null ? AnalyserFactory.GetDefaultAnalysisId(language) : AnalyserFactory.GetAnalysisId(language, lexicon);
 
-        Assert.Contains($"/{language}/", expected, StringComparison.Ordinal);
+        Assert.Contains(lexicon is null ? $"/{language}/" : $"/{language}-lexicon/", expected, StringComparison.Ordinal);
         Assert.Equal(expected, AnalysisIdentity.Of(analyser));
         Assert.Equal(expected, AnalysisIdentity.Of(((IThreadLocalAnalyser)analyser).CreateThreadLocalAnalyser()));
         Assert.IsType<LanguageAnalyser>(analyser);
@@ -80,7 +82,13 @@ public sealed class AnalysisIdentityTests
         Assert.True(normaliser.TryNormalise("Tomaten", out var normalised));
         Assert.Equal("tomaten", normalised);
 
-        Assert.False(AnalysisIdentity.Assign(new WhitespaceAnalyser(), "test/whitespace/1") is ITermNormaliser);
+        Assert.False(AnalysisIdentity.Assign(new PlainAnalyser(), "test/plain/1") is ITermNormaliser);
+    }
+
+    /// <summary>An analyser that cannot prepare a single word.</summary>
+    private sealed class PlainAnalyser : IAnalyser
+    {
+        public void Analyse(ReadOnlySpan<char> input, ISpanTokenSink sink) => sink.Add(input, 0, input.Length);
     }
 
     [Theory]

@@ -37,7 +37,7 @@ public sealed class SpatialFieldKindTests(TestDirectoryFixture fixture) : IClass
     public void OneOtherDocument_DoesNotStopTheWriter(string wrong, string right)
     {
         using var directory = NewDirectory();
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()) { AcceptsAnySpatialKindForTests = true })
         {
             Commit(writer, Document("wrong", s_kinds[wrong]("place")));
             for (int i = 0; i < 30; i++)
@@ -66,7 +66,7 @@ public sealed class SpatialFieldKindTests(TestDirectoryFixture fixture) : IClass
     public void EachKind_IsMergedAlone()
     {
         using var directory = NewDirectory();
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig()) { AcceptsAnySpatialKindForTests = true })
         {
             string[] kinds = [.. s_kinds.Keys];
             for (int i = 0; i < 90; i++)

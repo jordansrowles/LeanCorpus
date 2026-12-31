@@ -76,22 +76,23 @@ public sealed class BooleanRangeClauseTests : IClassFixture<TestDirectoryFixture
         {
             var document = new LeanDocument();
             document.Add(new TextField("body", "york"));
-            document.Add(new NumericField("price", 10));
-            document.Add(new NumericField("price", 50, stored: true, boost: 1f, storeDocValues: false));
+            // A point always writes its coordinates with doc values, and a number without a declared use never does.
+            document.Add(new GeoPointField("place", 10, 0));
+            document.Add(new NumericField("place_lat", 50));
             writer.AddDocument(document);
             writer.Commit();
         }
         if (writtenBeforeRepeatedNumbers)
         {
             OldIndexFormat.RemoveFileRecords(path);
-            BKDWriter.Write(Assert.Single(Directory.GetFiles(path, "*.bkd")), new() { ["price"] = [(50, 0)] });
+            BKDWriter.Write(Assert.Single(Directory.GetFiles(path, "*.bkd")), new() { ["place_lat"] = [(50, 0)], ["place_lon"] = [(0, 0)] });
         }
 
         using var reopened = new MMapDirectory(path);
         using var searcher = new IndexSearcher(reopened);
-        Assert.Equal(1, searcher.Count(new RangeQuery("price", 49, 51)));
-        Assert.Equal(1, searcher.Count(WordIn("york", "price", 49, 51)));
-        Assert.Equal(searcher.Count(new RangeQuery("price", 9, 11)), searcher.Count(WordIn("york", "price", 9, 11)));
+        Assert.Equal(1, searcher.Count(new RangeQuery("place_lat", 49, 51)));
+        Assert.Equal(1, searcher.Count(WordIn("york", "place_lat", 49, 51)));
+        Assert.Equal(searcher.Count(new RangeQuery("place_lat", 9, 11)), searcher.Count(WordIn("york", "place_lat", 9, 11)));
     }
 
     [Fact(DisplayName = "Boolean Range Clauses: A Word With A Wide Range Does Not Collect The Range")]
@@ -99,7 +100,7 @@ public sealed class BooleanRangeClauseTests : IClassFixture<TestDirectoryFixture
     {
         const int documents = 20_000;
         using var directory = new MMapDirectory(NewFolder());
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MaxBufferedDocs = documents }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MaxBufferedDocs = documents, Schema = FieldUsageSchemas.SortAndFacet }))
         {
             for (int i = 0; i < documents; i++)
             {
@@ -143,29 +144,44 @@ public sealed class BooleanRangeClauseTests : IClassFixture<TestDirectoryFixture
     private static Model Write(MMapDirectory directory, Random random, bool merged)
     {
         var model = new Model();
-        using var writer = new IndexWriter(directory, new IndexWriterConfig
+        // An index can be written with another schema later, so some segments have no column for the partly hidden numbers.
+        IndexWriter OpenWriter(FieldUsage partlyHidden) => new(directory, new IndexWriterConfig
         {
             MaxBufferedDocs = 60,
             MergePolicy = NoMergePolicy.Instance,
             // Small leaves, so that narrow ranges are known to be narrow.
-            BKDMaxLeafSize = 4
+            BKDMaxLeafSize = 4,
+            Schema = new IndexSchema { DefaultUsage = FieldUsage.Sort | FieldUsage.Facet }
+                .Add(new FieldMapping("hidden", FieldType.Numeric))
+                .Add(new FieldMapping("hiddenDate", FieldType.Int64))
+                .Add(new FieldMapping("partlyHidden", FieldType.Numeric) { Usage = partlyHidden })
+                .Add(new FieldMapping("partlyHiddenDate", FieldType.Int64) { Usage = partlyHidden })
         });
+        var writer = OpenWriter(FieldUsage.Sort);
+        using var last = new Closer(() => writer.Dispose());
         for (int id = 0; id < DocumentCount; id++)
         {
+            if (id > 0 && id % 100 == 0)
+            {
+                writer.Commit();
+                writer.Dispose();
+                writer = OpenWriter(id % 200 == 0 ? FieldUsage.Sort : FieldUsage.None);
+            }
+
             var numbers = new Dictionary<string, double[]>();
             var integers = new Dictionary<string, long[]>();
             var document = new LeanDocument();
             document.Add(new StringField("id", id.ToString(CultureInfo.InvariantCulture), stored: true));
             document.Add(new TextField("body", string.Join(' ', Enumerable.Range(0, random.Next(1, 6)).Select(_ => Words[Math.Min(random.Next(Words.Length), random.Next(Words.Length))]))));
 
-            void Double(string field, double value, bool docValues = true, float boost = 1f)
+            void Double(string field, double value, float boost = 1f)
             {
-                document.Add(new NumericField(field, value, stored: false, boost, docValues));
+                document.Add(new NumericField(field, value, stored: false, boost));
                 numbers[field] = numbers.TryGetValue(field, out var earlier) ? [.. earlier, value] : [value];
             }
-            void Integer(string field, long value, bool docValues = true)
+            void Integer(string field, long value)
             {
-                document.Add(new Int64Field(field, value, stored: false, boost: 1f, storeDocValues: docValues));
+                document.Add(new Int64Field(field, value, stored: false));
                 integers[field] = integers.TryGetValue(field, out var earlier) ? [.. earlier, value] : [value];
             }
             double Next() => random.Next(12) switch
@@ -180,16 +196,16 @@ public sealed class BooleanRangeClauseTests : IClassFixture<TestDirectoryFixture
             Double("price", Next());
             if (random.Next(3) == 0) Double("sparse", Next());
             for (int i = random.Next(3); i >= 0; i--) Double("repeated", Next());
-            Double("partlyHidden", Next(), docValues: random.Next(5) != 0);
-            Double("hidden", Next(), docValues: false);
+            Double("partlyHidden", Next());
+            Double("hidden", Next());
             float rating = random.Next(2) == 0 ? 1f : 2.5f;
             Double("rated", Next(), boost: rating);
             Double("place_lat", random.Next(-90, 90));
             Double("constant", 7);
             Integer("date", random.Next(-10, 100));
             for (int i = random.Next(3); i >= 0; i--) Integer("repeatedDate", random.Next(-10, 100));
-            Integer("partlyHiddenDate", random.Next(-10, 100), docValues: random.Next(5) != 0);
-            Integer("hiddenDate", random.Next(2) == 0 ? long.MinValue : long.MaxValue, docValues: false);
+            Integer("partlyHiddenDate", random.Next(-10, 100));
+            Integer("hiddenDate", random.Next(2) == 0 ? long.MinValue : long.MaxValue);
 
             writer.AddDocument(document);
             model.Documents.Add(new ModelDocument(numbers, integers, rating));
@@ -208,6 +224,11 @@ public sealed class BooleanRangeClauseTests : IClassFixture<TestDirectoryFixture
             writer.Commit();
         }
         return model;
+    }
+
+    private sealed class Closer(Action close) : IDisposable
+    {
+        public void Dispose() => close();
     }
 
     /// <summary>Builds what applications send most: some text with one or more filters.</summary>

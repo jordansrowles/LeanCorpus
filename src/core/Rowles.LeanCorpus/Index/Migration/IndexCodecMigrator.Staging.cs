@@ -134,11 +134,37 @@ public static partial class IndexCodecMigrator
         return reader.IsOrderedAsSearched(sort);
     }
 
+    /// <summary>
+    /// The usages each migrated segment can serve when its metadata predates usage records, read from
+    /// the doc values in the source segment (ADR060).
+    /// </summary>
+    private static Dictionary<string, Dictionary<string, FieldUsage>> InferSegmentFieldUsages(
+        MMapDirectory source,
+        IEnumerable<string> segmentIds,
+        CodecCatalog catalog)
+    {
+        var inferred = new Dictionary<string, Dictionary<string, FieldUsage>>(StringComparer.Ordinal);
+        foreach (string segmentId in segmentIds)
+        {
+            string segmentPath = Path.Combine(source.DirectoryPath, segmentId + ".seg");
+            if (!FileOpenRetry.FileExists(segmentPath))
+                continue;
+            var info = SegmentInfo.ReadFrom(segmentPath);
+            if (info.FieldUsages is not null)
+                continue;
+            using var reader = new SegmentReader(source, info, catalog);
+            inferred[segmentId] = FieldUsages.Infer(reader, info.FieldNames);
+        }
+
+        return inferred;
+    }
+
     private static void MigrateSegmentSidecars(
         string targetDirectory,
         IReadOnlyDictionary<string, string> segmentIdMap,
         HashSet<string> rewrittenTargetPaths,
-        CodecCatalog catalog)
+        CodecCatalog catalog,
+        IReadOnlyDictionary<string, Dictionary<string, FieldUsage>> inferredUsages)
     {
         foreach (var (oldSegmentId, newSegmentId) in segmentIdMap)
         {
@@ -158,14 +184,11 @@ public static partial class IndexCodecMigrator
                     PositionContract = info.PositionContract,
                     MarksEveryBlock = info.MarksEveryBlock,
                     FieldNames = info.FieldNames,
+                    FieldUsages = info.FieldUsages ?? inferredUsages.GetValueOrDefault(oldSegmentId),
                     IndexSortFields = info.IndexSortFields,
                     VectorFields = info.VectorFields,
                     SpatialFields = info.SpatialFields,
                     DelGeneration = info.DelGeneration,
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-                    MinSequenceNumber = info.MinSequenceNumber,
-                    MaxSequenceNumber = info.MaxSequenceNumber,
-#pragma warning restore CS0618
                     EarliestSoftDeleteTimestamp = info.EarliestSoftDeleteTimestamp
                 };
                 newInfo.WriteTo(Path.Combine(targetDirectory, newSegmentId + ".seg"));
@@ -264,7 +287,8 @@ public static partial class IndexCodecMigrator
         string targetDirectory,
         IndexCodecMigrationPlan plan,
         IReadOnlyDictionary<string, string> segmentIdMap,
-        int newGeneration)
+        int newGeneration,
+        IReadOnlyDictionary<string, Dictionary<string, FieldUsage>> inferredUsages)
     {
         if (plan.Inventory.SegmentStates.Count != plan.Inventory.SegmentIds.Count)
             throw new InvalidDataException("The selected commit's segment state could not be fully resolved for migration.");
@@ -295,7 +319,11 @@ public static partial class IndexCodecMigrator
             // Migration rewrites codecs, not terms, so the analysis identities carry over unchanged.
             FieldAnalysisIdentities = plan.Inventory.FieldAnalysisIdentities is null
                 ? null
-                : new Dictionary<string, string>(plan.Inventory.FieldAnalysisIdentities, StringComparer.Ordinal)
+                : new Dictionary<string, string>(plan.Inventory.FieldAnalysisIdentities, StringComparer.Ordinal),
+            // Usages carry over; an index that predates them declares what its segments serve (ADR060).
+            FieldUsages = plan.Inventory.FieldUsages is not null
+                ? new Dictionary<string, FieldUsage>(plan.Inventory.FieldUsages, StringComparer.Ordinal)
+                : inferredUsages.Count > 0 ? FieldUsages.Union(inferredUsages.Values) : null
         };
         var json = JsonSerializer.Serialize(commitData, LeanCorpusJsonContext.Default.CommitData);
         var content = CommitFileFormat.Wrap(json);

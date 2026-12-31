@@ -189,7 +189,12 @@ internal sealed class LabCommandService(ArtifactPaths paths, IProcessRunner proc
                     var markdown = new StringBuilder($"# Lab {plan.Name}\n\nOutcome: {outcome}. {failure}\n\nSource: {plan.SourceCommit}; dirty: {plan.SourceDirty}. Execution evidence only; no automatic performance qualification.\n\n| Run | Lab/scenario/profile | Execution | Configuration | Measurement |\n| --- | --- | --- | --- | --- |\n");
                     foreach (var record in records) markdown.AppendLine($"| {record.Ordinal:D4} | {record.Lab}/{record.Scenario}/{record.Profile} | {record.Execution} | {record.Configuration} | {record.Measurement} |");
                     await writer.WriteReplaceAsync(Path.Combine(directory, "review", "SUMMARY.md"), Encoding.UTF8.GetBytes(markdown.ToString()), CancellationToken.None);
-                    var state = outcome == OutcomeKind.Success ? RunState.Succeeded : outcome == OutcomeKind.Cancelled ? RunState.Cancelled : RunState.Failed;
+                    var state = outcome switch
+                    {
+                        OutcomeKind.Success => RunState.Succeeded,
+                        OutcomeKind.Cancelled => RunState.Cancelled,
+                        _ => RunState.Failed
+                    };
                     await store.FinishAsync(manifest, state, artifacts: ["plan.resolved.json", "preparation.json", "host.json", "review/summary.json", "review/SUMMARY.md"],
                         failure: failure, cancellationToken: CancellationToken.None, childExitCodes: records.Where(r => r.ExitCode.HasValue).Select(r => r.ExitCode!.Value));
                 }

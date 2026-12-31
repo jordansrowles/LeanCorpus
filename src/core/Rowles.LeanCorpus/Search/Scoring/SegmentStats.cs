@@ -1,8 +1,8 @@
 ﻿using System.Text.Json;
+using Rowles.LeanCorpus.Codecs.DocValues;
 using Rowles.LeanCorpus.Index.Segment;
 using Rowles.LeanCorpus.Serialisation;
 using Rowles.LeanCorpus.Store;
-using Rowles.LeanCorpus.Util;
 
 namespace Rowles.LeanCorpus.Search.Scoring;
 
@@ -32,7 +32,7 @@ internal sealed class SegmentStats
         int totalDocCount,
         Func<int, bool>? isLive,
         IReadOnlyDictionary<string, int[]> fieldLengths,
-        IReadOnlyDictionary<string, RoaringBitmap>? fieldPresence = null)
+        IReadOnlyDictionary<string, DocumentPresence>? fieldPresence = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(totalDocCount);
         ArgumentNullException.ThrowIfNull(fieldLengths);
@@ -55,7 +55,7 @@ internal sealed class SegmentStats
 
             long sum = 0;
             int count = 0;
-            RoaringBitmap? presence = null;
+            DocumentPresence? presence = null;
             fieldPresence?.TryGetValue(field, out presence);
             for (int docId = 0; docId < totalDocCount; docId++)
             {
@@ -91,16 +91,16 @@ internal sealed class SegmentStats
                 fieldLengths[field] = lengths;
         }
 
-        var fieldPresence = new Dictionary<string, RoaringBitmap>(StringComparer.Ordinal);
+        var fieldPresence = new Dictionary<string, DocumentPresence>(StringComparer.Ordinal);
         foreach (string field in reader.Info.FieldNames)
         {
             bool hasExactLengths = reader.FileExists(".fln") && fieldLengths.ContainsKey(field);
             if (hasExactLengths)
                 continue;
 
-            RoaringBitmap docsWithTerms = FindDocumentsWithTerms(reader, field);
+            DocumentPresence docsWithTerms = reader.FindDocumentsWithTerms(field);
             fieldPresence[field] = docsWithTerms;
-            if (docsWithTerms.Cardinality > 0 && !fieldLengths.ContainsKey(field))
+            if (docsWithTerms.Count > 0 && !fieldLengths.ContainsKey(field))
             {
                 var fallbackLengths = new int[reader.MaxDoc];
                 Array.Fill(fallbackLengths, 1);
@@ -110,18 +110,6 @@ internal sealed class SegmentStats
 
         Func<int, bool> livePredicate = isLive ?? reader.IsLive;
         return FromFieldLengths(reader.MaxDoc, livePredicate, fieldLengths, fieldPresence);
-    }
-
-    private static RoaringBitmap FindDocumentsWithTerms(SegmentReader reader, string field)
-    {
-        var docsWithTerms = new RoaringBitmap();
-        foreach (var (term, _) in reader.GetAllTermsForField(field + "\0"))
-        {
-            using var postings = reader.GetPostingsEnum(term);
-            while (postings.MoveNext())
-                docsWithTerms.Add(postings.DocId);
-        }
-        return docsWithTerms;
     }
 
     /// <summary>
@@ -144,7 +132,7 @@ internal sealed class SegmentStats
                 reader.TryGetFieldLengths(field, out int[]? lengths);
                 bool lengthTellsPresence = hasExactLengths && lengths is not null;
                 // Every live document has most fields without exact lengths, such as IDs. Only the others need their terms read.
-                RoaringBitmap? presence = lengthTellsPresence || liveCount == LiveDocCount ? null : FindDocumentsWithTerms(reader, field);
+                DocumentPresence? presence = lengthTellsPresence || liveCount == LiveDocCount ? null : reader.FindDocumentsWithTerms(field);
                 foreach (int docId in deleted)
                 {
                     int length = lengths?[docId] ?? 1;

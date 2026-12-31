@@ -64,20 +64,7 @@ public static partial class IndexCodecMigrator
 
         if (behaviour == CodecMigrationBehaviour.Reframe)
         {
-            CodecRepresentationIdentity? sourceIdentity = null;
-            CodecRepresentationIdentity? targetIdentity = null;
-            if (context.Descriptor.LifecyclePolicy is not null)
-            {
-                using var vector = QuantisedVectorReader.Open(context.SourcePath);
-                sourceIdentity = vector.LifecycleIdentity;
-                targetIdentity = QuantisedVectorLifecyclePolicy.Identity(
-                    context.Descriptor.WritableFormatVersion ?? throw new InvalidDataException("Quantised vector codec has no writable target version."),
-                    vector.StorageKind);
-                var decision = context.Descriptor.Evaluate(CodecLifecycleOperation.Migrate, sourceIdentity, targetIdentity);
-                if (!decision.IsAllowed)
-                    throw new InvalidOperationException($"{decision.ReasonCode}: {decision.Explanation}");
-            }
-            ReframeCodecFile(context.SourcePath, context.TargetPath, context.Descriptor, sourceIdentity, targetIdentity);
+            ReframeWithLifecycleChecks(context);
             return;
         }
 
@@ -88,6 +75,24 @@ public static partial class IndexCodecMigrator
         }
 
         throw new InvalidDataException($"No migration writer is registered for codec format '{descriptor.FormatId}'.");
+    }
+
+    private static void ReframeWithLifecycleChecks(MigrationRewriteContext context)
+    {
+        CodecRepresentationIdentity? sourceIdentity = null;
+        CodecRepresentationIdentity? targetIdentity = null;
+        if (context.Descriptor.LifecyclePolicy is not null)
+        {
+            using var vector = QuantisedVectorReader.Open(context.SourcePath);
+            sourceIdentity = vector.LifecycleIdentity;
+            targetIdentity = QuantisedVectorLifecyclePolicy.Identity(
+                context.Descriptor.WritableFormatVersion ?? throw new InvalidDataException("Quantised vector codec has no writable target version."),
+                vector.StorageKind);
+            var decision = context.Descriptor.Evaluate(CodecLifecycleOperation.Migrate, sourceIdentity, targetIdentity);
+            if (!decision.IsAllowed)
+                throw new InvalidOperationException($"{decision.ReasonCode}: {decision.Explanation}");
+        }
+        ReframeCodecFile(context.SourcePath, context.TargetPath, context.Descriptor, sourceIdentity, targetIdentity);
     }
 
     private static byte[] ReconstructVectorPresence(string directoryPath, IndexCodecMigrationAction action,
@@ -299,43 +304,43 @@ public static partial class IndexCodecMigrator
                 var descriptor = catalog.GetFile("leancorpus.postings.data");
                 using var frame = CodecFileWriter.Begin(output, descriptor);
                 var bodyOutput = frame.Output;
-                using var blockWriter = new BlockPostingsWriter(bodyOutput);
+                var encoder = new PostingsTermEncoder(bodyOutput);
 
                 foreach (var (term, offset) in dictionary.EnumerateTerms())
                 {
+                    // Carry the source term's recorded options exactly; inferring them from the
+                    // decoded values would drop frequencies or positions that happen to be trivial.
+                    var sourceMetadata = PostingsTermMetadata.Read(input, offset);
                     var postings = ReadPostingRows(input, offset);
-                    termList.Add(term);
+                    if (postings.Count == 0)
+                        continue;
 
-                    bool hasFreqs = postings.Any(static p => p.Frequency != 1);
-                    bool hasPositions = postings.Any(static p => p.Positions.Length > 0);
-                    bool hasPayloads = postings.Any(static p => p.Payloads.Any(static pl => pl.Length > 0));
+                    bool hasFreqs = sourceMetadata.HasFreqs;
+                    bool hasPositions = sourceMetadata.HasPositions;
+                    bool hasPayloads = sourceMetadata.HasPayloads;
 
                     string fieldName = QualifiedTermHelpers.GetFieldName(term).ToString();
                     normsData.Norms.TryGetValue(fieldName, out var fieldNormBytes);
 
-                    long bodyOffset = bodyOutput.Position;
-                    blockWriter.StartTerm();
+                    encoder.StartTerm(hasFreqs, hasPositions, hasPayloads);
                     foreach (var posting in postings)
                     {
                         int docId = posting.DocId;
                         byte norm = fieldNormBytes is not null && (uint)docId < (uint)fieldNormBytes.Length
                             ? fieldNormBytes[docId]
                             : (byte)0;
-                        blockWriter.AddPosting(docId, hasFreqs ? posting.Frequency : 1, norm);
+                        encoder.AddPosting(docId, posting.Frequency, norm, posting.Positions.Length);
                     }
-                    var metadata = blockWriter.FinishTerm();
+                    encoder.FinishDocuments();
 
                     if (hasPositions)
-                        WritePositionRows(bodyOutput, postings, hasPayloads);
+                    {
+                        foreach (var posting in postings)
+                            encoder.WritePositions(posting.Positions, posting.Payloads);
+                    }
 
-                    long metadataOffset = bodyOutput.Position;
-                    postingsOffsets[term] = metadataOffset;
-                    bodyOutput.WriteInt64(bodyOffset);
-                    bodyOutput.WriteInt32(metadata.DocFreq);
-                    bodyOutput.WriteInt64(metadata.SkipOffset);
-                    bodyOutput.WriteBoolean(hasFreqs);
-                    bodyOutput.WriteBoolean(hasPositions);
-                    bodyOutput.WriteBoolean(hasPayloads);
+                    termList.Add(term);
+                    postingsOffsets[term] = encoder.FinishTerm();
                 }
                 frame.Complete();
             }
@@ -370,10 +375,8 @@ public static partial class IndexCodecMigrator
         // Single pass: enumerate once into memory, so the MMF handle releases
         // before the Move. Two-pass enumeration opens IndexInput twice on the
         // same file, causing LLIDX040 on Windows.
+        // Written even without a field, as in a segment without text, because every segment must have this file.
         var allFields = NormsReader.EnumerateFields(sourcePath);
-        if (allFields.Count == 0)
-            return;
-
         int maxDocCount = 0;
         foreach (var (_, normBytes, _) in allFields)
             if (normBytes.Length > maxDocCount) maxDocCount = normBytes.Length;
@@ -492,28 +495,6 @@ public static partial class IndexCodecMigrator
         }
 
         return rows;
-    }
-
-    private static void WritePositionRows(ISequentialIndexOutput output, List<PostingRow> postings, bool hasPayloads)
-    {
-        foreach (var posting in postings)
-        {
-            output.WriteVarInt(posting.Positions.Length);
-            int previousPosition = 0;
-            for (int i = 0; i < posting.Positions.Length; i++)
-            {
-                output.WriteVarInt(posting.Positions[i] - previousPosition);
-                previousPosition = posting.Positions[i];
-
-                if (hasPayloads)
-                {
-                    var payload = posting.Payloads[i];
-                    output.WriteVarInt(payload.Length);
-                    if (payload.Length > 0)
-                        output.WriteBytes(payload);
-                }
-            }
-        }
     }
 
     private static void RewriteStoredFields(

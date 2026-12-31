@@ -604,61 +604,6 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         writer.Commit();
     }
 
-#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
-    [Fact(Timeout = 30_000)]
-    public void SequenceNumberRanges_AreUniqueNonOverlappingAndPersistedOnReopen()
-    {
-        string path = SubDir(nameof(SequenceNumberRanges_AreUniqueNonOverlappingAndPersistedOnReopen));
-        var config = new IndexWriterConfig
-        {
-            IndexingConcurrency = 2,
-            MaxBufferedDocs = 1,
-            MaxConcurrentFlushes = 2,
-            MergePolicy = NoMergePolicy.Instance,
-            TrackSequenceNumbers = true
-        };
-
-        using (var writer = new IndexWriter(new MMapDirectory(path), config))
-        {
-            writer.AddDocumentsConcurrent(Enumerable.Range(0, 20)
-                .Select(i => Document(i.ToString(System.Globalization.CultureInfo.InvariantCulture), "sequence"))
-                .ToArray());
-            writer.Commit();
-            AssertSequenceRanges(writer.CommittedSegments, expectedDocumentCount: 20);
-            Assert.Equal(20, writer.NextSequenceNumber);
-        }
-
-        using var reopened = new IndexWriter(new MMapDirectory(path), config);
-        AssertSequenceRanges(reopened.CommittedSegments, expectedDocumentCount: 20);
-        Assert.Equal(20, reopened.NextSequenceNumber);
-    }
-
-    [Fact]
-    public void EmptyCommittedIndex_RestoresSequenceNumberZero()
-    {
-        string path = SubDir(nameof(EmptyCommittedIndex_RestoresSequenceNumberZero));
-        var config = new IndexWriterConfig { TrackSequenceNumbers = true };
-        long afterOne;
-        using (var writer = new IndexWriter(new MMapDirectory(SubDir("sequence-of-one")), config))
-        {
-            writer.AddDocument(Document("1", "one"));
-            writer.Commit();
-            afterOne = writer.NextSequenceNumber;
-        }
-
-        using (var writer = new IndexWriter(new MMapDirectory(path), config))
-            writer.Commit();
-
-        // It goes on as a new index does.
-        using var reopened = new IndexWriter(new MMapDirectory(path), config);
-        Assert.Equal(0, reopened.NextSequenceNumber);
-        reopened.AddDocument(Document("1", "one"));
-        reopened.Commit();
-        Assert.Equal(afterOne, reopened.NextSequenceNumber);
-        Assert.NotEqual(0, afterOne);
-    }
-#pragma warning restore CS0618
-
     [Fact(Timeout = 30_000)]
     public async Task FatalReconciliation_ReleasesBackpressureForAlreadyAdmittedProducer()
     {
@@ -1006,6 +951,45 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         Assert.Throws<InvalidOperationException>(() => writer.AddDocument(Document("after", "failure")));
     }
 
+    [Theory(DisplayName = "Flush Failure: The first call after the failure reports it, and Dispose does not again")]
+    [InlineData("commit")]
+    [InlineData("commit async")]
+    [InlineData("commit inside")]
+    [InlineData("prepare")]
+    [InlineData("prepare inside")]
+    [InlineData("refresh")]
+    [InlineData("snapshot")]
+    public async Task FlushFailure_IsReportedOnce(string call)
+    {
+        var writer = new IndexWriter(new MMapDirectory(SubDir($"{nameof(FlushFailure_IsReportedOnce)}_{call}")),
+            new IndexWriterConfig { MaxBufferedDocs = 1 });
+        using var hooks = new WriterTestHooks(writer)
+        {
+            PhysicalFlushStarted = () => throw new IOException("injected flush failure")
+        };
+
+        writer.AddDocument(Document("one", "failure"));
+        Assert.True(SpinWait.SpinUntil(() => writer.HasIndexingFailed, TimeSpan.FromSeconds(30)));
+
+        var failure = await Assert.ThrowsAsync<IOException>(async () =>
+        {
+            switch (call)
+            {
+                case "commit": writer.Commit(); break;
+                case "commit async": await writer.CommitAsync(TestContext.Current.CancellationToken); break;
+                // As when the flush fails just after the call has begun.
+                case "commit inside": CommitManager.CommitWithLocks(writer); break;
+                case "prepare": writer.PrepareCommit(); break;
+                case "prepare inside": CommitManager.PrepareCommit(writer); break;
+                case "refresh": writer.GetNrtSegments(); break;
+                default: writer.CreateSnapshot(); break;
+            }
+        });
+        Assert.Equal("injected flush failure", failure.Message);
+        Assert.Equal(0, Volatile.Read(ref writer.PendingFlushBytes));
+        writer.Dispose();
+    }
+
     [Fact]
     public void CommitPhysicalFlushFailure_PoisonsWriter()
     {
@@ -1157,32 +1141,6 @@ public sealed class Lean9FoundationFixTests : IClassFixture<TestDirectoryFixture
         document.Add(new TextField("body", body));
         return document;
     }
-
-#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
-    private static void AssertSequenceRanges(IEnumerable<SegmentInfo> segments, int expectedDocumentCount)
-    {
-        var ranges = segments
-            .Select(segment => (segment.MinSequenceNumber, segment.MaxSequenceNumber))
-            .OrderBy(range => range.MinSequenceNumber)
-            .ToArray();
-
-        Assert.NotEmpty(ranges);
-        Assert.All(ranges, range =>
-        {
-            Assert.NotNull(range.MinSequenceNumber);
-            Assert.NotNull(range.MaxSequenceNumber);
-        });
-
-        long expectedStart = 0;
-        foreach (var (start, end) in ranges)
-        {
-            Assert.Equal(expectedStart, start!.Value);
-            Assert.True(end!.Value >= start.Value);
-            expectedStart = end.Value + 1;
-        }
-        Assert.Equal(expectedDocumentCount, expectedStart);
-    }
-#pragma warning restore CS0618
 
     private static void UpdateMaximum(ref int target, int candidate)
     {

@@ -11,6 +11,8 @@ namespace Rowles.LeanCorpus.OrchardCore.Search.Queries;
 
 internal sealed class LeanCorpusQueryCompiler
 {
+    private const string FieldProperty = "field";
+
     public const int MaximumJsonLength = 16_384;
     public const int MaximumDepth = 16;
     public const int MaximumBooleanChildren = 32;
@@ -69,7 +71,7 @@ internal sealed class LeanCorpusQueryCompiler
 
     private static Query CompileMatch(JsonElement node, LeanCorpusSchemaManifest schema)
     {
-        string field = RequiredString(node, "field");
+        string field = RequiredString(node, FieldProperty);
         LeanCorpusFieldSchema fieldSchema = RequireField(schema, field, "analysed-text");
         string value = RequiredString(node, "value");
         var metadata = new LeanCorpusIndexMetadata { DefaultAnalyser = fieldSchema.Analyser, SearchFields = [field] };
@@ -79,7 +81,7 @@ internal sealed class LeanCorpusQueryCompiler
 
     private static Query CompileTerm(JsonElement node, LeanCorpusSchemaManifest schema)
     {
-        string field = RequiredString(node, "field");
+        string field = RequiredString(node, FieldProperty);
         LeanCorpusFieldSchema fieldSchema = RequireField(schema, field);
         string value = RequiredScalar(node, "value");
         switch (fieldSchema.Representation)
@@ -109,7 +111,7 @@ internal sealed class LeanCorpusQueryCompiler
 
     private static Query CompileRange(JsonElement node, LeanCorpusSchemaManifest schema)
     {
-        string field = RequiredString(node, "field");
+        string field = RequiredString(node, FieldProperty);
         LeanCorpusFieldSchema fieldSchema = RequireField(schema, field);
         string? lower = OptionalScalar(node, "gte") ?? OptionalScalar(node, "gt");
         string? upper = OptionalScalar(node, "lte") ?? OptionalScalar(node, "lt");
@@ -118,7 +120,16 @@ internal sealed class LeanCorpusQueryCompiler
         if (lower is null && upper is null)
             throw new InvalidDataException("A LeanCorpus range query requires at least one bound.");
 
-        return fieldSchema.Representation switch
+        if (fieldSchema.Representation is "keyword" or "boolean-keyword")
+            return new TermRangeQuery(field, lower, upper, includeLower, includeUpper);
+
+        return CompileNumericRange(field, fieldSchema.Representation, lower, upper,
+            lower is null || includeLower, upper is null || includeUpper);
+    }
+
+    private static Query CompileNumericRange(string field, string representation, string? lower, string? upper,
+        bool includeLower, bool includeUpper)
+        => representation switch
         {
             "int64" => new Int64RangeQuery(field,
                 lower is null ? long.MinValue : long.Parse(lower, NumberStyles.Integer, CultureInfo.InvariantCulture),
@@ -129,14 +140,12 @@ internal sealed class LeanCorpusQueryCompiler
             "double" => new RangeQuery(field,
                 lower is null ? -double.MaxValue : double.Parse(lower, NumberStyles.Float, CultureInfo.InvariantCulture),
                 upper is null ? double.MaxValue : double.Parse(upper, NumberStyles.Float, CultureInfo.InvariantCulture), includeLower, includeUpper),
-            "keyword" or "boolean-keyword" => new TermRangeQuery(field, lower, upper, includeLower, includeUpper),
             _ => throw new InvalidDataException($"Range queries are not supported for LeanCorpus field '{field}'."),
         };
-    }
 
     private static Query CompileExists(JsonElement node, LeanCorpusSchemaManifest schema)
     {
-        string field = RequiredString(node, "field");
+        string field = RequiredString(node, FieldProperty);
         _ = RequireField(schema, field);
         return new BooleanQuery.Builder()
             .Add(new FieldExistsQuery(field), Occur.Should)
@@ -147,7 +156,7 @@ internal sealed class LeanCorpusQueryCompiler
 
     private static Query CompileIsNull(JsonElement node, LeanCorpusSchemaManifest schema)
     {
-        string field = RequiredString(node, "field");
+        string field = RequiredString(node, FieldProperty);
         _ = RequireField(schema, field);
         return new TermQuery(field + LeanCorpusDocumentMapper.NullSuffix, "true");
     }
@@ -178,7 +187,7 @@ internal sealed class LeanCorpusQueryCompiler
 
     private static Query CompileVector(JsonElement node, LeanCorpusSchemaManifest schema)
     {
-        string field = RequiredString(node, "field");
+        string field = RequiredString(node, FieldProperty);
         LeanCorpusFieldSchema fieldSchema = RequireField(schema, field, "vector");
         if (!node.TryGetProperty("value", out JsonElement value) || value.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("A LeanCorpus vectorKnn query requires a numeric vector value.");
@@ -198,7 +207,7 @@ internal sealed class LeanCorpusQueryCompiler
 
     private static Query CompileGeoDistance(JsonElement node, LeanCorpusSchemaManifest schema)
     {
-        string field = RequiredString(node, "field");
+        string field = RequiredString(node, FieldProperty);
         _ = RequireField(schema, field, "geo-point");
         double latitude = RequiredFiniteNumber(node, "latitude");
         double longitude = RequiredFiniteNumber(node, "longitude");

@@ -140,17 +140,6 @@ public sealed class SettingEffectTests : IClassFixture<TestDirectoryFixture>
         AssertHits(NewPath($"stopwords-{custom}"), config, theHits, foxHits);
     }
 
-    [Fact(DisplayName = "Setting effect: AnalyserInternCacheSize keeps the analyser's own stop words")]
-    public void AnalyserInternCacheSize_KeepsTheAnalyser()
-        => AssertHits(NewPath("intern"), new IndexWriterConfig
-        {
-            DurableCommits = false,
-            DefaultAnalyser = new StandardAnalyser(stopWords: ["fox"]),
-#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
-            AnalyserInternCacheSize = 8192,
-#pragma warning restore CS0618
-        }, theHits: 1, foxHits: 0);
-
     private static void AssertHits(string path, IndexWriterConfig config, int theHits, int foxHits)
     {
         using (var writer = new IndexWriter(new MMapDirectory(path), config))
@@ -190,7 +179,7 @@ public sealed class SettingEffectTests : IClassFixture<TestDirectoryFixture>
     public void MaxExactFacetBuckets_RefusesMoreValues()
     {
         string path = NewPath("facets");
-        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { DurableCommits = false }))
+        using (var writer = new IndexWriter(new MMapDirectory(path), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, DurableCommits = false }))
         {
             foreach (string colour in new[] { "red", "green", "blue" })
             {
@@ -296,12 +285,12 @@ public sealed class SettingEffectTests : IClassFixture<TestDirectoryFixture>
         var result = searcher.Search(query, 1, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, result.ScoreDocs[0].DocId);
-        // Counting the hits scores both terms of every document again when the setting is on.
-        int scored = similarity.Calls - (enabled ? 2 * documents : 0);
+        Assert.Equal(documents, result.TotalHits);
+        // Counting the hits scores nothing.
         if (enabled)
-            Assert.InRange(scored, 1, documents / 2);
+            Assert.InRange(similarity.Calls, 1, documents / 2);
         else
-            Assert.Equal(2 * documents, scored);
+            Assert.Equal(2 * documents, similarity.Calls);
     }
 
     [Theory(DisplayName = "Setting effect: QueryCacheMaxEntries limits how many results are kept")]

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Rowles.LeanCorpus.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Analysis.Tokenisers;
 using Rowles.LeanCorpus.Chinese;
@@ -34,6 +35,16 @@ internal static class LexiconFixtures
     /// <summary>The fixture directory, <c>src/devops/tests/fixtures/analysis/lexicons</c>.</summary>
     public static string Root => Path.Combine(RepositoryTemporaryStorage.RepositoryRoot, "src", "devops", "tests", "fixtures", "analysis", "lexicons");
 
+    // Keep the retired 4.x/Text 2.x pipeline only to verify its historical identity and output.
+    // Production analysis must supply or register a LanguageLexicon instead.
+    public static ChineseLexiconTokeniser HistoricalChineseTokeniser() => new(
+        File.ReadLines(Path.Combine(RepositoryTemporaryStorage.RepositoryRoot, "lexicons", "chinese-dict.txt"))
+            .Select(static line => line.Trim())
+            .Where(static line => line.Length > 0 && !line.StartsWith('#')));
+
+    public static IAnalyser HistoricalChineseAnalyser() => new LanguageAnalyser(
+        HistoricalChineseTokeniser(), StopWords.Chinese, stemmer: null);
+
     /// <summary>A small test lexicon, with the identity <c>fixture-&lt;code&gt;</c>.</summary>
     public static LanguageLexicon Fixture(string code) => FixtureLexicons.GetOrAdd(code, static code => code is "ja" or "ko"
         ? LanguageLexicon.FromStream(code, () => new MemoryStream(Codec(code), writable: false), $"fixture-{code}")
@@ -62,6 +73,10 @@ internal static class LexiconFixtures
         "ko" => LanguageLexicon.FromStream(code, KoreanLexiconPack.Open, KoreanLexiconPack.Identity),
         _ => LanguageLexicon.FromStream(code, () => SouthEastAsianLexiconPack.Open(code), SouthEastAsianLexiconPack.GetIdentity(code)),
     });
+
+    /// <summary>The built-in analyser of a language. Chinese has none without a lexicon, so it gets its language pack.</summary>
+    public static IAnalyser CreateAnalyser(string code) =>
+        code == "zh" ? AnalyserFactory.CreateWithLexicon(code, Pack(code)) : AnalyserFactory.Create(code);
 
     /// <summary>Opens a pack's raw data.</summary>
     public static Stream OpenPack(string code) => code switch

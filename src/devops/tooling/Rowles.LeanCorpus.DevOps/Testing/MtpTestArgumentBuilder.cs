@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Rowles.LeanCorpus.DevOps.Configuration;
 using Rowles.LeanCorpus.DevOps.Diagnostics;
 
@@ -66,6 +66,8 @@ internal static class MtpTestArgumentBuilder
         }]);
 
         var explicitMode = options.ExplicitMode.Trim().ToLowerInvariant();
+        if (target.Suite == "abi")
+            explicitMode = target.AbiMode switch { "native" => "only", "all" => "on", _ => "off" };
         if (explicitMode.Length > 0)
         {
             if (explicitMode is not ("off" or "on" or "only"))
@@ -133,6 +135,7 @@ internal static class TestProcessEnvironmentBuilder
 {
     private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
     {
+        "ABI_ROOT", "ABI_CONFIGURATION", "ABI_RID", "ABI_FRAMEWORK",
         "LEANCORPUS_TELEMETRY",
         "LEANCORPUS_RUN_ID",
         "LEANCORPUS_RUN_KIND",
@@ -199,6 +202,14 @@ internal static class TestProcessEnvironmentBuilder
             variables["LEANCORPUS_ITERATION"] = iteration.ToString(CultureInfo.InvariantCulture);
             variables["LEANCORPUS_CI"] = options.Ci ? "true" : "false";
             variables["LEANCORPUS_DIAGNOSTICS"] = options.Diagnostics ? "true" : "false";
+        }
+
+        if (target.Suite == "abi" && target.AbiMode != "managed")
+        {
+            variables["ABI_ROOT"] = options.RepositoryRoot;
+            variables["ABI_CONFIGURATION"] = target.Configuration;
+            variables["ABI_RID"] = target.RuntimeIdentifier;
+            variables["ABI_FRAMEWORK"] = target.Framework;
         }
 
         foreach (var (name, value) in options.EnvironmentOverrides)

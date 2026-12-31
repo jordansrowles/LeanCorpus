@@ -364,7 +364,7 @@ public sealed class MaintenancePublicationTests : IClassFixture<TestDirectoryFix
 
     private static HashSet<string> LatestCommitSegments(string path)
     {
-        string json = File.ReadAllText(Path.Combine(path, $"segments_{LatestGeneration(path)}")).TrimStart('﻿');
+        string json = File.ReadAllText(Path.Combine(path, $"segments_{LatestGeneration(path)}")).TrimStart('\uFEFF');
         int checksum = json.IndexOf("\n#crc32", StringComparison.Ordinal);
         if (checksum >= 0)
             json = json[..checksum];

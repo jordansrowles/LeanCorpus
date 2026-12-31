@@ -13,9 +13,6 @@ public class SearchSessionBenchmarks
 {
     private const int PageSize = 25;
     private string _path = string.Empty;
-    private MMapDirectory? _directDirectory;
-    private MMapDirectory? _unsignedDirectory;
-    private MMapDirectory? _signedDirectory;
     private IndexSearcher? _directSearcher;
     private SearcherManager? _unsignedSearchers;
     private SearcherManager? _signedSearchers;
@@ -40,12 +37,12 @@ public class SearchSessionBenchmarks
     {
         _path = Path.Combine(BenchmarkHelpers.TempRoot, $"sessions-{Guid.NewGuid():N}");
         RecentFeatureBenchmarkIndex.Build(_path, BenchmarkData.BuildDocuments(DocumentCount));
-        _directDirectory = new MMapDirectory(_path);
-        _unsignedDirectory = new MMapDirectory(_path);
-        _signedDirectory = new MMapDirectory(_path);
-        _directSearcher = new IndexSearcher(_directDirectory);
-        _unsignedSearchers = new SearcherManager(_unsignedDirectory);
-        _signedSearchers = new SearcherManager(_signedDirectory);
+        var directDirectory = new MMapDirectory(_path);
+        var unsignedDirectory = new MMapDirectory(_path);
+        var signedDirectory = new MMapDirectory(_path);
+        _directSearcher = new IndexSearcher(directDirectory);
+        _unsignedSearchers = new SearcherManager(unsignedDirectory);
+        _signedSearchers = new SearcherManager(signedDirectory);
         _unsignedSessions = new SearchSessionManager(_unsignedSearchers, CreateOptions(key: null));
         _signedSessions = new SearchSessionManager(_signedSearchers, CreateOptions(Enumerable.Range(0, 32).Select(static i => (byte)i).ToArray()));
         _unsignedSession = _unsignedSessions.OpenSession();

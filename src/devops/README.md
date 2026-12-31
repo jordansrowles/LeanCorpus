@@ -330,7 +330,9 @@ repository READMEs and contribution guides under
 `artifacts/docs/content/generated/` before DocFX runs. Edit the canonical
 repository file, not the generated site copy. API metadata, changelogs,
 benchmarks, coverage pages and the site are also written beneath
-`artifacts/docs/`.
+`artifacts/docs/`. The changelog release streams and their folders are listed
+in the contributor guide's DevOps entry point and defined in
+`Documentation/ChangelogStreams.cs`.
 
 ## Project map
 
@@ -363,11 +365,12 @@ Lab definitions and workload contracts are documented in [the lab runner guide](
 Run `./devops coverage --framework net10.0 --by-technique --generate-report` to
 retain the complete coverage report and collect independent reports for each
 technique declared in the selected suites' `CoverageTechniques` registry entries.
-This checkout enables coverage for Core and SourceGen; Core declares
+This checkout enables coverage for Core, Rowles.Text, hosting, the Orchard
+provider and SourceGen; Core declares
 PropertyBased, StateMachine and Metamorphic. The complete report retains all
 eligible tests, including tests without technique tags. Explicit tests and
-`Coverage=Skip` tests remain excluded by default. Standalone Text, Server and
-other ineligible suites are outside this report's scope.
+`Coverage=Skip` tests remain excluded by default. Server and other
+ineligible suites are outside this report's scope.
 
 Each technique runs separately with its recorded trait filter. Technique tags
 can overlap, so their percentages must not be added together. They show code

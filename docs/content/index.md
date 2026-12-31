@@ -302,7 +302,7 @@ Span-based analysis pipeline with tokenisers, 27 token filters, 3 character filt
 
 <div class="lc-card-body" markdown="1">
 
-More than 50 query types, including term, boolean, phrase, fuzzy (Myers bit-parallel), regexp (FST automaton), span, intervals, block-join, geo, and vector.
+More than 50 query types, including term, boolean, phrase, fuzzy (Levenshtein automaton), regexp (FST automaton), span, intervals, block-join, geo, and vector.
 
 <p class="lc-card-action"><a class="lc-button" href="searching/01-query-types.md">Browse search docs</a></p>
 
@@ -785,10 +785,10 @@ Connect applications, embed administration or integrate with Orchard Core.
 
 | Package | Availability | Purpose |
 |---|---|---|
-| **[LeanCorpus.Client](https://github.com/jordansrowles/LeanCorpus/blob/2af0c3f86a08f129c64948fd8ca07a2ec48c3f47/src/server/Rowles.LeanCorpus.Client/Rowles.LeanCorpus.Client.csproj)** | Planned for 5.0 | Typed gRPC client with streaming scan and ingest. |
-| **[LeanCorpus.AdminUI](https://github.com/jordansrowles/LeanCorpus/blob/2af0c3f86a08f129c64948fd8ca07a2ec48c3f47/src/server/Rowles.LeanCorpus.AdminUI/Rowles.LeanCorpus.AdminUI.csproj)** | Planned for 5.0 | Blazor components for embedded index administration. |
-| **[LeanCorpus.AdminUI.DI](https://github.com/jordansrowles/LeanCorpus/blob/2af0c3f86a08f129c64948fd8ca07a2ec48c3f47/src/server/Rowles.LeanCorpus.AdminUI.DI/Rowles.LeanCorpus.AdminUI.DI.csproj)** | Planned for 5.0 | Connects AdminUI to indexes registered with LeanCorpus.DI. |
-| **[LeanCorpus.OrchardCore.Search](https://www.nuget.org/packages/LeanCorpus.OrchardCore.Search/1.0.0-preview.3)** | 1.0.0-preview.3 | Orchard Core search integration. |
+| **[LeanCorpus.Server.Client](https://github.com/jordansrowles/LeanCorpus/blob/2af0c3f86a08f129c64948fd8ca07a2ec48c3f47/src/server/Rowles.LeanCorpus.Server.Client/Rowles.LeanCorpus.Server.Client.csproj)** | Planned for 5.0 | Typed gRPC client with streaming scan and ingest. |
+| **[LeanCorpus.Server.AdminUI](https://github.com/jordansrowles/LeanCorpus/blob/2af0c3f86a08f129c64948fd8ca07a2ec48c3f47/src/server/Rowles.LeanCorpus.Server.AdminUI/Rowles.LeanCorpus.Server.AdminUI.csproj)** | Planned for 5.0 | Blazor components for embedded index administration. |
+| **[LeanCorpus.Server.AdminUI.DI](https://github.com/jordansrowles/LeanCorpus/blob/2af0c3f86a08f129c64948fd8ca07a2ec48c3f47/src/server/Rowles.LeanCorpus.Server.AdminUI.DI/Rowles.LeanCorpus.Server.AdminUI.DI.csproj)** | Planned for 5.0 | Connects AdminUI to indexes registered with LeanCorpus.DI. |
+| **[LeanCorpus.OrchardCore.Search](https://www.nuget.org/packages/LeanCorpus.OrchardCore.Search/1.0.0-preview.2)** | 1.0.0-preview.2 | Orchard Core search integration. |
 
 ### Server implementation
 

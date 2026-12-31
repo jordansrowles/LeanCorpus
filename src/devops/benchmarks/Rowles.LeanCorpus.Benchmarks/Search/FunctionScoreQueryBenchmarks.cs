@@ -25,7 +25,7 @@ using LuceneMMapDirectory = Lucene.Net.Store.MMapDirectory;
 using LuceneTermQuery = Lucene.Net.Search.TermQuery;
 using LuceneTerm = Lucene.Net.Index.Term;
 
-// Disambiguate TermQuery — the global using brings in Rowles.LeanCorpus.Search.Queries.TermQuery
+// Disambiguate TermQuery. The global using brings in Rowles.LeanCorpus.Search.Queries.TermQuery.
 using TermQuery = Rowles.LeanCorpus.Search.Queries.TermQuery;
 
 namespace Rowles.LeanCorpus.Benchmarks;
@@ -80,7 +80,6 @@ public class FunctionScoreQueryBenchmarks
     private LuceneMMapDirectory? _bval04LuceneDirectory;
     private StandardAnalyzer? _bval04LuceneAnalyzer;
     private LuceneDirectoryReader? _bval04LuceneReader;
-    private LuceneIndexSearcher? _bval04LuceneSearcher;
 
     private string TopologyFixture => string.Concat("function-score-", DocumentCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
@@ -341,7 +340,7 @@ public class FunctionScoreQueryBenchmarks
         if (_bval04LuceneReader.Leaves.Count != expectedSegmentCount)
             throw new InvalidOperationException(
                 $"BVAL-04 fixture expected {expectedSegmentCount} Lucene segments but created {_bval04LuceneReader.Leaves.Count}.");
-        _bval04LuceneSearcher = new LuceneIndexSearcher(_bval04LuceneReader);
+        var bval04LuceneSearcher = new LuceneIndexSearcher(_bval04LuceneReader);
         ValidateLucenePriceDocValues(_bval04LuceneReader, fixtureDocuments, expected);
 
         string[] logicalIds = fixtureDocuments.Select(static item => item.Id).ToArray();
@@ -352,7 +351,7 @@ public class FunctionScoreQueryBenchmarks
         var leanBaseScores = ReadLeanScores(
             _bval04LeanSearcher.Search(leanBaseQuery, logicalIds.Length), logicalIds, out _);
         var luceneBaseScores = ReadLuceneScores(
-            _bval04LuceneSearcher.Search(luceneBaseQuery, logicalIds.Length), logicalIds, out _);
+            bval04LuceneSearcher.Search(luceneBaseQuery, logicalIds.Length), logicalIds, out _);
         AssertFixtureBaseScores(leanBaseScores, logicalIds, baseScore, "LeanCorpus");
         AssertFixtureBaseScores(luceneBaseScores, logicalIds, baseScore, "Lucene.NET");
 
@@ -382,7 +381,7 @@ public class FunctionScoreQueryBenchmarks
                 _bval04LeanSearcher.Search(leanFunctionQuery, logicalIds.Length),
                 logicalIds, out string[] actualLeanTopK);
             var actualLuceneScores = ReadLuceneScores(
-                _bval04LuceneSearcher.Search(luceneFunctionQuery, logicalIds.Length),
+                bval04LuceneSearcher.Search(luceneFunctionQuery, logicalIds.Length),
                 logicalIds, out string[] actualLuceneTopK);
             AssertFixtureScores(expectedScores, actualLeanScores, modeName, "LeanCorpus");
             AssertFixtureScores(expectedScores, actualLuceneScores, modeName, "Lucene.NET");

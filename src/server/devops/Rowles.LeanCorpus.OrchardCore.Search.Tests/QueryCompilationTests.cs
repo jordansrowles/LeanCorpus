@@ -12,7 +12,7 @@ using Rowles.LeanCorpus.Search.Queries;
 
 namespace Rowles.LeanCorpus.OrchardCore.Search.Tests;
 
-[Trait("Area", "Orchard")]
+[Area(TestArea.Orchard)]
 public sealed class QueryCompilationTests
 {
     [Fact]
@@ -69,6 +69,31 @@ public sealed class QueryCompilationTests
             new DocumentIndex.GeoPoint { Latitude = 51.5m, Longitude = -0.1m },
             DocumentIndex.Types.GeoPoint, DocumentIndexOptions.None));
         return _mapper.Map([document], new LeanCorpusSchemaManifest()).Manifest;
+    }
+
+    [Theory]
+    [Trait("Category", "Regression")]
+    [InlineData("Sequence", "lt", "minimum")]
+    [InlineData("Sequence", "gt", "maximum")]
+    [InlineData("Rating", "lt", "minimum")]
+    [InlineData("Rating", "gt", "maximum")]
+    public async Task OpenEndedRangesIncludeTheUnboundedExtreme(string field, string bound, string expected)
+    {
+        await using var fixture = new ProviderFixture();
+        Assert.True(await fixture.Indexes.CreateAsync(fixture.Profile));
+        var minimum = new DocumentIndex("minimum");
+        minimum.Entries.Add(new DocumentIndex.DocumentIndexEntry("Sequence", long.MinValue, DocumentIndex.Types.Integer, DocumentIndexOptions.None));
+        minimum.Set("Rating", double.MinValue, DocumentIndexOptions.None);
+        var maximum = new DocumentIndex("maximum");
+        maximum.Entries.Add(new DocumentIndex.DocumentIndexEntry("Sequence", long.MaxValue, DocumentIndex.Types.Integer, DocumentIndexOptions.None));
+        maximum.Set("Rating", double.MaxValue, DocumentIndexOptions.None);
+        Assert.True(await fixture.Documents.AddOrUpdateDocumentsAsync(fixture.Profile, [minimum, maximum]));
+
+        var schema = await fixture.Schemas.ReadAsync(fixture.Paths.Resolve(fixture.Profile.IndexFullName).SchemaPath,
+            TestContext.Current.CancellationToken);
+        string json = $$$"""{"index":"Search","query":{"type":"range","field":"{{{field}}}","{{{bound}}}":0}}""";
+        var compiled = _compiler.Compile(json, schema).Compiled;
+        Assert.Equal([expected], await fixture.SearchCompiledAsync(compiled, 10));
     }
 
     [Fact]

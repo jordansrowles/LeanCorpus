@@ -307,9 +307,7 @@ public sealed class WordDelimiterFilter : ISpanTokenFilter
                 }
             }
 
-            uppercaseRun = kind == CharKind.Upper
-                ? (previousKind == CharKind.Upper ? uppercaseRun + 1 : 1)
-                : 0;
+            uppercaseRun = kind == CharKind.Upper ? uppercaseRun + 1 : 0;
             previousStart = index;
             previousKind = kind;
             index += width;

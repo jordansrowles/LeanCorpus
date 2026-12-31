@@ -51,15 +51,15 @@ public sealed class NumericSegmentAccessorTests : IClassFixture<TestDirectoryFix
     }
 
     [Theory(DisplayName = "Numeric Accessors: A Merge Does Not Hide Values Of Two Number Types")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void NumericAccessors_MergeOfTwoNumberTypes_StillFails(bool storeDocValues)
+    [InlineData(FieldUsage.Sort)]
+    [InlineData(FieldUsage.Facet)]
+    public void NumericAccessors_MergeOfTwoNumberTypes_StillFails(FieldUsage usage)
     {
-        using var directory = new MMapDirectory(Path.Combine(_fixture.Path, $"accessor_mixed_{storeDocValues}"));
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance });
-        writer.AddDocument(Priced(new NumericField("price", 2.5, stored: false, boost: 1, storeDocValues: storeDocValues)));
+        using var directory = new MMapDirectory(Path.Combine(_fixture.Path, $"accessor_mixed_{usage}"));
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = new IndexSchema { DefaultUsage = usage }, MergePolicy = NoMergePolicy.Instance });
+        writer.AddDocument(Priced(new NumericField("price", 2.5, stored: false)));
         writer.Commit();
-        writer.AddDocument(Priced(new Int64Field("price", 7L, stored: false, boost: 1, storeDocValues: storeDocValues)));
+        writer.AddDocument(Priced(new Int64Field("price", 7L, stored: false)));
         writer.Commit();
 
         Assert.Throws<InvalidOperationException>(Aggregate);
@@ -116,7 +116,7 @@ public sealed class NumericSegmentAccessorTests : IClassFixture<TestDirectoryFix
     {
         string path = NewPath("accessor_mixed");
         using var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }))
         {
             writer.AddDocument(Document("0", static d => d.Add(new NumericField("value", 1.5))));
             writer.Commit();
@@ -135,7 +135,7 @@ public sealed class NumericSegmentAccessorTests : IClassFixture<TestDirectoryFix
     {
         string path = NewPath("accessor_non_numeric");
         using var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance }))
         {
             writer.AddDocument(Document("0", static d => d.Add(new NumericField("value", 1.5))));
             writer.Commit();
@@ -166,6 +166,7 @@ public sealed class NumericSegmentAccessorTests : IClassFixture<TestDirectoryFix
         var directory = new MMapDirectory(NewPath(name));
         using var writer = new IndexWriter(directory, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = (int)Math.Ceiling(DocumentCount / (double)segments),
             MergePolicy = NoMergePolicy.Instance
         });

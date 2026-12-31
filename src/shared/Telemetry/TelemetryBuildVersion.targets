@@ -1,0 +1,16 @@
+<Project>
+  <Target Name="GenerateTelemetryBuildVersion" BeforeTargets="CoreCompile" DependsOnTargets="GetAssemblyVersion;AddSourceRevisionToInformationalVersion">
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(InformationalVersion)', '^[0-9]+(\.[0-9]+){2,3}(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?([+][0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'))"
+           Text="Telemetry requires a valid assembly informational version." />
+    <PropertyGroup>
+      <_TelemetryVersion>$([System.Text.RegularExpressions.Regex]::Replace('$(InformationalVersion)', '[+].*$', ''))</_TelemetryVersion>
+      <_TelemetryFile>$(IntermediateOutputPath)TelemetryBuildVersion.g.cs</_TelemetryFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_TelemetryFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="namespace $(TelemetryNamespace)%3B internal static class TelemetryBuildVersion { internal const string Value = &quot;$(_TelemetryVersion)&quot;%3B }" />
+    <ItemGroup>
+      <Compile Include="$(_TelemetryFile)" />
+      <FileWrites Include="$(_TelemetryFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

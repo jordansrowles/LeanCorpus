@@ -257,7 +257,7 @@ public sealed partial class IndexWriter
     /// <remarks>Cancellation prevents commit admission; it does not roll back an accepted commit.</remarks>
     public Task CommitAsync(CancellationToken cancellationToken = default)
     {
-        ThrowIfIndexingFailedWithCause();
+        ThrowIfFlushFailed();
         EnterIndexingOperation();
         try
         {

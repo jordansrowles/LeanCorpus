@@ -1,0 +1,40 @@
+@* Latency percentiles for each value of one tag, with the 95th percentile's trend over the retained history. *@
+@if (Rows.Count == 0)
+{
+    <p class="lc-empty">@Empty</p>
+}
+else
+{
+    <div class="lc-scroll" role="region" aria-label="@Label latency" tabindex="0">
+    <table class="lc-table" data-table="@Name">
+        <thead><tr><th scope="col">@Label</th><th scope="col">Readings</th><th scope="col">p50</th><th scope="col">p95</th><th scope="col">p99</th><th scope="col">p95 trend</th></tr></thead>
+        <tbody>
+            @foreach (LatencyRow row in Rows)
+            {
+                <tr data-row="@row.Name">
+                    <td>@row.Name</td>
+                    <td>@DisplayFormat.Count(row.Count)</td>
+                    <td>@TelemetryPanel.Milliseconds(row.P50)</td>
+                    <td>@TelemetryPanel.Milliseconds(row.P95)</td>
+                    <td>@TelemetryPanel.Milliseconds(row.P99)</td>
+                    <td><Sparkline Values="row.Trend" /></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    </div>
+}
+
+@code {
+    /// <summary>The rows to show.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<LatencyRow> Rows { get; set; } = [];
+
+    /// <summary>The heading of the first column, naming the tag.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>Text shown when there are no rows.</summary>
+    [Parameter, EditorRequired] public string Empty { get; set; } = string.Empty;
+
+    /// <summary>A stable name for the table, used by tests.</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = string.Empty;
+}

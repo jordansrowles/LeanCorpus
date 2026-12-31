@@ -10,9 +10,9 @@ namespace Rowles.LeanCorpus.Codecs.Vectors;
 /// <remarks>
 /// <see cref="GetVector"/> allocates a fresh <c>float[Dimension]</c> and dequantises on demand,
 /// matching the allocation pattern of <see cref="VectorReader"/>. This is called once per
-/// vector per HNSW layer during graph construction — acceptable overhead for the memory savings.
+/// vector per HNSW layer during graph construction, an acceptable overhead for the memory savings.
 /// </remarks>
-internal sealed class Int8QuantisedMemoryVectorSource : IVectorSource, IInt8VectorSource
+internal sealed class Int8QuantisedMemoryVectorSource : IInt8VectorSource
 {
     private readonly byte[] _packed;
     private readonly byte[] _presence;

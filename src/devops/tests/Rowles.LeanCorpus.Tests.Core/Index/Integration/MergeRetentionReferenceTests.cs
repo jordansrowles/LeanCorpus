@@ -92,37 +92,6 @@ public sealed class MergeRetentionReferenceTests(TestDirectoryFixture fixture) :
             }));
     }
 
-#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
-    [Fact(DisplayName = "Merge retention: A merged segment covers the sequence numbers of all its sources")]
-    public void Merge_CoversAllSequenceNumbers()
-    {
-        string path = Path.Combine(fixture.Path, "merge-sequence-numbers");
-        Directory.CreateDirectory(path);
-        using var directory = new MMapDirectory(path);
-        var config = Config("none");
-        config.TrackSequenceNumbers = true;
-        using var writer = new IndexWriter(directory, config);
-        for (int id = 0; id < 16; id++)
-        {
-            writer.AddDocument(Document(id, id));
-            if (id % 4 == 3)
-                writer.Commit();
-        }
-
-        // The segments with the lowest and the highest numbers are not at either end.
-        writer.CommittedSegments.Reverse(0, 2);
-        writer.CommittedSegments.Reverse(2, 2);
-        long[] lowest = [.. writer.CommittedSegments.Select(static segment => segment.MinSequenceNumber!.Value)];
-        long[] highest = [.. writer.CommittedSegments.Select(static segment => segment.MaxSequenceNumber!.Value)];
-        Assert.Equal((1, 2), (Array.IndexOf(lowest, lowest.Min()), Array.IndexOf(highest, highest.Max())));
-        writer.ForceMerge(1);
-
-        SegmentInfo merged = Assert.Single(writer.CommittedSegments);
-        Assert.Equal((lowest.Min(), highest.Max()), (merged.MinSequenceNumber, merged.MaxSequenceNumber));
-        Assert.Equal(15, merged.MaxSequenceNumber - merged.MinSequenceNumber);
-    }
-#pragma warning restore CS0618
-
     /// <summary>Writes the deletion files again with other times, as if the documents had been deleted then.</summary>
     private static void SetDeletionTimes(IndexWriter writer, Func<int, long> time)
     {

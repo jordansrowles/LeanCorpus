@@ -2,7 +2,7 @@
 adr: ADR061
 title: "Deletes apply in admission order, block admission is all-or-nothing, and flush sequence ranges are retired"
 date: 2026-12-12
-last-updated: 2026-12-25
+last-updated: 2026-12-31
 status: Accepted
 version-added: v4.2.0
 summary: "Documents and deletes share one in-memory admission sequence so a delete removes only documents admitted before it, document blocks are never partially admitted, update-by-query deletes exactly what the query matches, and the public flush-range TrackSequenceNumbers feature is deprecated in 4.2.0 and removed in 5.0.0."
@@ -83,6 +83,21 @@ Resolution:
   through the next commit (ADR036). Nothing about deletion files or commit records changes.
 - The counter is not persisted and starts at 0 for each writer instance. Documents in segments that
   exist at open precede every delete of that session, so no persisted order is needed.
+
+Since 4.5.0 a commit, `PrepareCommit`, `GetNrtSegments` and `CreateSnapshot` make this application at a cut, so that they
+do not hold the write lock while segments are written:
+
+1. Under the write lock, hand over every buffered document to be written and set the queued deletes aside.
+2. Without the write lock, wait until those documents are written. Updates and deletes go on, into new buffers and a new
+   queue. Flushes submitted after the cut are written but not published.
+3. Under the write lock, publish the flushes before the cut, apply the deletes that were set aside, and finish.
+
+An update holds the write lock, so both its halves are on the same side of the cut. Every delete queued after the cut
+follows every document published by it, so no admission numbers are needed afterwards. When the operation fails before
+its deletes are applied, they return to the front of the queue. One operation at a time has a cut: a commit lock, taken
+before the write lock, is held from start to end by these four and by `Rollback`, `Compact`, `ForceMerge` and
+`AddIndexes`. A caller that adds documents waits for step 2 once `MaxConcurrentFlushes` later flushes are waiting.
+Otherwise each commit would leave more to write for the next.
 
 `UpdateDocument` and both `UpdateDocuments` overloads stop flushing the pool. An update is a delete
 at `S` followed by an add above `S`, both under the write lock, so concurrent updates of the same term
@@ -184,6 +199,8 @@ feature, to be proposed in its own issue if it is wanted.
   keep the delete.
 - Updates no longer flush every DWPT. Sequential updates no longer create a segment each, and
   updates no longer block other producers for a physical flush.
+- Since 4.5.0 updates and deletes go on while a commit or refresh writes the buffered documents. The commit itself takes
+  longer when they do, because they share the processor and the disk.
 - Update-by-query removes exactly the documents the query matches, for any query type.
 - Concurrent document blocks cannot deadlock on admission.
 - An analyser that fails loses no other document. Its document counts towards term statistics until a merge drops it.
@@ -196,8 +213,8 @@ feature, to be proposed in its own issue if it is wanted.
 - New public API in 4.2.0: `DeleteDocuments(Query)` and `SoftDeleteDocuments(Query)`.
 - Deprecated in 4.2.0 and removed in 5.0.0: the `TrackSequenceNumbers` members in section 4. On
   `vnext`, the `[RemoveIn("5.0.0")]` analyser fails the build once these annotations arrive, so the
-  merge from `main` must remove them, update Server.Core `IndexRuntime`, and update the tests and docs
-  that use them.
+  merge from `main` removes them, the `LeanCorpus.Options` `TrackSequenceNumbers` setting and the
+  Server.Core `IndexRuntime` use, and updates the tests and docs that used them.
 - No on-disk format or codec change in 4.2.0. In 5.0.0, `.seg` files stop carrying two optional
   fields, and older files still open.
 - Docs: `01-update-and-delete.md` states the delete ordering contract and correct update-by-query
@@ -210,7 +227,9 @@ feature, to be proposed in its own issue if it is wanted.
 | --- | --- | --- | --- |
 | 2026-12-12 | Accepted | Original decision accepted. | #166 |
 | 2026-12-12 | Amended | PR review: queries are evaluated over the whole index, merges carry admission numbers instead of applying deletes to their sources, ranked queries are rejected after rewriting, and hard deletes precede soft deletes across term and query deletes. | #167 |
+| 2026-12-12 | Amended | 5.0.0 removed the section 4 members and the `LeanCorpus.Options` setting; older `.seg` files with the ranges still load. | #166 |
 | 2026-12-22 | Amended | Adoption carries deletes applied to the sources during a merge instead of rejecting it (ADR036). | 4.3.0 |
 | 2026-12-25 | Amended | An update queues its delete once its document is accepted, and changes made after preparing a commit survive its rollback. | 4.3.0 |
 | 2026-12-25 | Amended | `CreateSnapshot` applies queued deletes, and closing waits for snapshots and refreshes. | 4.3.0 |
 | 2026-12-25 | Amended | A document or block whose analysis fails is written as deleted instead of stopping the writer, and a batch of updates is applied one whole update at a time. | 4.4.0 |
+| 2026-12-31 | Amended | Commits, refreshes and snapshots no longer hold the write lock while buffered documents are written. | 4.5.0 |

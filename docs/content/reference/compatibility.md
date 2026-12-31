@@ -32,7 +32,7 @@ Versions marked *unreleased* are in development and can change before release.
 | `LeanCorpus` | 3.1.1 | 4.0.0 to 4.0.2 | 4.1.0 | 4.2.0 to 4.2.2 | 4.3.0 | 4.4.0 | 5.0.0, unreleased |
 | `Rowles.Text` | 1.0.0 | 2.0.0 | 2.1.0 | 2.1.0 | 2.1.1 | 2.1.2 | 3.0.0, unreleased |
 | `LeanCorpus.Compression.LZ4`, `.Snappy`, `.Zstandard` | 1.0.1 | 2.0.0 | 2.0.0 | 2.0.0 | 2.0.0 | 2.0.0 | 3.0.0, unreleased |
-| `LeanCorpus.SourceGen` | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0 | 1.2.0 | 1.1.0; the 5.0 field usage support is unreleased |
+| `LeanCorpus.SourceGen` | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0 | 1.1.0 | 1.2.0 | Unreleased |
 | `LeanCorpus.Chinese`, `.Japanese`, `.Korean`, `.SouthEastAsian` | Not available | Not available | 1.0.0 | 1.0.0 | 1.0.0 | 1.0.0 | 1.0.0 |
 | `LeanCorpus.Options` | Not available | Not available | Not available | 1.0.0-preview.1 | 1.0.0-preview.2 | 1.0.0-preview.2 | Unreleased |
 | `LeanCorpus.DI` | Not available | Not available | Not available | 1.0.0-preview.1 | 1.0.0-preview.1 | 1.0.0-preview.2 | Unreleased |

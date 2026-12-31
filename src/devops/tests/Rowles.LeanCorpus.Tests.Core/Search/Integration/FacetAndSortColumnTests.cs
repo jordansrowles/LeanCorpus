@@ -82,13 +82,15 @@ public sealed class FacetAndSortColumnTests : IDisposable
         writer.AddDocument(Doc(new StoredField("n", text), new StringField("id", "it")));
         writer.AddDocument(Doc(new StoredField("n", "2"), new StringField("id", "two")));
         writer.AddDocument(Doc(new StoredField("n", "-1"), new StringField("id", "minus")));
+        // Only a field with a column can be sorted by.
+        writer.AddDocument(Doc(new NumericField("n", 1), new StringField("id", "one")));
         writer.Commit();
 
-        AssertEveryPageAgrees(path, sort, 3);
+        AssertEveryPageAgrees(path, sort, 4);
         using var searcher = new IndexSearcher(new MMapDirectory(path));
-        string[] expectedOrder = [.. new[] { ("it", expected), ("two", 2d), ("minus", -1d) }
+        string[] expectedOrder = [.. new[] { ("it", expected), ("two", 2d), ("minus", -1d), ("one", 1d) }
             .OrderBy(static pair => pair.Item2).Select(static pair => pair.Item1)];
-        Assert.Equal(expectedOrder, searcher.Search(All, 3, sort).ScoreDocs
+        Assert.Equal(expectedOrder, searcher.Search(All, 4, sort).ScoreDocs
             .Select(hit => searcher.GetStoredFields(hit.DocId)["id"][0]));
     }
 
@@ -100,16 +102,18 @@ public sealed class FacetAndSortColumnTests : IDisposable
     public void Facets_DifferentStringColumns_KeepEveryValue()
     {
         string path = NewDirectory("mixed");
-        using var writer = Writer(path);
-        writer.AddDocument(Doc(Tag("red", StringDocValues.Sorted)));
-        writer.Commit();
-        writer.AddDocument(Doc(new StringField("tag", "blue"), new StringField("tag", "green")));
-        writer.Commit();
-        writer.AddDocument(Doc(Tag("red", StringDocValues.SortedSet), Tag("white", StringDocValues.SortedSet)));
-        writer.Commit();
+        (FieldUsage Usage, string[] Tags)[] segments =
+            [(FieldUsage.Facet, ["red"]), (FieldUsage.Sort | FieldUsage.Facet, ["blue", "green"]), (FieldUsage.Facet, ["red", "white"])];
+        foreach (var (usage, tags) in segments)
+        {
+            using var part = Writer(path, usage: usage);
+            part.AddDocument(Doc([.. tags.Select(Tag)]));
+            part.Commit();
+        }
 
         string[] expected = ["blue=1", "green=1", "red=2", "white=1"];
         Assert.Equal(expected, Facets(path));
+        using var writer = Writer(path);
         writer.ForceMerge(1);
         writer.Commit();
         Assert.Equal(expected, Facets(path));
@@ -124,28 +128,24 @@ public sealed class FacetAndSortColumnTests : IDisposable
     {
         var random = new Random(seed); // NOSONAR: S2245, a repeatable test sequence.
         string path = NewDirectory("random");
-        using var writer = Writer(path);
         var expected = new SortedDictionary<string, int>(StringComparer.Ordinal);
-        for (int i = 0; i < 300; i++)
+        for (int segment = 0; segment < 12; segment++)
         {
-            string[] tags = [.. Enumerable.Range(0, random.Next(4)).Select(_ => $"tag{random.Next(12):D2}").Distinct()];
-            var columns = random.Next(3) switch
+            using var part = Writer(path, usage: random.Next(2) == 0 ? FieldUsage.Facet : FieldUsage.Sort | FieldUsage.Facet);
+            for (int i = random.Next(1, 50); i > 0; i--)
             {
-                0 => StringDocValues.Sorted,
-                1 => StringDocValues.SortedSet,
-                _ => StringDocValues.Sorted | StringDocValues.SortedSet,
-            };
-            writer.AddDocument(Doc([.. tags.Select(tag => Tag(tag, columns))]));
-            // A sorted column holds one value: the last one that was added.
-            foreach (string tag in columns == StringDocValues.Sorted ? tags.TakeLast(1) : tags)
-                expected[tag] = expected.GetValueOrDefault(tag) + 1;
-            if (random.Next(25) == 0)
-                writer.Commit();
+                string[] tags = [.. Enumerable.Range(0, random.Next(4)).Select(_ => $"tag{random.Next(12):D2}").Distinct()];
+                part.AddDocument(Doc([.. tags.Select(Tag)]));
+                foreach (string tag in tags)
+                    expected[tag] = expected.GetValueOrDefault(tag) + 1;
+            }
+
+            part.Commit();
         }
 
-        writer.Commit();
         string[] wanted = [.. expected.Select(static pair => $"{pair.Key}={pair.Value}")];
         Assert.Equal(wanted, Facets(path));
+        using var writer = Writer(path);
         writer.ForceMerge(1);
         writer.Commit();
         Assert.Equal(wanted, Facets(path));
@@ -210,12 +210,12 @@ public sealed class FacetAndSortColumnTests : IDisposable
     public void MultiReader_EqualFacetValues_ShareABucket()
     {
         string[] paths = [NewDirectory("a"), NewDirectory("b"), NewDirectory("c")];
-        StringDocValues[] columns = [StringDocValues.Sorted, StringDocValues.SortedSet, StringDocValues.Sorted | StringDocValues.SortedSet];
+        FieldUsage[] usages = [FieldUsage.Facet, FieldUsage.Sort | FieldUsage.Facet, FieldUsage.Facet];
         for (int i = 0; i < paths.Length; i++)
         {
-            using var writer = Writer(paths[i]);
-            writer.AddDocument(Doc(Tag("red", columns[i])));
-            writer.AddDocument(Doc(Tag($"only-{i}", columns[i])));
+            using var writer = Writer(paths[i], usage: usages[i]);
+            writer.AddDocument(Doc(Tag("red")));
+            writer.AddDocument(Doc(Tag($"only-{i}")));
             writer.Commit();
         }
 
@@ -228,7 +228,7 @@ public sealed class FacetAndSortColumnTests : IDisposable
 
     private static TermQuery All => new("kind", "doc");
 
-    private static StringField Tag(string value, StringDocValues columns) => new("tag", value, false, 1f, columns);
+    private static StringField Tag(string value) => new("tag", value);
 
     private static LeanDocument Doc(params IField[] fields)
     {
@@ -241,8 +241,13 @@ public sealed class FacetAndSortColumnTests : IDisposable
 
     private string NewDirectory(string name) => Directory.CreateDirectory(Path.Combine(_root, name)).FullName;
 
-    private static IndexWriter Writer(string path, IndexSort? sort = null)
-        => new(new MMapDirectory(path), new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance, IndexSort = sort });
+    private static IndexWriter Writer(string path, IndexSort? sort = null, FieldUsage usage = FieldUsage.Sort | FieldUsage.Facet)
+        => new(new MMapDirectory(path), new IndexWriterConfig
+        {
+            MergePolicy = NoMergePolicy.Instance,
+            IndexSort = sort,
+            Schema = new IndexSchema { DefaultUsage = usage },
+        });
 
     private static string[] Facets(string path)
     {

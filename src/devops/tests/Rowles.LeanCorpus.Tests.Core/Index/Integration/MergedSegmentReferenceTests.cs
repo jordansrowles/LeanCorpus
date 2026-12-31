@@ -77,16 +77,16 @@ public sealed class MergedSegmentReferenceTests(TestDirectoryFixture fixture) : 
         // Field kinds with none, one or several values, with and without doc values.
         Some(() => new NumericField("price", Number()), 1);
         Some(() => new NumericField("prices", Number()), 3);
-        Some(() => new NumericField("indexed price", Number(), stored: false, 1f, storeDocValues: false), 1);
-        Some(() => new NumericField("indexed prices", Number(), stored: false, 1f, storeDocValues: false), 3);
+        Some(() => new NumericField("indexed price", Number(), stored: false), 1);
+        Some(() => new NumericField("indexed prices", Number(), stored: false), 3);
         Some(() => new Int64Field("count", random.NextInt64(long.MinValue, long.MaxValue)), 1);
         Some(() => new Int64Field("counts", random.Next(-3, 4)), 3);
-        Some(() => new Int64Field("indexed count", random.Next(9), stored: false, 1f, storeDocValues: false), 1);
-        Some(() => new Int64Field("indexed counts", random.Next(9), stored: false, 1f, storeDocValues: false), 3);
+        Some(() => new Int64Field("indexed count", random.Next(9), stored: false), 1);
+        Some(() => new Int64Field("indexed counts", random.Next(9), stored: false), 3);
         Some(() => new StringField("river", Word()), 1);
         Some(() => new StringField("rivers", Word(), stored: false), 3);
         Some(() => new StringField("heavy river", Word(), stored: true, boost: 2.5f), 1);
-        Some(() => new StringField("indexed river", Word(), stored: false, 1f, storeDocValues: false), 1);
+        Some(() => new StringField("indexed river", Word(), stored: false), 1);
         Some(() => new TextField("body", string.Join(' ', Enumerable.Range(0, random.Next(0, 30)).Select(_ => Word()))), 2);
         Some(() => new TextField("title", $"{Word()} {Word()}", stored: true, boost: 3f), 1);
         Some(() => new BinaryField("photo", Bytes()), 2);
@@ -124,6 +124,12 @@ public sealed class MergedSegmentReferenceTests(TestDirectoryFixture fixture) : 
         MergePolicy = NoMergePolicy.Instance,
         DurableCommits = false,
         StoreTermVectors = true,
+        Schema = new IndexSchema { DefaultUsage = FieldUsage.Sort | FieldUsage.Facet }
+            .Add(new FieldMapping("indexed price", FieldType.Numeric))
+            .Add(new FieldMapping("indexed prices", FieldType.Numeric))
+            .Add(new FieldMapping("indexed count", FieldType.Int64))
+            .Add(new FieldMapping("indexed counts", FieldType.Int64))
+            .Add(new FieldMapping("indexed river", FieldType.String)),
         IndexSort = layout == "sorted" ? new IndexSort(SortField.Numeric("rank")) : null,
     };
 }

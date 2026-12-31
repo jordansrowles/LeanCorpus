@@ -19,6 +19,31 @@ public sealed class LanguageLexiconTests : IDisposable
 
     public void Dispose() => AnalyserFactory.ResetLexicons();
 
+    [Theory]
+    [InlineData("zh")]
+    [InlineData("zh-Hans")]
+    [InlineData("ZH-cn")]
+    public void ChineseWithoutRegisteredLexicon_RejectsImplicitCreationAndIdentity(string language)
+    {
+        Action[] calls =
+        [
+            () => AnalyserFactory.Create(language),
+            () => AnalyserFactory.Create(language, stemmer: null),
+            () => AnalyserFactory.GetDefaultAnalysisId(language),
+        ];
+        foreach (var call in calls)
+        {
+            var error = Assert.Throws<InvalidOperationException>(call);
+            Assert.Contains("UseLexicon", error.Message, StringComparison.Ordinal);
+            Assert.Contains("CreateWithLexicon", error.Message, StringComparison.Ordinal);
+        }
+
+        var lexicon = LexiconFixtures.Fixture("zh");
+        var analyser = AnalyserFactory.CreateWithLexicon(language, lexicon);
+        Assert.Equal(AnalyserFactory.GetAnalysisId(language, lexicon), AnalysisIdentity.Of(analyser));
+        Assert.Null(AnalyserFactory.GetLexicon(language));
+    }
+
     [Fact]
     public async Task Review_RegistrationLoadingDoesNotBlockOtherLanguages()
     {
@@ -97,15 +122,14 @@ public sealed class LanguageLexiconTests : IDisposable
     }
 
     [Fact]
-    public void Registration_SwitchesTheDefaultPipelineAndIdentity()
+    public void Registration_EnablesChineseDefaultPipelineAndIdentity()
     {
-        string before = AnalyserFactory.GetDefaultAnalysisId("zh");
+        Assert.Throws<InvalidOperationException>(() => AnalyserFactory.GetDefaultAnalysisId("zh"));
         var lexicon = LexiconFixtures.Fixture("zh");
 
         AnalyserFactory.UseLexicon(lexicon);
 
         string expected = AnalyserFactory.GetAnalysisId("zh", lexicon);
-        Assert.Equal("rowles-analysis/zh/0.3.0", before);
         Assert.StartsWith("rowles-analysis/zh-lexicon/", expected, StringComparison.Ordinal);
         Assert.EndsWith("+fixture-zh", expected, StringComparison.Ordinal);
         Assert.Equal(expected, AnalyserFactory.GetDefaultAnalysisId("zh-Hans"));
@@ -140,6 +164,38 @@ public sealed class LanguageLexiconTests : IDisposable
         AnalyserFactory.ResetLexicons();
         Assert.Null(AnalyserFactory.GetLexicon("th"));
         Assert.Equal("rowles-analysis/th/0.1.0", AnalyserFactory.GetDefaultAnalysisId("th"));
+    }
+
+    [Fact]
+    public void RegistrationOnDemand_LoadsTheDataAtFirstUseAndOnce()
+    {
+        int opened = 0;
+        AnalyserFactory.UseLexiconOnDemand(LanguageLexicon.FromStream("zh", () =>
+        {
+            opened++;
+            return new MemoryStream("狐狸 5\n狗 1\n"u8.ToArray());
+        }, "on-demand"));
+
+        // Asking what is registered, or for the identity that an index records, needs no data.
+        Assert.Equal("on-demand", AnalyserFactory.GetLexicon("zh")!.Identity);
+        Assert.EndsWith("+on-demand", AnalyserFactory.GetDefaultAnalysisId("zh"), StringComparison.Ordinal);
+        Assert.NotNull(AnalyserFactory.Create("en"));
+        Assert.Equal(0, opened);
+
+        Assert.Equal(["狐狸", "狗"], Analyse(AnalyserFactory.Create("zh"), "狐狸狗"));
+        Assert.Equal(["狗"], Analyse(AnalyserFactory.Create("zh"), "狗"));
+        Assert.Equal(1, opened);
+        Assert.Throws<InvalidOperationException>(() =>
+            AnalyserFactory.UseLexiconOnDemand(LanguageLexicon.FromStream("zh", () => Stream.Null, "other")));
+    }
+
+    [Fact]
+    public void RegistrationOnDemand_ReportsMalformedDataWhenTheLanguageIsUsed()
+    {
+        AnalyserFactory.UseLexiconOnDemand(LanguageLexicon.FromStream("zh", () => new MemoryStream(Encoding.UTF8.GetBytes("狗 many\n")), "bad"));
+
+        Assert.NotNull(AnalyserFactory.Create("en"));
+        Assert.Throws<InvalidDataException>(() => AnalyserFactory.Create("zh"));
     }
 
     [Fact]

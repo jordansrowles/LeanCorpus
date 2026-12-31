@@ -67,38 +67,131 @@ public sealed class BlockMaxWandScorerTests
         finally { Directory.Delete(dir, true); }
     }
 
-    [Fact(DisplayName = "Blocks Skipped: Is Non Negative")]
-    public void BlocksSkipped_IsNonNegative()
+    [Fact(DisplayName = "WAND: Documents with only a common term are passed over once they cannot reach the top")]
+    public void CommonTermAlone_IsNotScored()
     {
-        var dir = RepositoryTemporaryStorage.NewPath("tests");
-        Directory.CreateDirectory(dir);
-        try
+        // The rare term is in every stretch of 128 documents, so the limits of the blocks never rule out a whole stretch.
+        int[] common = [.. Enumerable.Range(0, 20_000)];
+        int[] rare = [.. Enumerable.Range(0, 200).Select(static i => i * 100)];
+        using var lists = new PostingLists((common, [.. common.Select(static _ => 1)]), (rare, [.. rare.Select(static i => i % 7 + 1)]));
+
+        var wand = new BlockMaxWandScorer(lists.Scorers(0.1f, 5f));
+        var found = wand.Score(topN: 5);
+
+        AssertSame(lists.ScoreAll(5, 0.1f, 5f), found);
+        Assert.InRange(wand.DocumentsScored, 5, 1_000);
+    }
+
+    [Fact(DisplayName = "WAND: Blocks whose highest score cannot reach the top are passed over as a whole")]
+    public void WeakBlocks_AreSkipped()
+    {
+        int[] documents = [.. Enumerable.Range(0, 20_000)];
+        using var lists = new PostingLists((documents, [.. documents.Select(static i => i is < 5 or 12_345 ? 9 : 1)]));
+
+        var wand = new BlockMaxWandScorer(lists.Scorers(1f));
+        var found = wand.Score(topN: 6);
+
+        AssertSame(lists.ScoreAll(6, 1f), found);
+        // The sixth of the best is far on, so everything before it is scored, and nothing after its block.
+        Assert.InRange(wand.DocumentsScored, 12_346, 12_346 + 128);
+        Assert.InRange(wand.BlocksSkipped, 1, 20_000 / 128);
+    }
+
+    [Fact(DisplayName = "WAND: A limit leaves room for the rounding of the scores")]
+    public void Limit_LeavesRoomForRounding()
+    {
+        var random = new Random(4117); // NOSONAR: S2245, repeatable test data.
+        int roundedUp = 0;
+        for (int round = 0; round < 20_000; round++)
         {
-            var docPath = Path.Combine(dir, "blocks.doc");
-            TermPostingMetadata meta;
-            using (var docOut = new IndexOutput(docPath))
+            float[] scores = [.. Enumerable.Range(0, random.Next(2, 30)).Select(_ => random.NextSingle() * random.Next(1, 20))];
+            float sum = 0f;
+            foreach (float score in scores)
+                sum += score;
+            double limit = scores.Sum(static score => (double)score);
+            roundedUp += sum > limit ? 1 : 0;
+            Assert.False(BlockMaxWandScorer.CannotExceed(limit, MathF.BitDecrement(sum)), $"{sum:R} with a limit of {limit:R}");
+        }
+
+        Assert.True(roundedUp > 1_000, $"Only {roundedUp} sums were rounded up.");
+        Assert.True(BlockMaxWandScorer.CannotExceed(1.0, 1.001f));
+        Assert.False(BlockMaxWandScorer.CannotExceed(1.0, float.NegativeInfinity));
+    }
+
+    [Fact(DisplayName = "WAND: Random term lists give exactly the documents and scores of scoring everything")]
+    public void RandomLists_MatchScoringEverything()
+    {
+        for (int seed = 0; seed < 60; seed++)
+        {
+            var random = new Random(seed); // NOSONAR: S2245, repeatable test data.
+            var terms = Enumerable.Range(0, random.Next(1, 9)).Select(_ =>
             {
-                using var writer = new BlockPostingsWriter(docOut);
-                writer.StartTerm();
-                for (int i = 0; i < 300; i++)
-                    writer.AddPosting(i, (i % 5) + 1);
-                meta = writer.FinishTerm();
+                double share = Math.Pow(10, -3 * random.NextDouble());
+                int[] documents = [.. Enumerable.Range(0, 4_000).Where(_ => random.NextDouble() < share)];
+                // Few different frequencies and weights give many equal scores.
+                return (Documents: documents, Frequencies: documents.Select(_ => random.Next(12) == 0 ? random.Next(1, 40) : 1).ToArray());
+            }).Where(static term => term.Documents.Length > 0).ToArray();
+            float[] weights = [.. terms.Select(_ => random.Next(-1, 6) / 3f)];
+            using var lists = new PostingLists(terms);
+
+            foreach (int top in new[] { 1, 10, 500 })
+                AssertSame(lists.ScoreAll(top, weights), new BlockMaxWandScorer(lists.Scorers(weights)).Score(top));
+        }
+    }
+
+    private static void AssertSame(TopDocs expected, TopDocs actual)
+        => Assert.Equal(expected.ScoreDocs.ToArray().Select(static hit => (hit.DocId, hit.Score)), actual.ScoreDocs.ToArray().Select(static hit => (hit.DocId, hit.Score)));
+
+    /// <summary>The postings of a few terms in a file.</summary>
+    private sealed class PostingLists : IDisposable
+    {
+        private readonly string _folder = RepositoryTemporaryStorage.NewPath("tests");
+        private readonly TermPostingMetadata[] _terms;
+        private readonly IndexInput _input;
+
+        public PostingLists(params (int[] Documents, int[] Frequencies)[] terms)
+        {
+            Directory.CreateDirectory(_folder);
+            string path = Path.Combine(_folder, "lists.doc");
+            using (var output = new IndexOutput(path))
+            {
+                _terms = [.. terms.Select(term =>
+                {
+                    using var writer = new BlockPostingsWriter(output);
+                    writer.StartTerm();
+                    for (int i = 0; i < term.Documents.Length; i++)
+                        writer.AddPosting(term.Documents[i], term.Frequencies[i]);
+                    return writer.FinishTerm();
+                })];
             }
 
-            using var input = new IndexInput(docPath);
-            var postings = BlockPostingsEnum.Create(
-                input, meta.DocStartOffset, meta.SkipOffset, meta.DocFreq);
-
-            var termScorer = new BlockMaxWandScorer.TermScorer(
-                postings, idf: 2.5f, k1: 1.2f, b: 0.75f, avgDl: 100f);
-
-            var wand = new BlockMaxWandScorer([termScorer]);
-            _ = wand.Score(topN: 5);
-
-            Assert.True(wand.BlocksSkipped >= 0);
-            Assert.True(wand.BlocksScored >= 0);
+            _input = new IndexInput(path);
         }
-        finally { Directory.Delete(dir, true); }
+
+        public BlockMaxWandScorer.TermScorer[] Scorers(params float[] weights)
+            => [.. _terms.Zip(weights, (term, weight) => new BlockMaxWandScorer.TermScorer(
+                BlockPostingsEnum.Create(_input, term.DocStartOffset, term.SkipOffset, term.DocFreq), weight, 1.2f, 0.75f, 50f))];
+
+        public TopDocs ScoreAll(int top, params float[] weights)
+        {
+            var scores = new SortedDictionary<int, float>();
+            foreach (var scorer in Scorers(weights))
+            {
+                while (scorer.Postings.NextDoc() is var document and not BlockPostingsEnum.NoMoreDocs)
+                    scores[document] = scores.GetValueOrDefault(document) + scorer.ScoreCurrent();
+            }
+
+            var collector = new TopNCollector(top);
+            foreach (var (document, score) in scores)
+                collector.Collect(document, score);
+            return collector.ToTopDocs();
+        }
+
+        public void Dispose()
+        {
+            _input.Dispose();
+            Directory.Delete(_folder, true);
+        }
     }
 
     [Fact(DisplayName = "WAND: Top-K Matches Brute Force")]
@@ -302,14 +395,8 @@ public sealed class BlockMaxWandScorerTests
             using var dictionary = TermDictionaryReader.Open(segDic);
             var termEntry = dictionary.EnumerateAllTerms().Single(t => t.Term == "body\0term");
 
-            input.Seek(termEntry.Offset);
-            long docStart = input.ReadInt64();
-            int docFreq = input.ReadInt32();
-            long skipOffset = input.ReadInt64();
-            input.ReadBoolean(); // hasFreqs
-            input.ReadBoolean(); // hasPositions
-            input.ReadBoolean(); // hasPayloads
-            var postings = BlockPostingsEnum.Create(input, docStart, skipOffset, docFreq);
+            var metadata = PostingsTermMetadata.Read(input, termEntry.Offset);
+            var postings = BlockPostingsEnum.Create(input, metadata);
             Assert.True(postings.SkipEntries.Length > 0, "Expected at least one skip entry for 300 docs.");
             Assert.Equal(
                 new[] { 6, 3, 1 }.Take(postings.SkipEntries.Length).Select(static length => Rowles.LeanCorpus.Codecs.DocValues.NormsWriter.QuantiseNorm(1f / (1 + length))),

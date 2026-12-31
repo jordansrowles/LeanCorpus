@@ -1,0 +1,82 @@
+@inherits LayoutComponentBase
+@inject IAuthorizationService Authorisation
+@inject IThemeService Theme
+@inject NavigationManager Navigation
+
+<FluentLayout class="st-layout">
+    <FluentLayoutItem Area="LayoutArea.Header" class="st-header">
+        <div class="st-header-bar">
+            <FluentLayoutHamburger IconTitle="Show navigation" />
+            <a class="st-brand" href="studio">LeanCorpus Studio</a>
+            <span class="st-edition">Community Server</span>
+            <span class="st-who">
+                @if (_user is { } user)
+                {
+                    <span class="st-user" data-user="@user.Name">@user.Name <span class="st-role">(@user.Role)</span></span>
+                }
+                <button type="button" class="st-link-button" @onclick="SwitchThemeAsync" title="Switch between light and dark" data-action="switch-theme">Theme</button>
+                @if (_user is not null)
+                {
+                    <form method="post" action="studio/sign-out" class="st-sign-out" data-enhance="false">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="_handler" value="sign-out" />
+                        <button type="submit" class="st-link-button" data-action="sign-out">Sign out</button>
+                    </form>
+                }
+            </span>
+        </div>
+    </FluentLayoutItem>
+    <FluentLayoutItem Area="LayoutArea.Navigation" Width="14rem" class="st-navigation">
+        <FluentNav UseIcons="false" BackgroundColor="transparent" aria-label="Studio navigation">
+            <FluentNavItem Href="studio" Match="NavLinkMatch.All">Overview</FluentNavItem>
+            <FluentNavItem Href="studio/indices">Indices</FluentNavItem>
+            <FluentNavItem Href="studio/aliases">Aliases</FluentNavItem>
+            @if (_operator)
+            {
+                <FluentNavItem Href="studio/operations">Operations</FluentNavItem>
+                <FluentNavItem Href="studio/telemetry">Telemetry</FluentNavItem>
+            }
+            @if (_administrator)
+            {
+                <FluentNavItem Href="studio/diagnostics">Diagnostics</FluentNavItem>
+                <FluentNavItem Href="studio/users">Users</FluentNavItem>
+                <FluentNavItem Href="studio/api-keys">API keys</FluentNavItem>
+                <FluentNavItem Href="studio/audit">Audit log</FluentNavItem>
+            }
+        </FluentNav>
+    </FluentLayoutItem>
+    <FluentLayoutItem Area="LayoutArea.Content" class="st-content">
+        <main id="main" class="st-main" data-interactive="@(RendererInfo.IsInteractive ? "true" : "false")">
+            @Body
+        </main>
+    </FluentLayoutItem>
+</FluentLayout>
+<FluentProviders />
+
+@code {
+    private (string Name, string Role)? _user;
+    private bool _administrator;
+    private bool _operator;
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        if (AuthenticationState is null)
+            return;
+        ClaimsPrincipal principal = (await AuthenticationState).User;
+        if (principal.Identity?.IsAuthenticated != true)
+        {
+            _user = null;
+            _administrator = false;
+            _operator = false;
+            return;
+        }
+        _user = (principal.Identity.Name ?? "signed in", principal.FindFirstValue(ClaimTypes.Role) ?? "no role");
+        _administrator = (await Authorisation.AuthorizeAsync(principal, LeanCorpusSecurityServiceCollectionExtensions.AdministratorPolicy)).Succeeded;
+        _operator = (await Authorisation.AuthorizeAsync(principal, LeanCorpusSecurityServiceCollectionExtensions.OperatorPolicy)).Succeeded;
+    }
+
+    private async Task SwitchThemeAsync() => await Theme.SwitchThemeAsync();
+}

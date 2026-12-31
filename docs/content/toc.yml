@@ -221,6 +221,12 @@
           href: server/07-persistence-and-security.md
         - name: Operational limits
           href: server/08-operational-limits.md
+        - name: Operations, backups and aliases
+          href: server/09-operations-backups-and-aliases.md
+        - name: Telemetry
+          href: server/10-telemetry.md
+        - name: Errors
+          href: server/11-errors.md
         - name: Orchard Core search provider
           href: server/orchard-core-search-provider.md
 - name: Reference
@@ -240,6 +246,8 @@
           href: reference/upgrades.md
         - name: Native AOT and trimming
           href: reference/native-aot.md
+        - name: Generating a C ABI
+          href: reference/native-abi.md
         - name: Errors and recovery
           href: reference/errors-and-recovery.md
         - name: Security and data handling
@@ -310,12 +318,26 @@
           href: changelog/engine/3.1.1 - 2026-09-13.md
         - name: LeanCorpus.SourceGen
           href: changelog/sourcegen/1.2.0 - 2026-12-29.md
+        - name: LeanCorpus.Compression
+          href: changelog/compression/unreleased.md
         - name: Rowles.Text 2.1.2
           href: changelog/text/2.1.2 - 2026-12-29.md
+        - name: Language packs
+          items:
+            - name: LeanCorpus.Chinese
+              href: changelog/text/langs/zh/1.0.0 - 2026-12-04.md
+            - name: LeanCorpus.Japanese
+              href: changelog/text/langs/ja/1.0.0 - 2026-12-04.md
+            - name: LeanCorpus.Korean
+              href: changelog/text/langs/ko/1.0.0 - 2026-12-04.md
+            - name: LeanCorpus.SouthEastAsian
+              href: changelog/text/langs/sea/1.0.0 - 2026-12-04.md
         - name: LeanCorpus.DI
           href: changelog/di/1.0.0-preview.2 - 2026-12-29.md
         - name: LeanCorpus.Options
           href: changelog/options/1.0.0-preview.2 - 2026-12-25.md
+        - name: Rowles.NativeABI
+          href: changelog/native/unreleased.md
         - name: LeanCorpus.OrchardCore.Search
           href: changelog/orchard/1.0.0-preview.3 - 2026-12-30.md
         - name: Community Server

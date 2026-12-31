@@ -23,6 +23,11 @@
 
 
 :root {
+  --bs-font-monospace: "JetBrains Mono", ui-monospace, monospace;
+  --lc-control-bg: #3f3f5b;
+  --lc-control-text: #ffffff;
+  --lc-control-border: #8585ad;
+  --lc-control-accent: #3f3f5b;
   --lc-content-max: 94rem;
   --lc-reading-width: 84ch;
   --lc-radius: 1.1rem;
@@ -35,6 +40,10 @@ html[data-bs-theme="light"] {
 
 html[data-bs-theme="dark"] {
   color-scheme: dark;
+  --lc-control-bg: #3f3f5b;
+  --lc-control-text: #ffffff;
+  --lc-control-border: #8585ad;
+  --lc-control-accent: #b8b8df;
 }
 
 body {
@@ -542,6 +551,7 @@ body[data-layout="landing"] article table {
 
 .lc-feature-grid {
   display: grid;
+  align-items: start;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
   gap: 1rem;
   margin: 1.25rem 0 2rem;
@@ -558,11 +568,27 @@ body[data-layout="landing"] article table {
 }
 
 .lc-feature-card {
+  --bs-body-color: #ffffff;
+  --bs-heading-color: #ffffff;
+  --bs-emphasis-color: #ffffff;
+  --bs-secondary-color: #e0e0ec;
+  --bs-code-color: #f3b7d8;
+  --bs-link-color: #e0dfff;
+  --bs-link-color-rgb: 224, 223, 255;
+  --bs-link-hover-color: #ffffff;
+  --bs-link-hover-color-rgb: 255, 255, 255;
+  display: block;
+  flex-direction: column;
+  padding: 0;
+  color: #ffffff;
+  background: #3f3f5b;
+  border-color: #8585ad;
   transition: border-color .16s ease, transform .16s ease, box-shadow .16s ease;
 }
 
+/* Expanding cards keep their controls stationary under the pointer. */
 .lc-feature-card:hover {
-  transform: translateY(-2px);
+  transform: none;
   border-color: var(--bs-primary-border-subtle);
   box-shadow: var(--lc-shadow);
 }
@@ -654,10 +680,6 @@ body[data-layout="landing"] article table {
   }
 }
 
-:root {
-  --bs-font-monospace: "JetBrains Mono", ui-monospace, monospace;
-}
-
 #autocollapse .navbar-brand,
 body[data-layout="landing"] article h1,
 body[data-layout="landing"] article h2,
@@ -667,11 +689,6 @@ body[data-layout="landing"] article h3 {
 
 code, pre, kbd, samp {
   font-family: var(--bs-font-monospace);
-}
-
-.lc-feature-card {
-  display: flex;
-  flex-direction: column;
 }
 
 .lc-feature-card .lc-card-action {
@@ -923,19 +940,6 @@ html[data-bs-theme="dark"] .lc-feature-icon {
 .lc-install-status { display: block; font-size: .8rem; margin-top: .35rem; }
 .lc-install-status:empty { display: none; }
 
-:root {
-  --lc-control-bg: #3f3f5b;
-  --lc-control-text: #ffffff;
-  --lc-control-border: #8585ad;
-  --lc-control-accent: #3f3f5b;
-}
-html[data-bs-theme="dark"] {
-  --lc-control-bg: #3f3f5b;
-  --lc-control-text: #ffffff;
-  --lc-control-border: #8585ad;
-  --lc-control-accent: #b8b8df;
-}
-
 .lc-example-tab[aria-selected="true"] .lc-feature-icon {
   filter: invert(1);
 }
@@ -946,21 +950,6 @@ html[data-bs-theme="dark"] {
   outline-color: #ffffff;
 }
 
-.lc-feature-card {
-  --bs-body-color: #ffffff;
-  --bs-heading-color: #ffffff;
-  --bs-emphasis-color: #ffffff;
-  --bs-secondary-color: #e0e0ec;
-  --bs-code-color: #f3b7d8;
-  --bs-link-color: #e0dfff;
-  --bs-link-color-rgb: 224, 223, 255;
-  --bs-link-hover-color: #ffffff;
-  --bs-link-hover-color-rgb: 255, 255, 255;
-  color: #ffffff;
-  background: #3f3f5b;
-  border-color: #8585ad;
-}
-
 .lc-feature-card .lc-feature-icon {
   filter: invert(1);
 }
@@ -968,12 +957,11 @@ html[data-bs-theme="dark"] {
 .lc-feature-card .lc-button:hover,
 .lc-feature-card .lc-button:focus-visible {
   color: #ffffff;
+  text-decoration: underline;
   border-color: #ffffff;
   background: rgb(255 255 255 / 10%);
 }
 
-.lc-feature-grid { align-items: start; }
-.lc-feature-card { display: block; padding: 0; }
 .lc-card-summary { display: flex; align-items: center; gap: .8rem; padding: 1.25rem; list-style: none; cursor: pointer; }
 .lc-card-summary::-webkit-details-marker { display: none; }
 .lc-card-summary h3 { margin: 0; flex: 1; }
@@ -983,14 +971,6 @@ html[data-bs-theme="dark"] {
 .lc-card-body > :first-child { margin-top: 0; }
 .lc-card-summary:focus-visible { outline: 3px solid #ffffff; outline-offset: -5px; border-radius: var(--lc-radius); }
 .lc-feature-card .lc-button { color: #ffffff; border-color: #ffffff; background: rgb(255 255 255 / 10%); text-decoration: none; text-underline-offset: .18em; }
-
-.lc-feature-card .lc-button:hover,
-.lc-feature-card .lc-button:focus-visible {
-  text-decoration: underline;
-}
-
-/* Expanding cards keep their controls stationary under the pointer. */
-.lc-feature-card:hover { transform: none; }
 
 .lc-project-badges p { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .lc-project-badges img { display: block; max-width: 100%; }

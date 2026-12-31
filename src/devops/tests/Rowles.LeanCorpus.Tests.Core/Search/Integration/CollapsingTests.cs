@@ -2,6 +2,7 @@ using Rowles.LeanCorpus.Search.Scoring;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
 using Rowles.LeanCorpus.Store;
+using Rowles.LeanCorpus.Tests.Shared.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Search;
 
@@ -28,7 +29,7 @@ public class CollapsingTests : IDisposable
 
     private void IndexArticles()
     {
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         // Multiple articles per category
         AddArticle(writer, "Cat Care 101", "pets", 0.9f);
@@ -78,7 +79,7 @@ public class CollapsingTests : IDisposable
         // The more often the word stands in a title of the same length, the higher the score.
         string[] titles = ["cat dog dog dog", "cat cat cat dog", "cat cat dog dog", "cat cat dog dog", "cat dog dog dog", "cat cat cat cat", "dog dog dog dog"];
         string[] categories = ["pets", "pets", "pets", "tech", "tech", "food", "none"];
-        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             for (int i = 0; i < titles.Length; i++)
                 AddArticle(writer, titles[i], categories[i], 1f);
@@ -133,7 +134,7 @@ public class CollapsingTests : IDisposable
     public void Collapse_SingleGroupField_ReturnsSingleResult()
     {
         // Index docs all with same category
-        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig());
+        using var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         for (int i = 0; i < 5; i++)
         {
             var doc = new LeanDocument();
@@ -159,7 +160,7 @@ public class CollapsingTests : IDisposable
     [Fact(DisplayName = "Collapse: Multi Valued Field Uses Minimum Value")]
     public void Collapse_MultiValuedField_UsesMinimumValue()
     {
-        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig()))
+        using (var writer = new IndexWriter(new MMapDirectory(_dir), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc1 = new LeanDocument();
             doc1.Add(new TextField("body", "common"));

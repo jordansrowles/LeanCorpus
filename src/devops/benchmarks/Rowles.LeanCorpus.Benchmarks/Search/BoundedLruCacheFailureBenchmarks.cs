@@ -24,7 +24,7 @@ public class BoundedLruCacheFailureBenchmarks
             static _ => { });
 
         var evicted = new BenchmarkState(throwOnDispose: true);
-        using (cache.Acquire("evicted", () => evicted)) { }
+        cache.Acquire("evicted", () => evicted).Dispose();
 
         var loaded = new BenchmarkState();
         try

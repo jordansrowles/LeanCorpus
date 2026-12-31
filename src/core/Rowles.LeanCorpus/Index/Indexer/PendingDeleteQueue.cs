@@ -58,6 +58,20 @@ internal sealed class PendingDeleteQueue
         _queries.Add(new QueryDelete(query, sequence, isSoftDelete));
     }
 
+    /// <summary>Adds everything in <paramref name="later"/>, whose deletes were all queued after the ones here.</summary>
+    internal void Append(PendingDeleteQueue later)
+    {
+        foreach (var term in later._ordered)
+        {
+            if (term.HardSequence > 0)
+                Queue(term.FieldOrdinal, term.TermUtf8, term.FieldPrefixUtf8, isSoftDelete: false, term.HardSequence);
+            if (term.SoftSequence > 0)
+                Queue(term.FieldOrdinal, term.TermUtf8, term.FieldPrefixUtf8, isSoftDelete: true, term.SoftSequence);
+        }
+
+        _queries.AddRange(later._queries);
+    }
+
     /// <summary>
     /// Returns the ordered term list for <see cref="DeletionApplier"/>.
     /// Callers must not mutate the list or its elements.

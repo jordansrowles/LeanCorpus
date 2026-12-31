@@ -1,4 +1,6 @@
+using Rowles.LeanCorpus.Index.Indexer;
 using Rowles.LeanCorpus.Search.Scoring;
+using Rowles.LeanCorpus.Search.Searcher;
 
 namespace Rowles.LeanCorpus.Search.Aggregations;
 
@@ -25,7 +27,7 @@ public static class NumericAggregator
     /// <param name="requests">Aggregation requests to compute.</param>
     /// <param name="readers">Segment readers.</param>
     /// <param name="docBases">Per-segment document base offsets.</param>
-    /// <param name="totalDocCount">Total number of documents across all segments.</param>
+    /// <param name="totalDocCount">Not used.</param>
     public static AggregationResult[] Aggregate(
         ReadOnlySpan<int> matchingDocs,
         AggregationRequest[] requests,
@@ -33,7 +35,8 @@ public static class NumericAggregator
         int[] docBases,
         int totalDocCount)
     {
-        return AggregateCore(matchingDocs, requests, readers, docBases, totalDocCount);
+        RequireUsage(requests, readers);
+        return AggregateCore(matchingDocs, requests, readers, docBases);
     }
 
     /// <summary>
@@ -41,11 +44,11 @@ public static class NumericAggregator
     /// Avoids the intermediate <see cref="HashSet{T}"/> and <c>int[]</c> allocation
     /// that the <c>ReadOnlySpan&lt;int&gt;</c> overload requires callers to build.
     /// </summary>
-    /// <param name="matchingDocs">ScoreDocs from the search — doc IDs are extracted in-place.</param>
+    /// <param name="matchingDocs">ScoreDocs from the search. Doc IDs are extracted in place.</param>
     /// <param name="requests">Aggregation requests to compute.</param>
     /// <param name="readers">Segment readers.</param>
     /// <param name="docBases">Per-segment document base offsets.</param>
-    /// <param name="totalDocCount">Total number of documents across all segments.</param>
+    /// <param name="totalDocCount">Not used.</param>
     public static AggregationResult[] Aggregate(
         ReadOnlySpan<ScoreDoc> matchingDocs,
         AggregationRequest[] requests,
@@ -53,21 +56,43 @@ public static class NumericAggregator
         int[] docBases,
         int totalDocCount)
     {
+        RequireUsage(requests, readers);
         // Extract doc IDs onto the stack for the shared implementation.
         Span<int> docIds = stackalloc int[Math.Min(matchingDocs.Length, 4096)];
         if (matchingDocs.Length > docIds.Length)
         {
             // Fall back to heap allocation only for very large result sets.
             var rented = System.Buffers.ArrayPool<int>.Shared.Rent(matchingDocs.Length);
-            var heapSpan = rented.AsSpan(0, matchingDocs.Length);
-            ExtractDocIds(matchingDocs, heapSpan);
-            var result = AggregateCore(heapSpan, requests, readers, docBases, totalDocCount);
-            System.Buffers.ArrayPool<int>.Shared.Return(rented);
-            return result;
+            try
+            {
+                var heapSpan = rented.AsSpan(0, matchingDocs.Length);
+                ExtractDocIds(matchingDocs, heapSpan);
+                return AggregateCore(heapSpan, requests, readers, docBases);
+            }
+            finally
+            {
+                System.Buffers.ArrayPool<int>.Shared.Return(rented);
+            }
         }
 
         ExtractDocIds(matchingDocs, docIds);
-        return AggregateCore(docIds, requests, readers, docBases, totalDocCount);
+        return AggregateCore(docIds, requests, readers, docBases);
+    }
+
+    /// <summary>
+    /// Refuses a field written without Sort or Facet before any value is read, as the streaming
+    /// collector does (ADR060). Without either usage a multi-valued numeric field has no sorted-numeric
+    /// doc values, and the scalar fallback would silently keep only one value per document.
+    /// </summary>
+    private static void RequireUsage(AggregationRequest[] requests, IReadOnlyList<Index.Segment.SegmentReader> readers)
+    {
+        if (requests is null || readers is null)
+            return;
+        foreach (AggregationRequest request in requests)
+        {
+            if (request is not null)
+                FieldUsageGuard.Require(readers, request.Field, FieldUsage.Sort | FieldUsage.Facet, "aggregate");
+        }
     }
 
     private static void ExtractDocIds(ReadOnlySpan<ScoreDoc> scoreDocs, Span<int> docIds)
@@ -80,8 +105,7 @@ public static class NumericAggregator
         ReadOnlySpan<int> matchingDocs,
         AggregationRequest[] requests,
         IReadOnlyList<Index.Segment.SegmentReader> readers,
-        int[] docBases,
-        int totalDocCount)
+        int[] docBases)
     {
         var states = new INumericAggregationState[requests.Length];
 
@@ -100,7 +124,7 @@ public static class NumericAggregator
         var fieldIndexByName = new Dictionary<string, int>(StringComparer.Ordinal);
         var fieldNames = new List<string>();
         var fieldAccessors = new List<NumericFieldAccessor>();
-        var requestField = new int[requests.Length];
+        var requestsByField = new List<List<int>>();
         for (int r = 0; r < requests.Length; r++)
         {
             ArgumentNullException.ThrowIfNull(requests[r]);
@@ -110,9 +134,10 @@ public static class NumericAggregator
                 fieldIndex = fieldNames.Count;
                 fieldAccessors.Add(NumericFieldValues.ResolveFieldAccessor(requests[r].Field, readers));
                 fieldNames.Add(requests[r].Field);
+                requestsByField.Add([]);
                 fieldIndexByName.Add(requests[r].Field, fieldIndex);
             }
-            requestField[r] = fieldIndex;
+            requestsByField[fieldIndex].Add(r);
             states[r] = NumericAggregationStateFactory.Create(requests[r]);
         }
 
@@ -125,8 +150,6 @@ public static class NumericAggregator
         {
             int fieldCount = fieldNames.Count;
             var segmentAccessors = new Dictionary<int, NumericSegmentAccessor[]>();
-            var values = new NumericDocumentValues[fieldCount];
-            var hasValue = new bool[fieldCount];
             foreach (int globalDocId in matchingDocs)
             {
                 var (readerIdx, localDocId) = ResolveDoc(globalDocId, segments);
@@ -138,12 +161,11 @@ public static class NumericAggregator
                 }
 
                 for (int f = 0; f < fieldCount; f++)
-                    hasValue[f] = row[f].TryRead(reader, fieldNames[f], localDocId, fieldAccessors[f], out values[f]);
-                for (int r = 0; r < requests.Length; r++)
                 {
-                    int f = requestField[r];
-                    if (hasValue[f])
-                        states[r].Collect(values[f]);
+                    if (!row[f].TryRead(reader, fieldNames[f], localDocId, fieldAccessors[f], out var values))
+                        continue;
+                    foreach (int request in requestsByField[f])
+                        states[request].Collect(values);
                 }
             }
         }

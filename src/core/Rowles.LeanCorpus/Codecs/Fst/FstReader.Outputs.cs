@@ -65,7 +65,7 @@ public sealed partial class FstReader
                     if (arc.HasTarget)
                     {
                         long childAddr = EarlierNode(arc.Target, nodeAddr);
-                        if (TryGetFinalOutput(nodes, childAddr, out long childFinal) && automaton.IsAccept(nextState))
+                        if (automaton.IsAccept(nextState) && TryGetFinalOutput(nodes, childAddr, out long childFinal))
                             sink.Add(childOutput + childFinal);
                         if (automaton.IsSink(nextState))
                         {
@@ -584,14 +584,10 @@ public sealed partial class FstReader
         // Stream the suffix bytes through a reusable buffer and run a byte-wise Contains on each accept.
         var stack = new Stack<Frame>();
         var keyBuf = new byte[64];
-        int keyLen = 0;
 
-        if (TryGetFinalOutput(Nodes, nodeAddr, out long entryFinal))
-        {
-            // Empty suffix; matches only when needle itself is empty.
-            if (needle.Length == 0)
-                yield return accumulated + entryFinal;
-        }
+        // Empty suffix; matches only when needle itself is empty.
+        if (TryGetFinalOutput(Nodes, nodeAddr, out long entryFinal) && needle.Length == 0)
+            yield return accumulated + entryFinal;
 
         stack.Push(new Frame(nodeAddr, FirstRealArcOffset(Nodes, nodeAddr), accumulated, 0));
 
@@ -601,7 +597,6 @@ public sealed partial class FstReader
             if (frame.ArcCursor < 0)
             {
                 stack.Pop();
-                if (stack.Count > 0) keyLen = stack.Peek().KeyLengthBeforeArc;
                 continue;
             }
 
@@ -611,7 +606,7 @@ public sealed partial class FstReader
             stack.Push(new Frame(frame.NodeAddr, arc.IsLastArc ? -1 : pos, frame.AccumulatedOutput, frame.KeyLengthBeforeArc));
 
             long childOutput = frame.AccumulatedOutput + arc.Output;
-            keyLen = frame.KeyLengthBeforeArc;
+            int keyLen = frame.KeyLengthBeforeArc;
             EnsureKeyCapacity(ref keyBuf, keyLen + 1);
             keyBuf[keyLen] = arc.Label;
             int childKeyLen = keyLen + 1;
@@ -619,17 +614,14 @@ public sealed partial class FstReader
             if (arc.HasTarget)
             {
                 long childAddr = EarlierNode(arc.Target, frame.NodeAddr);
-                if (TryGetFinalOutput(Nodes, childAddr, out long childFinal))
-                {
-                    if (ContainsBytes(keyBuf.AsSpan(0, childKeyLen), needle))
-                        yield return childOutput + childFinal;
-                }
+                if (TryGetFinalOutput(Nodes, childAddr, out long childFinal)
+                    && ContainsBytes(keyBuf.AsSpan(0, childKeyLen), needle))
+                    yield return childOutput + childFinal;
 
                 int firstChildArc = FirstRealArcOffset(Nodes, childAddr);
                 if (firstChildArc >= 0)
                 {
                     stack.Push(new Frame(childAddr, firstChildArc, childOutput, childKeyLen));
-                    keyLen = childKeyLen;
                 }
             }
             else

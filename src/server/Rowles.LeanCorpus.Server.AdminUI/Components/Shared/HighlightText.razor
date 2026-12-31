@@ -1,0 +1,17 @@
+@* Renders a highlight fragment as encoded text with UI-created marks; see HighlightMarkers. *@
+@foreach ((string text, bool highlighted) in HighlightMarkers.Split(Fragment))
+{
+    if (highlighted)
+    {
+        <mark>@text</mark>
+    }
+    else
+    {
+        @text
+    }
+}
+
+@code {
+    /// <summary>A fragment returned with <see cref="HighlightMarkers"/> delimiters.</summary>
+    [Parameter] public string? Fragment { get; set; }
+}

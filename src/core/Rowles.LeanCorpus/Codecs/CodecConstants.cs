@@ -16,7 +16,7 @@ internal static class CodecConstants
     // v1 -> v2 bumps for streaming trailer: all DocValues, field lengths, Int64 variants.
     // v2 -> v3 keeps missing-value placeholders out of the sorted DocValues term table.
     public const byte TermDictionaryVersion = 1;
-    public const byte PostingsVersion = 4;
+    public const byte PostingsVersion = 5;
     public const byte NormsVersion = 3;
     public const byte VectorVersion = 2;
     public const byte QuantisedVectorVersion = 3;

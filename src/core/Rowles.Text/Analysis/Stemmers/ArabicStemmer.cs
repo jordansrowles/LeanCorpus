@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Analysis.Stemmers.Snowball;
 
 namespace Rowles.LeanCorpus.Analysis.Stemmers;
@@ -9,7 +10,7 @@ namespace Rowles.LeanCorpus.Analysis.Stemmers;
 /// It does not perform root extraction.
 /// </summary>
 /// <remarks>Holds no mutable state and is safe to share between threads.</remarks>
-public sealed class ArabicStemmer : IShareableSpanStemmer
+public sealed class ArabicStemmer : IShareableSpanStemmer, ITermNormaliser
 {
     /// <summary>Convenience overload returning a stemmed string.</summary>
     public string Stem(string word) => SnowballPort.Stem(SnowballAlgorithm.Arabic, word);
@@ -17,4 +18,11 @@ public sealed class ArabicStemmer : IShareableSpanStemmer
     /// <inheritdoc/>
     public int Stem(ReadOnlySpan<char> word, Span<char> output)
         => SnowballPort.Stem(SnowballAlgorithm.Arabic, word, output);
+
+    /// <summary>Changes the letters of lower-cased text as <see cref="Stem(ReadOnlySpan{char}, Span{char})"/> does, and keeps its ending.</summary>
+    bool ITermNormaliser.TryNormalise(ReadOnlySpan<char> input, out string normalised)
+    {
+        normalised = StemmerLetters.Arabic(input);
+        return normalised.Length > 0;
+    }
 }

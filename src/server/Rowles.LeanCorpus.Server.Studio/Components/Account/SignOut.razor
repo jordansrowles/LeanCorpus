@@ -1,0 +1,21 @@
+@page "/studio/sign-out"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@layout AccountLayout
+@inject LeanCorpusUserService Users
+@inject NavigationManager Navigation
+
+<PageTitle>Sign out - LeanCorpus Studio</PageTitle>
+<h1>Sign out</h1>
+<form method="post" class="st-form" @formname="sign-out" @onsubmit="SignOutAsync" data-enhance="false">
+    <AntiforgeryToken />
+    <button type="submit" class="st-button st-button-primary">Sign out</button>
+</form>
+
+@code {
+    private async Task SignOutAsync()
+    {
+        await Users.SignOutAsync();
+        Navigation.NavigateTo(StudioAddresses.SignIn, forceLoad: true);
+    }
+}

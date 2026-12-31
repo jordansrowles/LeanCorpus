@@ -9,6 +9,7 @@ using Rowles.LeanCorpus.Search.Searcher;
 using Rowles.LeanCorpus.Search.Suggestions;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
+using Rowles.LeanCorpus.Tests.Core.Fixtures;
 
 namespace Rowles.LeanCorpus.Tests.Core.Search.Suggestions;
 
@@ -30,18 +31,42 @@ public sealed class SuggestionReferenceTests(TestDirectoryFixture fixture) : ICl
             string Word() => new([.. Enumerable.Range(0, random.Next(1, longest + 1)).Select(_ => (char)('a' + random.Next(letters)))]);
             var terms = Enumerable.Range(0, random.Next(1, 400)).Select(_ => Word()).Distinct().Select(term => (Term: term, DocFreq: random.Next(1, 6))).ToList();
             var index = SpellIndex.BuildFromTerms(terms);
+            string Swap(string word, int swaps)
+            {
+                char[] swapped = word.ToCharArray();
+                for (int i = 0; i < swaps && swapped.Length > 1; i++)
+                {
+                    int at = random.Next(1, swapped.Length);
+                    (swapped[at - 1], swapped[at]) = (swapped[at], swapped[at - 1]);
+                }
+
+                return new string(swapped);
+            }
+
             for (int i = 0; i < 30; i++)
             {
-                string query = random.Next(3) == 0 ? terms[random.Next(terms.Count)].Term : Word();
+                string query = random.Next(3) == 0 ? Swap(terms[random.Next(terms.Count)].Term, random.Next(1, 3)) : Word();
                 int edits = random.Next(0, 5), count = random.Next(4) == 0 ? int.MaxValue : random.Next(1, 8);
                 var expected = terms.Where(term => term.Term != query)
-                    .Select(term => (term.Term, Distance: LevenshteinDistance.Compute(query, term.Term), term.DocFreq))
+                    .Select(term => (term.Term, Distance: EditDistanceTable.Distance(query, term.Term), term.DocFreq))
                     .Where(term => term.Distance <= edits)
                     .OrderByDescending(static term => term.DocFreq / (1f + term.Distance)).ThenBy(static term => term.Distance)
                     .ThenBy(static term => term.Term, StringComparer.Ordinal).Take(count);
                 Assert.Equal(expected, index.Suggest(query, edits, count).Select(static found => (found.Term, found.EditDistance, found.DocFrequency)));
             }
         }
+    }
+
+    [Theory(DisplayName = "Spelling: two swapped letters are one edit, at the start, in the middle and at the end")]
+    [InlineData("hte", "the")]
+    [InlineData("libarry", "library")]
+    [InlineData("Oxfodr", "Oxford")]
+    [InlineData("图馆书", "图书馆")]
+    public void Spelling_SwappedLettersAreOneEdit(string query, string word)
+    {
+        var index = SpellIndex.BuildFromTerms([(word, 3), ("Aberystwyth", 1)]);
+        Assert.Equal([(word, 1)], index.Suggest(query, 1).Select(static found => (found.Term, found.EditDistance)));
+        Assert.Equal([(word, 1)], index.Suggest(query, 2).Select(static found => (found.Term, found.EditDistance)));
     }
 
     [Fact(DisplayName = "Spelling: long words, and edits without end, are compared as well")]

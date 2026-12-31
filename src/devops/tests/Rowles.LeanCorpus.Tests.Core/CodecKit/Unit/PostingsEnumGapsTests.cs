@@ -200,35 +200,16 @@ public sealed class PostingsEnumGapsTests : IDisposable
     private (string Path, long Offset) WritePostingsWithPositions(int[] first, int[] second)
     {
         var path = Path.Combine(_dir, Guid.NewGuid().ToString("N") + ".pos");
-        using var writer = new BinaryWriter(File.Create(path));
-        writer.Write(CodecConstants.PostingsVersion);
-        // The last block: two documents, the steps between their numbers, and each frequency less one.
-        writer.Write7BitEncodedInt(2);
-        writer.Write7BitEncodedInt(0);
-        writer.Write7BitEncodedInt(1);
-        writer.Write7BitEncodedInt(first.Length - 1);
-        writer.Write7BitEncodedInt(second.Length - 1);
-        long skipOffset = writer.BaseStream.Position;
-        writer.Write(0);
-        foreach (int[] positions in (int[][])[first, second])
-        {
-            writer.Write7BitEncodedInt(positions.Length);
-            int previous = 0;
-            foreach (int position in positions)
-            {
-                writer.Write7BitEncodedInt(position - previous);
-                previous = position;
-            }
-        }
-
-        long offset = writer.BaseStream.Position;
-        writer.Write((long)sizeof(byte));
-        writer.Write(2);
-        writer.Write(skipOffset);
-        writer.Write(true);
-        writer.Write(true);
-        writer.Write(false);
-        return (path, offset);
+        using var output = new IndexOutput(path);
+        using var scope = CodecFileHeader.BeginStreamingWrite(output, CodecConstants.PostingsVersion);
+        var encoder = new PostingsTermEncoder(output);
+        encoder.StartTerm(hasFreqs: true, hasPositions: true, hasPayloads: false);
+        encoder.AddPosting(0, first.Length, norm: 0, first.Length);
+        encoder.AddPosting(1, second.Length, norm: 0, second.Length);
+        encoder.FinishDocuments();
+        encoder.WritePositions(first);
+        encoder.WritePositions(second);
+        return (path, encoder.FinishTerm());
     }
 
     /// <summary>The first three are 2 once, 5 twice and 9 three times.</summary>
@@ -243,19 +224,11 @@ public sealed class PostingsEnumGapsTests : IDisposable
         {
             using var _scope = CodecFileHeader.BeginStreamingWrite(output, CodecConstants.PostingsVersion);
 
-            long bodyOffset = output.Position;
-            using var blockWriter = new BlockPostingsWriter(output);
-            blockWriter.StartTerm();
+            var encoder = new PostingsTermEncoder(output);
+            encoder.StartTerm(hasFreqs: true, hasPositions: false, hasPayloads: false);
             for (int i = 0; i < count; i++)
-                blockWriter.AddPosting(Posting(i).Document, Posting(i).Frequency);
-            var meta = blockWriter.FinishTerm();
-            offset = output.Position;
-            output.WriteInt64(bodyOffset);
-            output.WriteInt32(meta.DocFreq);
-            output.WriteInt64(meta.SkipOffset);
-            output.WriteBoolean(true);
-            output.WriteBoolean(false);
-            output.WriteBoolean(false);
+                encoder.AddPosting(Posting(i).Document, Posting(i).Frequency, 0, positionCount: 0);
+            offset = encoder.FinishTerm();
         }
 
         return (path, offset);

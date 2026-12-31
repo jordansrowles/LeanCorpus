@@ -1,0 +1,19 @@
+@page "/studio/aliases"
+@attribute [Authorize(Policy = LeanCorpusSecurityServiceCollectionExtensions.ViewerPolicy)]
+@inject ServerTools Tools
+
+<PageTitle>Aliases - LeanCorpus Studio</PageTitle>
+<div class="lc-admin">
+    <div class="lc-page-header">
+        <h1>Aliases</h1>
+    </div>
+    <p class="lc-note">An alias is a second name for an index. Point searches at an alias, then move it to a rebuilt index without changing clients.</p>
+    <Workbench Actions="_actions" Heading="Alias actions" Name="aliases" />
+</div>
+
+@code {
+    private IReadOnlyList<WorkbenchAction> _actions = [];
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => _actions = Tools.Aliases();
+}

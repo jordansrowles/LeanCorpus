@@ -262,6 +262,57 @@ public sealed class IndexStatsPersistenceTests : IDisposable
     /// <summary>
     /// Verifies a corrupt field-length frame fails structurally and a repaired frame can be read by the same reader.
     /// </summary>
+    [Theory(DisplayName = "Statistics: Exact values count each document that has the field, however many values it has")]
+    [InlineData(1, 60)]
+    [InlineData(2, 700)]
+    [InlineData(3, 700)]
+    public void Statistics_OfExactValues_CountDocumentsWithTheField(int seed, int documents)
+    {
+        var random = new Random(seed); // NOSONAR: S2245, repeatable test data.
+        // The name of the first field is the start of the second. Few documents have the first, and all but the last the third.
+        var added = Enumerable.Range(0, documents).Select(i => new Dictionary<string, string[]>
+        {
+            ["town"] = [.. Enumerable.Range(0, random.Next(6) == 0 ? random.Next(1, 4) : 0).Select(_ => "t" + random.Next(300))],
+            ["towns"] = random.Next(2) == 0 ? ["t" + random.Next(300), "same"] : [],
+            ["country"] = i < documents - 1 ? ["GB"] : [],
+        }).ToArray();
+
+        var directory = new MMapDirectory(_dir);
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance });
+        for (int i = 0; i < documents; i++)
+        {
+            var document = new LeanDocument();
+            document.Add(new StringField("id", i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            foreach (var (field, values) in added[i])
+            {
+                foreach (string value in values)
+                    document.Add(new StringField(field, value));
+            }
+
+            writer.AddDocument(document);
+            if (i == documents / 3)
+                writer.Commit();
+        }
+
+        writer.Commit();
+        AssertCounts(added);
+        writer.DeleteDocuments(new TermQuery("id", "3"));
+        writer.DeleteDocuments(new TermQuery("town", "t7"));
+        writer.Commit();
+        var kept = added.Where((document, i) => i != 3 && !document["town"].Contains("t7")).ToArray();
+        AssertCounts(kept);
+        writer.ForceMerge(1);
+        AssertCounts(kept);
+
+        void AssertCounts(Dictionary<string, string[]>[] expected)
+        {
+            using var searcher = new IndexSearcher(directory);
+            Assert.Equal(expected.Length, searcher.Stats.GetFieldDocCount("id"));
+            foreach (string field in (string[])["town", "towns", "country"])
+                Assert.Equal(expected.Count(document => document[field].Length > 0), searcher.Stats.GetFieldDocCount(field));
+        }
+    }
+
     [Fact(DisplayName = "Segment Reader: Corrupt Field Lengths Can Be Retried")]
     public void SegmentReader_CorruptFieldLengthsCanBeRetried()
     {

@@ -19,10 +19,12 @@ try
             throw new InvalidDataException($"Fixture hash changed: {path}");
     }
     var configuration = RuntimeAttestation.Observe(input.RuntimeConfig);
-    var result = input.Scenario == "V02" ? HistoricalVectorWorkload.Run(input)
-        : input.Scenario.StartsWith('V')
-        ? VectorWorkload.Run(input)
-        : await GcWorkload.RunAsync(input);
+    var result = input.Scenario switch
+    {
+        "V02" => HistoricalVectorWorkload.Run(input),
+        var scenario when scenario.StartsWith('V') => VectorWorkload.Run(input),
+        _ => await GcWorkload.RunAsync(input)
+    };
     var evidence = new LabEvidence
     {
         SchemaVersion = 1, RunId = input.RunId, Scenario = input.Scenario, Profile = input.Profile,

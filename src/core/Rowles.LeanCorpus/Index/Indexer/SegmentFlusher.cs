@@ -1,4 +1,4 @@
-﻿using System.Buffers;
+using System.Buffers;
 using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Codecs.ShapeDocValues;
 using Rowles.LeanCorpus.Codecs.Fst;
@@ -6,6 +6,7 @@ using Rowles.LeanCorpus.Codecs.Vectors;
 using Rowles.LeanCorpus.Codecs.Bkd;
 using Rowles.LeanCorpus.Codecs.TermVectors;
 using Rowles.LeanCorpus.Codecs.TermDictionary;
+using Rowles.LeanCorpus.Index.Indexer.Columns;
 using Rowles.LeanCorpus.Store;
 namespace Rowles.LeanCorpus.Index.Indexer;
 
@@ -21,8 +22,6 @@ internal static partial class SegmentFlusher
         string directoryPath,
         string segId,
         int commitGeneration,
-        long flushSeqNoStart,
-        long nextSequenceNumber,
         int minDocsForHnsw,
         out int[]? inversePerm,
         out TimeSpan elapsed)
@@ -62,15 +61,12 @@ internal static partial class SegmentFlusher
             PositionContract = SegmentInfo.CurrentPositionContract,
             MarksEveryBlock = true,
             FieldNames = fieldNames,
+            FieldUsages = source.FieldUsages,
             SpatialFields = source.SpatialFieldKinds
                 .OrderBy(static pair => pair.Key, StringComparer.Ordinal)
                 .Select(static pair => new SpatialFieldInfo { FieldName = pair.Key, Kind = pair.Value })
                 .ToList(),
             IndexSortFields = config.IndexSort?.SerialisedFields,
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-            MinSequenceNumber = config.TrackSequenceNumbers ? flushSeqNoStart : null,
-            MaxSequenceNumber = config.TrackSequenceNumbers ? nextSequenceNumber - 1 : null
-#pragma warning restore CS0618
         };
 
         // Norms and field lengths (computed before postings so impact metadata can carry norms).
@@ -162,11 +158,7 @@ internal static partial class SegmentFlusher
             source.StoredDocStarts, source.StoredFieldIds, source.StoredValues, source.StoredFieldIdToName,
             config.StoredFieldBlockSize, config.CompressionPolicy, config.CodecCatalog);
 
-        // Numeric field index
-        WriteNumericIndex(source.NumericIndex, basePath + ".num");
-
-        // 64-bit integer field index
-        WriteInt64Index(source.Int64Index, basePath + ".numl");
+        NumericColumnWriter.Write(source, basePath, docCount, config.BKDMaxLeafSize);
 
         // Vectors
         if (source.Vectors.Count > 0)
@@ -245,75 +237,7 @@ internal static partial class SegmentFlusher
             }
         }
 
-        // DocValues
-        if (source.NumericDocValues.Count > 0)
-        {
-            // Only documents that wrote doc values for the field are present. A document that indexed the
-            // field without doc values reads as missing, not as zero.
-            NumericDocValuesWriter.Write(basePath + ".dvn", DenseColumns(source.NumericDocValues, docCount), docCount,
-                PresentDocuments(source.NumericDocValues.Keys, source.SortedNumericDocValues));
-        }
-
-        if (source.Int64DocValues.Count > 0)
-        {
-            Int64DocValuesWriter.Write(basePath + ".dvnl", DenseColumns(source.Int64DocValues, docCount), docCount,
-                PresentDocuments(source.Int64DocValues.Keys, source.Int64SortedDocValues));
-        }
-
-        if (source.SortedDocValues.Count > 0)
-            SortedDocValuesWriter.Write(basePath + ".dvs", DenseColumns(source.SortedDocValues, docCount), docCount);
-
-        if (source.SortedSetDocValues.Count > 0)
-            SortedSetDocValuesWriter.Write(basePath + ".dss", DenseMultiValueColumns(source.SortedSetDocValues, docCount), docCount);
-
-        if (source.SortedNumericDocValues.Count > 0)
-            SortedNumericDocValuesWriter.Write(basePath + ".dsn", DenseMultiValueColumns(source.SortedNumericDocValues, docCount), docCount);
-
-        if (source.Int64SortedDocValues.Count > 0)
-            Int64SortedNumericDocValuesWriter.Write(basePath + ".dsnl", DenseMultiValueColumns(source.Int64SortedDocValues, docCount), docCount);
-
-        if (source.BinaryDocValues.Count > 0)
-            BinaryDocValuesWriter.Write(basePath + ".dvb", DenseMultiValueColumns(source.BinaryDocValues, docCount), docCount);
-
-        // BKD tree
-        if (source.NumericIndex.Count > 0)
-        {
-            var bkdData = new Dictionary<string, List<(double Value, int DocId)>>(source.NumericIndex.Count, StringComparer.Ordinal);
-            foreach (var (field, docMap) in source.NumericIndex)
-            {
-                var points = new List<(double Value, int DocId)>(docMap.Count);
-                foreach (var (docId, value) in docMap)
-                {
-                    if (docId < docCount)
-                        points.Add((value, docId));
-                }
-                if (points.Count > 0)
-                    bkdData[field] = points;
-            }
-            AddCompanionPoints(source.NumericExtraPoints, bkdData, docCount);
-            if (bkdData.Count > 0)
-                BKDWriter.Write(basePath + ".bkd", bkdData, config.BKDMaxLeafSize);
-        }
-
-        // 64-bit integer BKD tree
-        if (source.Int64Index.Count > 0)
-        {
-            var int64BkdData = new Dictionary<string, List<(long Value, int DocId)>>(source.Int64Index.Count, StringComparer.Ordinal);
-            foreach (var (field, docMap) in source.Int64Index)
-            {
-                var points = new List<(long Value, int DocId)>(docMap.Count);
-                foreach (var (docId, value) in docMap)
-                {
-                    if (docId < docCount)
-                        points.Add((value, docId));
-                }
-                if (points.Count > 0)
-                    int64BkdData[field] = points;
-            }
-            AddCompanionPoints(source.Int64ExtraPoints, int64BkdData, docCount);
-            if (int64BkdData.Count > 0)
-                Int64BKDWriter.Write(basePath + ".bkdl", int64BkdData, config.BKDMaxLeafSize);
-        }
+        WriteDocValues(source, basePath, docCount);
 
         if (source.PackedBkdFields.Count > 0)
         {
@@ -330,6 +254,18 @@ internal static partial class SegmentFlusher
         config.Metrics.RecordFlush(flushSw.Elapsed);
         elapsed = flushSw.Elapsed;
         return segInfo;
+    }
+
+    private static void WriteDocValues(DwptFlushSnapshot source, string basePath, int docCount)
+    {
+        if (source.SortedDocValues.Count > 0)
+            SortedDocValuesWriter.Write(basePath + ".dvs", DenseColumns(source.SortedDocValues, docCount), docCount);
+
+        if (source.SortedSetDocValues.Count > 0)
+            SortedSetDocValuesWriter.Write(basePath + ".dss", DenseMultiValueColumns(source.SortedSetDocValues, docCount), docCount);
+
+        if (source.BinaryDocValues.Count > 0)
+            BinaryDocValuesWriter.Write(basePath + ".dvb", DenseMultiValueColumns(source.BinaryDocValues, docCount), docCount);
     }
 
     private sealed class TermVectorCollector
@@ -406,12 +342,10 @@ internal static partial class SegmentFlusher
         string directoryPath,
         int ordinal,
         int commitGeneration,
-        long seqStart,
-        long seqEnd,
         Diagnostics.CompoundPackAccumulator? packStatistics = null,
         Diagnostics.IStoreCheckpointSink? checkpoints = null)
         => FlushFromSnapshot(snapshot, config, directoryPath, ordinal, commitGeneration,
-            seqStart, seqEnd, out _, packStatistics, checkpoints);
+            out _, packStatistics, checkpoints);
 
     /// <summary>
     /// Writes a segment from a detached snapshot and returns, through <c>inversePerm</c>, the
@@ -424,15 +358,13 @@ internal static partial class SegmentFlusher
         string directoryPath,
         int ordinal,
         int commitGeneration,
-        long seqStart,
-        long seqEnd,
         out int[]? inversePerm,
         Diagnostics.CompoundPackAccumulator? packStatistics = null,
         Diagnostics.IStoreCheckpointSink? checkpoints = null)
     {
         var segId = $"seg_{ordinal}";
         var segInfo = FlushCore(snapshot, config, directoryPath, segId,
-            commitGeneration, seqStart, seqEnd, minDocsForHnsw: 0, out inversePerm, out TimeSpan elapsed);
+            commitGeneration, minDocsForHnsw: 0, out inversePerm, out TimeSpan elapsed);
 
         var basePath = Path.Combine(directoryPath, segId);
 
@@ -512,7 +444,7 @@ internal static partial class SegmentFlusher
     }
 
     /// <summary>Writes the earlier values of repeated numeric fields under their companion entries (ADR065).</summary>
-    private static void AddCompanionPoints<T>(
+    internal static void AddCompanionPoints<T>(
         Dictionary<string, List<(int DocId, T Value)>> extras,
         Dictionary<string, List<(T Value, int DocId)>> bkdData,
         int docCount)
@@ -553,19 +485,6 @@ internal static partial class SegmentFlusher
                     values[docId] = docValues;
             }
         });
-    }
-
-    private static Dictionary<string, IReadOnlyCollection<int>> PresentDocuments<T>(
-        IEnumerable<string> fields, Dictionary<string, Dictionary<int, List<T>>> withDocValues)
-    {
-        var present = new Dictionary<string, IReadOnlyCollection<int>>(StringComparer.Ordinal);
-        foreach (string field in fields)
-        {
-            if (withDocValues.TryGetValue(field, out var documents))
-                present[field] = documents.Keys;
-        }
-
-        return present;
     }
 
     /// <summary>
@@ -614,15 +533,4 @@ internal static partial class SegmentFlusher
         }
     }
 
-    private static void WriteNumericIndex(Dictionary<string, Dictionary<int, double>> numericIndex, string filePath)
-    {
-        if (numericIndex.Count == 0) return;
-        NumericIndexCodec.WriteDouble(filePath, numericIndex);
-    }
-
-    private static void WriteInt64Index(Dictionary<string, Dictionary<int, long>> int64Index, string filePath)
-    {
-        if (int64Index.Count == 0) return;
-        NumericIndexCodec.WriteInt64(filePath, int64Index);
-    }
 }

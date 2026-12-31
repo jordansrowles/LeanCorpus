@@ -9,6 +9,7 @@ using Rowles.LeanCorpus.Codecs.CodecKit;
 using Rowles.LeanCorpus.Codecs.CodecKit.Formats;
 using Rowles.LeanCorpus.Store;
 using Rowles.LeanCorpus.Tests.Shared.Fixtures;
+using static Rowles.LeanCorpus.Tests.Core.Fixtures.EditDistanceTable;
 namespace Rowles.LeanCorpus.Tests.Core.Codecs;
 
 /// <summary>
@@ -234,7 +235,7 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
     #region Fuzzy matching
 
     [Fact(DisplayName = "Fuzzy Matches: Finds Within Edit Distance")]
-    public void FuzzyMatches_FindsWithinEditDistance()
+    public void FuzzyMatches_FindsWithinDistance()
     {
         var path = DicPath("fuzzy");
         var terms = new List<string>
@@ -322,29 +323,11 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
         foreach (string query in new[] { "search", "hello", "abc" })
         {
-            var expected = sorted.Select(term => (Term: term, Offset: offsets[term], Distance: EditDistance(query, term[5..])))
+            var expected = sorted.Select(term => (Term: term, Offset: offsets[term], Distance: Distance(query, term[5..])))
                 .Where(static match => match.Distance <= 2)
                 .OrderBy(static match => match.Term, StringComparer.Ordinal);
             var matches = reader.GetFuzzyMatches("body\0", query.AsSpan(), 2, int.MaxValue, useCache: false, beforeFstIntersection: null);
             Assert.Equal(expected, matches.OrderBy(static match => match.Term, StringComparer.Ordinal));
-        }
-
-        static int EditDistance(string a, string b)
-        {
-            var row = Enumerable.Range(0, b.Length + 1).ToArray();
-            for (int i = 1; i <= a.Length; i++)
-            {
-                int diagonal = row[0];
-                row[0] = i;
-                for (int j = 1; j <= b.Length; j++)
-                {
-                    int above = row[j];
-                    row[j] = Math.Min(Math.Min(above, row[j - 1]) + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1));
-                    diagonal = above;
-                }
-            }
-
-            return row[^1];
         }
     }
 
@@ -575,37 +558,33 @@ public sealed class FSTDictionaryTests : IClassFixture<TestDirectoryFixture>
 
     #region Fuzzy matching outside ASCII
 
-    /// <summary>
-    /// Verifies that a non-ASCII query term routes through GetFuzzyMatchesFallback.
-    /// </summary>
-    [Fact(DisplayName = "Fuzzy Matches: Non-ASCII Query Uses Byte Levenshtein")]
-    public void FuzzyMatches_NonAsciiQuery_UsesByteLevenshtein()
+    [Fact(DisplayName = "Fuzzy Matches: One missing Chinese character is one edit")]
+    public void FuzzyMatches_OneMissingChineseCharacter_IsOneEdit()
     {
-        // Distance is reported in UTF-8 bytes under the FST-backed v3 reader (byte-level
-        // Levenshtein DFA). For ASCII queries this is identical to char-level; for
-        // multi-byte queries it differs. Here "日本" (6 UTF-8 bytes) is 3 byte-deletions
-        // away from "日本語" (9 UTF-8 bytes), so it is not reachable at maxEdits=1.
         var path = DicPath("fuzzy_noascii");
-        var terms = new List<string>
-        {
-            "body\0english",
-            "body\0日本",
-            "body\0日本語",
-        };
-        terms.Sort(StringComparer.Ordinal);
-        var offsets = new Dictionary<string, long>();
-        for (int i = 0; i < terms.Count; i++) offsets[terms[i]] = i * 10L;
-
-        WriteDictionary(path, terms, offsets);
+        List<string> terms = ["body\0english", "body\0日", "body\0日本", "body\0日本語"];
+        WriteDictionary(path, terms, new Dictionary<string, long> { [terms[0]] = 0, [terms[1]] = 10, [terms[2]] = 20, [terms[3]] = 30 });
         using var reader = TermDictionaryReader.Open(path);
 
-        var matches = reader.GetFuzzyMatches("body\0", "日本語".AsSpan(), 1);
+        Assert.Equal([("body\0日本", 20, 1), ("body\0日本語", 30, 0)], reader.GetFuzzyMatches("body\0", "日本語".AsSpan(), 1));
+        Assert.Equal([("body\0日", 10, 2), ("body\0日本", 20, 1), ("body\0日本語", 30, 0)], reader.GetFuzzyMatches("body\0", "日本語".AsSpan(), 2));
+    }
 
-        Assert.Contains(matches, m => m.Term == "body\0日本語" && m.Distance == 0);
-        Assert.DoesNotContain(matches, m => m.Term == "body\0english");
+    [Fact(DisplayName = "Fuzzy Matches: Dead branches and branches that cannot beat the kept words are passed over")]
+    public void FuzzyMatches_KeepsTheNearestWordsInOrder()
+    {
+        var path = DicPath("fuzzy_nearest");
+        List<string> terms = ["body\0aat", "body\0bat", "body\0cat", "body\0catt", "body\0cot", "body\0zzz"];
+        WriteDictionary(path, terms, terms.Select(static (term, i) => (term, i)).ToDictionary(static pair => pair.term, static pair => (long)pair.i));
+        using var reader = TermDictionaryReader.Open(path);
 
-        var widerMatches = reader.GetFuzzyMatches("body\0", "日本語".AsSpan(), 3);
-        Assert.Contains(widerMatches, m => m.Term == "body\0日本" && m.Distance == 3);
+        string[] Kept(int limit) => [.. reader.GetFuzzyMatches("body\0", "cat".AsSpan(), 1, limit, useCache: false).Select(static match => $"{match.Term[5..]} {match.Offset} {match.Distance}")];
+        Assert.Empty(Kept(0));
+        Assert.Equal(["cat 2 0"], Kept(1));
+        Assert.Equal(["aat 0 1", "cat 2 0"], Kept(2));
+        Assert.Equal(["aat 0 1", "bat 1 1", "cat 2 0"], Kept(3));
+        Assert.Equal(["aat 0 1", "bat 1 1", "cat 2 0", "catt 3 1", "cot 4 1"], Kept(5));
+        Assert.Equal(Kept(5), Kept(100));
     }
 
     #endregion

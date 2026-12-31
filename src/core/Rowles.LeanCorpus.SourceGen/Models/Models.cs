@@ -55,7 +55,8 @@ internal sealed record FieldModel(
     bool IsIndexed,
     bool IsRequired,
     bool IsNullable,
-    bool CanAssignFromGeneratedCode);
+    bool CanAssignFromGeneratedCode,
+    int Usage = 0);
 
 internal sealed record DocumentModel(
     string TypeName,

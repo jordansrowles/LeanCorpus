@@ -102,7 +102,7 @@ public sealed class DateHistogramFacetTests : IClassFixture<TestDirectoryFixture
     }
 
     private static IndexWriter CreateWriter(string path)
-        => new(new MMapDirectory(path), new IndexWriterConfig { MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance });
+        => new(new MMapDirectory(path), new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 1, MergePolicy = NoMergePolicy.Instance });
 
     private static void AddDocument(IndexWriter writer, string id, params DateTimeOffset[] values)
     {

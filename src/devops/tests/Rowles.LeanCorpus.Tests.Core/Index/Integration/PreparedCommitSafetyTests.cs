@@ -254,14 +254,18 @@ public sealed class PreparedCommitSafetyTests : IDisposable
     {
         string source = NewPath();
         using (var directory = new MMapDirectory(source))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = false, MergePolicy = NoMergePolicy.Instance, DeletionPolicy = new KeepLastNCommitsPolicy(2) }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig
+        {
+            UseCompoundFile = false, MergePolicy = NoMergePolicy.Instance, DeletionPolicy = new KeepLastNCommitsPolicy(2),
+            Schema = FieldUsageSchemas.SortAndFacet
+        }))
         {
             writer.AddDocument(Book("first"));
             writer.Commit();
             var document = Book("second");
             document.Add(new NumericField("price", 3.5));
             document.Add(new Int64Field("pages", 320));
-            document.Add(new StringField("shelf", "history", stored: false, boost: 1f, StringDocValues.Sorted));
+            document.Add(new StringField("shelf", "history", stored: false));
             document.Add(new BinaryField("cover", new byte[] { 1, 2 }));
             writer.AddDocument(document);
             writer.Commit();

@@ -172,6 +172,37 @@ public sealed class AdrIndexGeneratorRepositoryTests
         Assert.Equal(historical, File.ReadAllText(Path.Combine(source, historicalName)));
     }
 
+    [Theory]
+    [InlineData("depends-on: [ADR001]", "cannot refer to itself")]
+    [InlineData("extends: [ADR002]", "references missing ADR")]
+    [InlineData("status: Accepted", "declares 'status' more than once")]
+    [InlineData("superseded-by: [ADR002]", "disagrees with incoming")]
+    [InlineData("last-updated: 2026-02-02", "must match its most recent Changes row")]
+    public void RejectsInvalidDecisionBeforeWritingTheIndex(string metadata, string expected)
+    {
+        using var directory = new TemporaryDirectory();
+        var output = Path.Combine(directory.Path, "generated", "index.md");
+        File.WriteAllText(Path.Combine(directory.Path, "ADR001.md"), $"""
+            ---
+            adr: ADR001
+            title: "First decision"
+            date: 2026-01-01
+            status: Accepted
+            version-added: 4.0.0
+            summary: "Initial decision."
+            areas: [vectors]
+            {metadata}
+            ---
+            ## Changes
+            | 2026-01-01 | Accepted | First decision | abc1234 |
+            """);
+
+        var failure = Assert.Throws<InvalidDataException>(() => new AdrIndexGenerator().Generate(directory.Path, output));
+
+        Assert.Contains(expected, failure.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(output));
+    }
+
     [Fact(Explicit = true)]
     public void GeneratesIndexForTheCurrentRepositoryAdrGraph()
     {

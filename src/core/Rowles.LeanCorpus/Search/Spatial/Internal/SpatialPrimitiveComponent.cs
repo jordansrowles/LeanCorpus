@@ -8,7 +8,6 @@ internal abstract class SpatialPrimitiveComponent : ISpatialComponent2D
 {
     private readonly IReadOnlyList<ShapePrimitive> _primitives;
     private readonly bool _isGeo;
-    private readonly SpatialEnvelope[] _rectangles;
     private readonly SpatialEnvelope[] _envelopes;
     private readonly bool _hasExactRectangleBounds;
 
@@ -20,10 +19,9 @@ internal abstract class SpatialPrimitiveComponent : ISpatialComponent2D
         _primitives = primitives;
         _isGeo = isGeo;
         _hasExactRectangleBounds = rectangles is not null;
-        _rectangles = rectangles ?? [];
-        SpatialEnvelope[] envelopes = _rectangles.Length == 0
+        SpatialEnvelope[] envelopes = rectangles is null or { Length: 0 }
             ? primitives.Select(SpatialComponentBounds.ForPrimitive).ToArray()
-            : _rectangles;
+            : rectangles;
         _envelopes = isGeo ? SpatialComponentBounds.AddGeoSeamAliases(envelopes) : envelopes;
     }
 

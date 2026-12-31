@@ -74,21 +74,15 @@ internal static class TestOutcomeClassifier
             return TestExecutionOutcome.InfrastructureFailure;
         }
 
+        return ClassifyMtpResults(process, resultData, diagnosticPaths);
+    }
+
+    private static TestExecutionOutcome ClassifyMtpResults(
+        ProcessResult process, TestResultData? resultData, IReadOnlyList<string>? diagnosticPaths)
+    {
         if (resultData is null || !resultData.Exists || !resultData.Valid || resultData.Total < 0 || resultData.Tests.Count != resultData.Total)
         {
-            foreach (var path in diagnosticPaths ?? [])
-            {
-                var name = Path.GetFileName(path);
-                if (name.Contains("hang", StringComparison.OrdinalIgnoreCase))
-                {
-                    return TestExecutionOutcome.Hung;
-                }
-                if (name.Contains("crash", StringComparison.OrdinalIgnoreCase))
-                {
-                    return TestExecutionOutcome.Crashed;
-                }
-            }
-            return TestExecutionOutcome.Incomplete;
+            return ClassifyMissingResults(diagnosticPaths);
         }
 
         if (resultData.Total == 0)
@@ -112,6 +106,23 @@ internal static class TestOutcomeClassifier
             null => TestExecutionOutcome.Incomplete,
             _ => TestExecutionOutcome.InfrastructureFailure
         };
+    }
+
+    private static TestExecutionOutcome ClassifyMissingResults(IReadOnlyList<string>? diagnosticPaths)
+    {
+        foreach (var path in diagnosticPaths ?? [])
+        {
+            var name = Path.GetFileName(path);
+            if (name.Contains("hang", StringComparison.OrdinalIgnoreCase))
+            {
+                return TestExecutionOutcome.Hung;
+            }
+            if (name.Contains("crash", StringComparison.OrdinalIgnoreCase))
+            {
+                return TestExecutionOutcome.Crashed;
+            }
+        }
+        return TestExecutionOutcome.Incomplete;
     }
 
     private static bool IsCrashExitCode(int? exitCode)

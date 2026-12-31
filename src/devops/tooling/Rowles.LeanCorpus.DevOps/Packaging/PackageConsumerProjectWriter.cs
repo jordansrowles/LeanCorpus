@@ -43,16 +43,46 @@ internal static class PackageConsumerProjectWriter
         File.WriteAllText(projectPath, projectXml, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         File.WriteAllText(programPath, source, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
 
-        if (scenario.Kind == "studio")
+        if (scenario.Kind == "admin-ui")
         {
-            var pages = Path.Combine(scenarioDirectory, "Pages");
-            Directory.CreateDirectory(pages);
-            File.WriteAllText(Path.Combine(pages, "Consumer.cshtml"), "@page \"/razor-smoke\"\n<h1>Razor package consumer</h1>\n",
-                new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            // A host application's own components: an App with a router, and a page that renders the Admin UI.
+            var encoding = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+            File.WriteAllText(Path.Combine(scenarioDirectory, "App.razor"), AdminUiApp, encoding);
+            File.WriteAllText(Path.Combine(scenarioDirectory, "AdminPage.razor"), AdminUiPage, encoding);
         }
 
         return new PackageConsumerProjectFiles(projectPath, programPath);
     }
+
+    private const string AdminUiApp = """
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+            <meta charset="utf-8" />
+            <base href="/" />
+            <link rel="stylesheet" href="_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.bundle.scp.css" />
+            <link rel="stylesheet" href="_content/Rowles.LeanCorpus.Server.AdminUI/leancorpus-admin.css" />
+        </head>
+        <body>
+            <Microsoft.AspNetCore.Components.Routing.Router AppAssembly="typeof(App).Assembly">
+                <Found Context="route"><Microsoft.AspNetCore.Components.RouteView RouteData="route" /></Found>
+            </Microsoft.AspNetCore.Components.Routing.Router>
+            <script src="_framework/blazor.web.js"></script>
+        </body>
+        </html>
+
+        """;
+
+    private const string AdminUiPage = """
+        @page "/admin/search/{*Path}"
+
+        <Rowles.LeanCorpus.Server.AdminUI.LeanCorpusAdmin Path="@Path" />
+
+        @code {
+            [Microsoft.AspNetCore.Components.Parameter] public string? Path { get; set; }
+        }
+
+        """;
 
     private static string BuildPackageReferences(string repositoryRoot, ConsumerScenario scenario, PackageManifestIndex packageIndex)
     {
@@ -113,7 +143,7 @@ internal static class PackageConsumerProjectWriter
             return ReadEmbeddedAsset($"ConsumerSources.{scenario.Kind}.cs.txt");
         }
 
-        var codec = scenario.PackageId.Split('.').Last();
+        var codec = scenario.PackageId.Split('.')[^1];
         if (!packageIndex.Packages.TryGetValue(scenario.CorePackageId, out var core) || !packageIndex.Packages.TryGetValue(scenario.PackageId, out var optional))
         {
             throw new InvalidDataException($"Compression consumer is missing package manifest metadata for Core or {scenario.PackageId}.");

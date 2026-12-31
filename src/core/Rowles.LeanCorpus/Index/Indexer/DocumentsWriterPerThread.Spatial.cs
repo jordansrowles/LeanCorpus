@@ -133,7 +133,35 @@ internal sealed partial class DocumentsWriterPerThread
             Interlocked.Add(ref _shapeDocValuesAllocatedBytes, after - before);
     }
 
-    private void ValidateSpatialFieldKinds(LeanDocument doc)
+    /// <summary>Whether a field of the document has another kind in this buffer.</summary>
+    /// <param name="doc">The document to compare with the buffer.</param>
+    /// <param name="holdsAll">Whether the buffer already holds every spatial field of the document with its kind.</param>
+    internal bool HoldsOtherSpatialKind(LeanDocument doc, out bool holdsAll)
+    {
+        holdsAll = true;
+        IReadOnlyList<IField> fields = doc.Fields;
+        for (int i = 0; i < fields.Count; i++)
+        {
+            if (!TryGetSpatialKind(fields[i], out SpatialFieldKind kind))
+                continue;
+            if (!SpatialFieldKinds.TryGetValue(fields[i].Name, out SpatialFieldKind held))
+                holdsAll = false;
+            else if (held != kind)
+            {
+                holdsAll = false;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void EnsureBufferedSpatialKinds(LeanDocument doc)
+    {
+        if (HoldsOtherSpatialKind(doc, out _))
+            throw new InvalidOperationException("The buffer holds another kind of spatial value in a field of the document.");
+    }
+
+    private static void ValidateSpatialFieldKinds(LeanDocument doc)
     {
         for (int i = 0; i < doc.Fields.Count; i++)
         {
@@ -142,15 +170,12 @@ internal sealed partial class DocumentsWriterPerThread
                 continue;
 
             string fieldName = currentField.Name;
-            if (SpatialFieldKinds.TryGetValue(fieldName, out SpatialFieldKind registered) && registered != kind)
-                throw new InvalidOperationException($"Spatial field '{fieldName}' was registered as both '{registered}' and '{kind}'.");
-
             for (int j = 0; j < i; j++)
             {
                 if (doc.Fields[j].Name == fieldName
                     && TryGetSpatialKind(doc.Fields[j], out SpatialFieldKind earlierKind)
                     && earlierKind != kind)
-                    throw new InvalidOperationException($"Spatial field '{fieldName}' was registered as both '{earlierKind}' and '{kind}'.");
+                    throw new InvalidOperationException($"Spatial field '{fieldName}' has {earlierKind} and {kind} values in one document.");
             }
 
             if (TryGetShapeDocValues(currentField, out bool storeDocValues))
@@ -184,7 +209,7 @@ internal sealed partial class DocumentsWriterPerThread
         }
     }
 
-    private static bool TryGetSpatialKind(IField field, out SpatialFieldKind kind)
+    internal static bool TryGetSpatialKind(IField field, out SpatialFieldKind kind)
     {
         switch (field)
         {

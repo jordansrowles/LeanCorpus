@@ -16,12 +16,17 @@ public sealed class SortOnMissingValuesTests(TestDirectoryFixture fixture) : ICl
 {
     private const int Documents = 3_000;
 
-    private static IField Field(string kind, string name, int value, bool stored, bool column) => kind switch
+    private static IField Field(string kind, string name, int value, bool stored, bool column)
     {
-        "number" => new NumericField(name, value, stored, boost: 1, storeDocValues: column),
-        "long" => new Int64Field(name, value, stored, boost: 1, storeDocValues: column),
-        _ => new StringField(name, value.ToString("D3", System.Globalization.CultureInfo.InvariantCulture), stored, boost: 1, storeDocValues: column)
-    };
+        string text = value.ToString("D3", System.Globalization.CultureInfo.InvariantCulture);
+        return (kind, column) switch
+        {
+            (_, false) => new StoredField(name, text),
+            ("number", _) => new NumericField(name, value, stored),
+            ("long", _) => new Int64Field(name, value, stored),
+            _ => new StringField(name, text, stored),
+        };
+    }
 
     private static SortField Sort(string kind, string name, bool descending) => kind switch
     {
@@ -45,8 +50,8 @@ public sealed class SortOnMissingValuesTests(TestDirectoryFixture fixture) : ICl
             {
                 var document = new LeanDocument();
                 document.Add(new StringField("id", $"{i}"));
-                // The first segments never store the field, the next ones never have a column for it, the last mix all.
-                int way = i < 1_000 ? random.Next(2) * 2 : i < 2_000 ? random.Next(2) : random.Next(4);
+                // The first segments never store the field, the next ones have one document in its column, the last mix all.
+                int way = i < 1_000 ? random.Next(2) * 2 : i >= 2_000 ? random.Next(4) : i % 500 == 0 ? 2 : random.Next(2);
                 if (way != 0)
                 {
                     values[i] = random.Next(1, 400);
@@ -103,7 +108,7 @@ public sealed class SortOnMissingValuesTests(TestDirectoryFixture fixture) : ICl
     }
 
     private static IndexWriter NewWriter(MMapDirectory directory)
-        => new(directory, new IndexWriterConfig { DurableCommits = false, MergePolicy = NoMergePolicy.Instance });
+        => new(directory, new IndexWriterConfig { DurableCommits = false, MergePolicy = NoMergePolicy.Instance, Schema = FieldUsageSchemas.SortAndFacet });
 
     private MMapDirectory NewDirectory(string name)
     {

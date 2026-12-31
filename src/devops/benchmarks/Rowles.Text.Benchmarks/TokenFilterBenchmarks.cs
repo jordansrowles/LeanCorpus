@@ -37,7 +37,6 @@ public class TokenFilterBenchmarks
     private ISpanTokenFilter _filter = null!;
     private ISpanTokenFilter _reusedFilter = null!;
     private readonly CountingTokenSink _sink = new();
-    private ReplayTokenStream _luceneSource = null!;
     private Lucene.Net.Analysis.TokenStream _luceneReused = null!;
     private int _expectedCount;
 
@@ -70,8 +69,8 @@ public class TokenFilterBenchmarks
             throw new InvalidOperationException($"unique-mutating must remove one same-position duplicate per group; emitted {_expectedCount} of {Tokens}.");
 
         _reusedFilter = _filter.Clone();
-        _luceneSource = new ReplayTokenStream(_source);
-        _luceneReused = BuildLuceneFilter(_luceneSource);
+        var luceneSource = new ReplayTokenStream(_source);
+        _luceneReused = BuildLuceneFilter(luceneSource);
 
         // Run each reused path twice: the second pass must go through the reset path and match.
         for (int pass = 0; pass < 2; pass++)
@@ -79,8 +78,8 @@ public class TokenFilterBenchmarks
             LeanCorpus_Apply();
             LuceneNet_Apply();
         }
-        if (_luceneSource.ResetCount != 2)
-            throw new InvalidOperationException($"The reused Lucene.NET filter did not reset its source: {_luceneSource.ResetCount} resets.");
+        if (luceneSource.ResetCount != 2)
+            throw new InvalidOperationException($"The reused Lucene.NET filter did not reset its source: {luceneSource.ResetCount} resets.");
     }
 
     [GlobalCleanup]

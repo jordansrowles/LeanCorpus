@@ -26,7 +26,7 @@ public class FlushProfileTest(ITestOutputHelper output) : IDisposable
             if (Directory.Exists(p)) Directory.Delete(p, true);
     }
 
-    private (TimeSpan addTime, TimeSpan commitTime, int termCount) IndexNDocs(int n)
+    private (TimeSpan addTime, TimeSpan commitTime) IndexNDocs(int n)
     {
         var path = RepositoryTemporaryStorage.NewPath("tests", "leancorpus-flush-");
         Directory.CreateDirectory(path);
@@ -55,12 +55,11 @@ public class FlushProfileTest(ITestOutputHelper output) : IDisposable
         var commitTime = sw.Elapsed;
 
         // Verify correctness
-        var searcher = new IndexSearcher(dir);
+        using var searcher = new IndexSearcher(dir);
         var results = searcher.Search(new TermQuery("body", "search"), 10);
-        searcher.Dispose();
-        if (results.TotalHits == 0) throw new Exception("No results after indexing!");
+        Assert.Equal(n, results.TotalHits);
 
-        return (addTime, commitTime, n);
+        return (addTime, commitTime);
     }
 
     /// <summary>
@@ -77,7 +76,7 @@ public class FlushProfileTest(ITestOutputHelper output) : IDisposable
         // Warmup
         IndexNDocs(100);
 
-        var (addTime, commitTime, _) = IndexNDocs(n);
+        var (addTime, commitTime) = IndexNDocs(n);
         var total = addTime + commitTime;
 
         output.WriteLine($"N={n:N0}: Add={addTime.TotalMilliseconds:F1}ms, Commit={commitTime.TotalMilliseconds:F1}ms, Total={total.TotalMilliseconds:F1}ms");

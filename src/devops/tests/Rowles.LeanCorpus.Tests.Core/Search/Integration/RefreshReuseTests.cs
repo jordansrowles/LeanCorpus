@@ -28,7 +28,7 @@ public sealed class RefreshReuseTests(TestDirectoryFixture fixture) : IClassFixt
     public void UnchangedSegments_AreNotLoadedAgain(bool compound)
     {
         using var directory = NewDirectory();
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance, UseCompoundFile = compound });
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance, UseCompoundFile = compound });
         for (int id = 0; id < 3; id++)
         {
             writer.AddDocument(Document(id, "leeds york"));
@@ -68,51 +68,64 @@ public sealed class RefreshReuseTests(TestDirectoryFixture fixture) : IClassFixt
     {
         var random = new Random(seed); // NOSONAR: S2245, repeatable test data.
         using var directory = NewDirectory();
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = compound, MaxBufferedDocs = 6, MergePolicy = seed % 2 == 0 ? NoMergePolicy.Instance : new TieredMergePolicy() });
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, UseCompoundFile = compound, MaxBufferedDocs = 6, MergePolicy = seed % 2 == 0 ? NoMergePolicy.Instance : new TieredMergePolicy() });
         writer.AddDocument(Document(0, "leeds"));
         writer.Commit();
         using var manager = new SearcherManager(directory, Config(cachedSegments));
         var kept = new Queue<(IndexSearcher Searcher, string[] Answers)>();
         int next = 1;
-        for (int round = 0; round < 40; round++)
+        try
         {
-            for (int i = random.Next(1, 9); i > 0; i--)
+            for (int round = 0; round < 40; round++)
             {
-                switch (random.Next(6))
+                for (int i = random.Next(1, 9); i > 0; i--)
                 {
-                    case 0: writer.DeleteDocuments(new TermQuery("id", $"{random.Next(next)}")); break;
-                    case 1: writer.UpdateDocument("id", $"{random.Next(next)}", Document(next, Text(random))); next++; break;
-                    case 2 when round % 10 == 9: writer.ForceMerge(1); break;
-                    default: writer.AddDocument(Document(next++, Text(random))); break;
+                    switch (random.Next(6))
+                    {
+                        case 0: writer.DeleteDocuments(new TermQuery("id", $"{random.Next(next)}")); break;
+                        case 1: writer.UpdateDocument("id", $"{random.Next(next)}", Document(next, Text(random))); next++; break;
+                        case 2 when round % 10 == 9: writer.ForceMerge(1); break;
+                        default: writer.AddDocument(Document(next++, Text(random))); break;
+                    }
+                }
+
+                writer.Commit();
+                manager.MaybeRefresh();
+                var searcher = manager.Acquire();
+                string[] answers = [];
+                try
+                {
+                    answers = Answers(searcher);
+                    using var fresh = new IndexSearcher(directory);
+                    Assert.Equal(Answers(fresh), answers);
+                }
+                finally
+                {
+                    kept.Enqueue((searcher, answers));
+                }
+
+                // Some searchers stay open over several refreshes, and still answer as they did.
+                while (kept.Count > random.Next(1, 5))
+                {
+                    var (old, before) = kept.Peek();
+                    Assert.Equal(before, Answers(old));
+                    manager.Release(kept.Dequeue().Searcher);
                 }
             }
-
-            writer.Commit();
-            manager.MaybeRefresh();
-            var searcher = manager.Acquire();
-            string[] answers = Answers(searcher);
-            using (var fresh = new IndexSearcher(directory))
-                Assert.Equal(Answers(fresh), answers);
-            kept.Enqueue((searcher, answers));
-
-            // Some searchers stay open over several refreshes, and still answer as they did.
-            while (kept.Count > random.Next(1, 5))
-            {
-                var (old, before) = kept.Dequeue();
-                Assert.Equal(before, Answers(old));
-                manager.Release(old);
-            }
         }
-
-        while (kept.TryDequeue(out var last))
-            manager.Release(last.Searcher);
+        finally
+        {
+            // The directory waits for every searcher, also when the test has failed.
+            while (kept.TryDequeue(out var last))
+                manager.Release(last.Searcher);
+        }
     }
 
     [Fact(DisplayName = "Refresh: Searches that run while the searcher is replaced finish with their own answers")]
     public async Task SearchesDuringRefresh_KeepTheirAnswers()
     {
         using var directory = NewDirectory();
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { MaxBufferedDocs = 4 });
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MaxBufferedDocs = 4 });
         for (int id = 0; id < 20; id++)
             writer.AddDocument(Document(id, "leeds york"));
         writer.Commit();
@@ -155,7 +168,7 @@ public sealed class RefreshReuseTests(TestDirectoryFixture fixture) : IClassFixt
     public void MergedSegments_AreDeletedWhenTheLastSearcherCloses()
     {
         using var directory = NewDirectory();
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance });
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance });
         writer.AddDocument(Document(0, "leeds"));
         writer.Commit();
         using var manager = new SearcherManager(directory, Config());
@@ -207,7 +220,7 @@ public sealed class RefreshReuseTests(TestDirectoryFixture fixture) : IClassFixt
 
         void Write(string word, int commits)
         {
-            using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance });
+            using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance });
             for (int id = 0; id < commits; id++)
             {
                 writer.AddDocument(Document(id, word));
@@ -221,7 +234,7 @@ public sealed class RefreshReuseTests(TestDirectoryFixture fixture) : IClassFixt
     {
         // Faults are only allowed in the folder of the fault tests.
         using var directory = new MMapDirectory(Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("chaos"), $"refresh-{Guid.NewGuid():N}"));
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance });
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, MergePolicy = NoMergePolicy.Instance });
         writer.AddDocument(Document(30, "leeds"));
         writer.Commit();
         using var manager = new SearcherManager(directory, Config());

@@ -29,6 +29,19 @@ public struct TopNCollector
 
     /// <summary>Gets whether this collector fans every match into an exhaustive side collector.</summary>
     internal bool HasSideCollector => _sideCollector is not null;
+    /// <summary>Whether only the number of matches is wanted, and no scores.</summary>
+    internal bool OnlyCounts => _maxSize == 0 && _strategy is null && _sideCollector is null;
+
+    /// <summary>Counts matches whose scores are not wanted.</summary>
+    internal void AddHits(int count) => _totalHits += count;
+
+    /// <summary>
+    /// Whether hits can be counted with <see cref="AddHits"/>, and only those that reach <see cref="MinScore"/> be passed to
+    /// <see cref="CollectCandidate"/>.
+    /// </summary>
+    internal bool TakesOnlyCandidates
+        => _strategy is null && _sideCollector is null && _scoreMultiplier.Equals(1f); // NOSONAR: S1244, exactly 1 means no boost.
+
     internal float ScoreMultiplier { get => _scoreMultiplier; set => _scoreMultiplier = value; }
 
     /// <summary>Gets the score of the lowest-ranked document currently in the top-N, or <see cref="float.NegativeInfinity"/> if fewer than N documents have been collected.</summary>
@@ -171,7 +184,8 @@ public struct TopNCollector
             CollectCandidate(scoreDoc.DocId, scoreDoc.Score);
     }
 
-    private void CollectCandidate(int docId, float score)
+    /// <summary>Keeps a document that is already counted, if it is good enough.</summary>
+    internal void CollectCandidate(int docId, float score)
     {
         // Count-only mode: there are no candidates to merge.
         if (_maxSize == 0) return;

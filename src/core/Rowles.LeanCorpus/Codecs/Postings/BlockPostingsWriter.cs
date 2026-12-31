@@ -8,6 +8,14 @@ namespace Rowles.LeanCorpus.Codecs.Postings;
 /// with VarInt encoding for the tail (remaining &lt; 128 values).
 /// Skip data is emitted after every block for efficient <c>Advance()</c>.
 /// </summary>
+/// <remarks>
+/// <para>Version 4 layout: full blocks <c>[docNumBits][deltas][freqNumBits][freq-1]</c>, tail
+/// <c>[count:VarInt][deltas][freq-1]</c>, skip data <c>[count:Int32]</c> then fixed 15-byte entries.</para>
+/// <para>Version 5 layout: frequencies are omitted when the term has none, the tail has no count
+/// (it is <c>docFreq % 128</c>), and skip data is written only when at least one full block exists:
+/// <c>[count:VarInt]</c> then per block <c>[lastDocDelta:VarInt][byteOffsetDelta:VarInt64]
+/// [posOffsetDelta:VarInt64 if a position stream is attached][maxFreq:VarInt if freqs][maxNorm:byte]</c>.</para>
+/// </remarks>
 internal sealed class BlockPostingsWriter : IDisposable
 {
     private const int BlockSize = PackedIntCodec.BlockSize; // 128
@@ -28,6 +36,8 @@ internal sealed class BlockPostingsWriter : IDisposable
     private int _lastAddedDocId;
     private int _totalDocCount;
     private long _docStartOffset;
+    private bool _writeFreqs = true;
+    private readonly byte _version;
 
     // Per-doc norm values for impact metadata (optional)
     private readonly byte[] _normBuffer = new byte[BlockSize];
@@ -36,15 +46,34 @@ internal sealed class BlockPostingsWriter : IDisposable
     private readonly byte[] _packScratch = new byte[1 + 32 * 16]; // max output of Pack
 
     public BlockPostingsWriter(ISequentialIndexOutput docOut)
+        : this(docOut, PostingsFileHeader.V5)
     {
-        _docOut = docOut;
     }
+
+    /// <summary>Creates a writer for an explicit postings layout version (4 or 5).</summary>
+    internal BlockPostingsWriter(ISequentialIndexOutput docOut, byte version)
+    {
+        if (version is not (PostingsFileHeader.V4 or PostingsFileHeader.V5))
+            throw new ArgumentOutOfRangeException(nameof(version), version, "Only postings versions 4 and 5 can be written.");
+        _docOut = docOut;
+        _version = version;
+    }
+
+    /// <summary>The layout version this writer produces.</summary>
+    internal byte Version => _version;
 
     /// <summary>
     /// Begins a new term's posting list. Records the file offset for the skip index.
     /// </summary>
-    public void StartTerm()
+    public void StartTerm() => StartTerm(writeFreqs: true);
+
+    /// <summary>
+    /// Begins a new term's posting list. Version 5 omits frequencies when <paramref name="writeFreqs"/>
+    /// is <see langword="false"/>; version 4 always writes them.
+    /// </summary>
+    internal void StartTerm(bool writeFreqs)
     {
+        _writeFreqs = writeFreqs || _version < PostingsFileHeader.V5;
         _bufferCount = 0;
         _lastDocId = 0;
         _lastAddedDocId = -1;
@@ -89,6 +118,18 @@ internal sealed class BlockPostingsWriter : IDisposable
 
         // Write skip data at the end
         long skipOffset = _docOut.Position;
+        if (_version >= PostingsFileHeader.V5)
+        {
+            WriteCompactSkipData(skipCount);
+            return new TermPostingMetadata
+            {
+                DocFreq = _totalDocCount,
+                DocStartOffset = docBytesStart,
+                SkipOffset = skipOffset,
+                SingletonDocId = _totalDocCount == 1 ? _docBuffer[0] : -1
+            };
+        }
+
         _docOut.WriteInt32(skipCount);
         foreach (var skip in _skipEntries)
         {
@@ -107,6 +148,26 @@ internal sealed class BlockPostingsWriter : IDisposable
             SkipOffset = skipOffset,
             SingletonDocId = _totalDocCount == 1 ? _docBuffer[0] : -1
         };
+    }
+
+    private void WriteCompactSkipData(int skipCount)
+    {
+        if (skipCount == 0)
+            return;
+
+        _docOut.WriteVarInt(skipCount);
+        int previousLastDocId = 0;
+        long previousByteOffset = 0;
+        foreach (var skip in _skipEntries)
+        {
+            _docOut.WriteVarInt(skip.LastDocId - previousLastDocId);
+            _docOut.WriteVarInt64(skip.DocByteOffset - previousByteOffset);
+            if (_writeFreqs)
+                _docOut.WriteVarInt(skip.MaxFreqInBlock);
+            _docOut.WriteByte(skip.MaxNormInBlock);
+            previousLastDocId = skip.LastDocId;
+            previousByteOffset = skip.DocByteOffset;
+        }
     }
 
     private void FlushBlock()
@@ -140,12 +201,15 @@ internal sealed class BlockPostingsWriter : IDisposable
             _docOut.WriteBytes(_packScratch.AsSpan(1, bytesWritten - 1));
 
         // Pack frequencies (minus-one encoded: freq ≥ 1 → store freq-1)
-        Span<int> freqMinusOne = stackalloc int[BlockSize];
-        for (int i = 0; i < BlockSize; i++)
-            freqMinusOne[i] = _freqBuffer[i] - 1;
+        if (_writeFreqs)
+        {
+            Span<int> freqMinusOne = stackalloc int[BlockSize];
+            for (int i = 0; i < BlockSize; i++)
+                freqMinusOne[i] = _freqBuffer[i] - 1;
 
-        int freqBytes = PackedIntCodec.Pack(freqMinusOne, _packScratch);
-        _docOut.WriteBytes(_packScratch.AsSpan(0, freqBytes));
+            int freqBytes = PackedIntCodec.Pack(freqMinusOne, _packScratch);
+            _docOut.WriteBytes(_packScratch.AsSpan(0, freqBytes));
+        }
 
         _lastDocId = _docBuffer[BlockSize - 1];
         _bufferCount = 0;
@@ -153,10 +217,10 @@ internal sealed class BlockPostingsWriter : IDisposable
 
     private void WriteTail()
     {
-        // The count, then a delta and a frequency for each document. Gathering them first is much faster than a call for
+        // The count in version 4 only, since version 5 derives it from docFreq, then a delta and a frequency for each document. Gathering them first is much faster than a call for
         // each byte, and most terms are in few documents.
         Span<byte> tail = stackalloc byte[MaxVarIntBytes * (1 + (2 * _bufferCount))];
-        int length = AppendVarInt(tail, 0, _bufferCount);
+        int length = _version < PostingsFileHeader.V5 ? AppendVarInt(tail, 0, _bufferCount) : 0;
 
         int prev = _lastDocId;
         for (int i = 0; i < _bufferCount; i++)
@@ -166,8 +230,12 @@ internal sealed class BlockPostingsWriter : IDisposable
         }
 
         // Frequencies are stored minus one.
-        for (int i = 0; i < _bufferCount; i++)
-            length = AppendVarInt(tail, length, _freqBuffer[i] - 1);
+        if (_writeFreqs)
+        {
+            for (int i = 0; i < _bufferCount; i++)
+                length = AppendVarInt(tail, length, _freqBuffer[i] - 1);
+        }
+
         _docOut.WriteBytes(tail[..length]);
     }
 

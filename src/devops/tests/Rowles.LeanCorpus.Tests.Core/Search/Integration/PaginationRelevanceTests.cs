@@ -248,7 +248,7 @@ public sealed class PaginationRelevanceTests : IClassFixture<TestDirectoryFixtur
     {
         string path = SubDir(name);
         var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             foreach (var document in documents)
             {

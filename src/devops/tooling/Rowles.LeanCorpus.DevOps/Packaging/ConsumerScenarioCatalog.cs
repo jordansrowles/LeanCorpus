@@ -24,6 +24,7 @@ internal static class ConsumerScenarioCatalog
             ["compression"] = new("compression", "compression", "Microsoft.NET.Sdk", string.Empty, [], "compression", true, false),
             ["text"] = new("text", "text", "Microsoft.NET.Sdk", string.Empty, [], "single", false, false),
             ["sourcegen"] = new("sourcegen", "sourcegen", "Microsoft.NET.Sdk", string.Empty, [], "single", true, true),
+            ["nativeabi"] = new("nativeabi", "nativeabi", "Microsoft.NET.Sdk", string.Empty, [], "single", false, true),
             ["server-abstractions"] = new("server-abstractions", "abstractions", "Microsoft.NET.Sdk", string.Empty,
                 [], "single", false, false),
             ["server-core"] = new("server-core", "server-core", "Microsoft.NET.Sdk", string.Empty,
@@ -33,7 +34,15 @@ internal static class ConsumerScenarioCatalog
             ["server-grpc"] = new("server-grpc", "grpc", "Microsoft.NET.Sdk.Web", string.Empty,
                 [], "single", false, false),
             ["server-local"] = new("server-local", "server-local-launcher", "Microsoft.NET.Sdk", string.Empty, [], "server-local", false, false, false),
-            ["studio"] = new("studio", "studio", "Microsoft.NET.Sdk.Web", "<AddRazorSupportForMvc>true</AddRazorSupportForMvc>",
+            ["server-security"] = new("server-security", "security", "Microsoft.NET.Sdk.Web", string.Empty,
+                [], "single", false, false),
+            ["admin-ui"] = new("admin-ui", "admin-ui", "Microsoft.NET.Sdk.Web", "<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>",
+                [], "single", false, false),
+            ["admin-ui-di"] = new("admin-ui-di", "admin-ui-di", "Microsoft.NET.Sdk", string.Empty,
+                ["Microsoft.Extensions.Hosting"], "single", true, true),
+            ["studio"] = new("studio", "studio", "Microsoft.NET.Sdk.Web", "<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>",
+                [], "single", false, false),
+            ["client"] = new("client", "client", "Microsoft.NET.Sdk", string.Empty,
                 [], "single", false, false),
             ["dependency-injection"] = new("dependency-injection", "dependency-injection", "Microsoft.NET.Sdk", string.Empty,
                 ["Microsoft.Extensions.Hosting"], "single", true, true),
@@ -85,7 +94,7 @@ internal static class ConsumerScenarioCatalog
                 ? ResolveInternalPackageClosure(repositoryRoot, byId, packageIds)
                 : [];
             var name = entry.ConsumerScenario == "compression"
-                ? $"compression-{entry.PackageId.Split('.').Last()}"
+                ? $"compression-{entry.PackageId.Split('.')[^1]}"
                 : implementation.Name;
             var kind = entry.ConsumerScenario == "compression" ? name : implementation.Kind;
 

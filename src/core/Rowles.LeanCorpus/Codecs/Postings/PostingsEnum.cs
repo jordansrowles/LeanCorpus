@@ -33,11 +33,17 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
     // Where the positions of the first document begin, or 0 without positions. The positions of a document are found
     // by skipping those of the documents before it, and only when a caller asks for them.
     private readonly long _positionsStart;
+
+    /// <summary>Whether the term was written with positions, and they can be read here.</summary>
+    internal readonly bool HasPositions => _positionsStart != 0;
     private readonly byte* _posBasePtr;
 
     // Prevents the IndexInput from being disposed/GC'd while this PostingsEnum holds a raw pointer
     private readonly IndexInput? _sourceInput;
     private readonly long _posDataEnd; // exclusive byte offset bound for _posBasePtr reads
+
+    // Version 5 leaves out the number of positions of each document when every one equals the frequency.
+    private readonly bool _countsAreFrequencies;
 
     // Payload support
     private readonly bool _hasPayloads;
@@ -105,8 +111,9 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
                 return -1;
             try
             {
-                return _lazyMode ? _blockEnum.DocId
-                    : (_index >= 0 && _index < _count ? _docIds![_index] : -1);
+                if (_lazyMode)
+                    return _blockEnum.DocId;
+                return _index >= 0 && _index < _count ? _docIds![_index] : -1;
             }
             finally
             {
@@ -123,8 +130,9 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
                 return 1;
             try
             {
-                return _lazyMode ? (_blockEnum.IsExhausted ? 1 : _blockEnum.Freq)
-                    : (_index >= 0 && _index < _count && _freqs is not null ? _freqs[_index] : 1);
+                if (_lazyMode)
+                    return _blockEnum.IsExhausted ? 1 : _blockEnum.Freq;
+                return _index >= 0 && _index < _count && _freqs is not null ? _freqs[_index] : 1;
             }
             finally
             {
@@ -151,28 +159,29 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
     internal bool HasBlockMetadata => _lazyMode;
 
     /// <summary>Documents and frequencies that are decoded already, in rented buffers.</summary>
-    private PostingsEnum(int[]? docIds, int[]? freqs, int count,
-        long positionsStart = 0, IndexInput? sourceInput = null, bool hasPayloads = false)
+    private PostingsEnum(int[]? docIds, int[]? freqs, int count, IndexInput? sourceInput = null, in PostingsTermMetadata metadata = default)
     {
         _docIds = docIds;
         _freqs = freqs;
         _count = count;
         _index = -1;
-        _positionsStart = positionsStart;
+        _positionsStart = sourceInput is null ? 0 : metadata.PositionsStart;
         _posBasePtr = sourceInput is null ? null : sourceInput.BasePointer;
         _sourceInput = sourceInput;
-        _posDataEnd = sourceInput?.Length ?? 0;
-        _hasPayloads = hasPayloads;
+        _posDataEnd = sourceInput is null ? 0 : metadata.PositionsEnd;
+        _hasPayloads = sourceInput is not null && metadata.HasPayloads;
+        _countsAreFrequencies = sourceInput is not null && !metadata.ExplicitPositionCounts;
         _guard = new SharedState();
     }
 
     /// <summary>Lazy mode: decodes a block of documents at a time.</summary>
-    private PostingsEnum(BlockPostingsEnum blockEnum,
-        long positionsStart = 0, IndexInput? sourceInput = null, bool hasPayloads = false)
-        : this(null, null, 0, positionsStart, sourceInput, hasPayloads)
+    private PostingsEnum(BlockPostingsEnum blockEnum, IndexInput? sourceInput = null, in PostingsTermMetadata metadata = default)
+        : this(null, null, 0, sourceInput, metadata)
     {
         _blockEnum = blockEnum;
         _lazyMode = true;
+        if (_countsAreFrequencies)
+            _guard!.Counts = new PositionCounts(metadata);
     }
 
     /// <summary>Creates a PostingsEnum by reading from a memory-mapped IndexInput at the specified offset.</summary>
@@ -198,12 +207,10 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
 
     private static PostingsEnum CreateCore(IndexInput input, long offset)
     {
-        ReadTermMetadata(input, offset, out long docStartOffset, out int docFreq,
-            out long skipOffset, out _, out _, out _);
+        var metadata = PostingsTermMetadata.Read(input, offset);
+        if (metadata.DocFreq <= 0) return Empty;
 
-        if (docFreq <= 0) return Empty;
-
-        var blockEnum = BlockPostingsEnum.Create(input, docStartOffset, skipOffset, docFreq);
+        var blockEnum = BlockPostingsEnum.Create(input, metadata);
         return new PostingsEnum(blockEnum);
     }
 
@@ -232,16 +239,14 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
 
     private static PostingsEnum CreateWithPositionsCore(IndexInput input, long offset)
     {
-        ReadTermMetadata(input, offset, out long docStartOffset, out int docFreq,
-            out long skipOffset, out bool hasFreqs, out bool hasPositions, out bool hasPayloads);
-
+        var metadata = PostingsTermMetadata.Read(input, offset);
+        int docFreq = metadata.DocFreq;
         if (docFreq <= 0) return Empty;
 
-        long positionsStart = hasPositions ? FindPositions(input, skipOffset) : 0;
-        var positionsInput = hasPositions ? input : null;
-        var blockEnum = BlockPostingsEnum.Create(input, docStartOffset, skipOffset, docFreq);
-        if (docFreq > MaxDecodedDocuments && hasPositions)
-            return new PostingsEnum(blockEnum, positionsStart, positionsInput, hasPayloads);
+        var positionsInput = metadata.HasPositions ? input : null;
+        var blockEnum = BlockPostingsEnum.Create(input, metadata);
+        if (docFreq > MaxDecodedDocuments && metadata.HasPositions)
+            return new PostingsEnum(blockEnum, positionsInput, metadata);
 
         int[]? docIds = null;
         int[]? freqs = null;
@@ -250,9 +255,9 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
             docIds = ArrayPool<int>.Shared.Rent(docFreq);
             freqs = ArrayPool<int>.Shared.Rent(docFreq);
             blockEnum.ReadAll(docIds, freqs);
-            if (!hasFreqs)
+            if (!metadata.HasFreqs)
                 freqs.AsSpan(0, docFreq).Fill(1);
-            return new PostingsEnum(docIds, freqs, docFreq, positionsStart, positionsInput, hasPayloads);
+            return new PostingsEnum(docIds, freqs, docFreq, positionsInput, metadata);
         }
         catch
         {
@@ -354,13 +359,54 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
         return false;
     }
 
+    /// <summary>
+    /// The documents that can be read at once, from the current one on. There must be a current document.
+    /// The same rules hold as for <see cref="MoveNextUnchecked"/>.
+    /// </summary>
+    /// <param name="docIds">The documents, in rising order.</param>
+    /// <param name="frequencies">Their frequencies, or empty if every one is 1.</param>
+    /// <param name="frequencyOffset">What to add to each frequency.</param>
+    internal readonly void GetRunUnchecked(out ReadOnlySpan<int> docIds, out ReadOnlySpan<int> frequencies, out int frequencyOffset)
+    {
+        if (_lazyMode)
+        {
+            _blockEnum.GetRun(out docIds, out frequencies);
+            frequencyOffset = 1;
+            return;
+        }
+
+        docIds = _docIds.AsSpan(_index, _count - _index);
+        frequencies = _freqs is null ? default : _freqs.AsSpan(_index, _count - _index);
+        frequencyOffset = 0;
+    }
+
+    /// <summary>Moves on by fewer documents than <see cref="GetRunUnchecked"/> gave. Positions cannot be read afterwards.</summary>
+    internal void SkipInRunUnchecked(int count)
+    {
+        if (_lazyMode)
+            _blockEnum.SkipInRun(count);
+        else
+            _index += count;
+    }
+
+    /// <summary>Moves to the first document after those that <see cref="GetRunUnchecked"/> gave. Returns false if there is none.</summary>
+    internal bool MoveToNextRunUnchecked()
+    {
+        if (_lazyMode)
+            return _blockEnum.MoveToNextRun();
+        _index = _count;
+        return false;
+    }
+
     public void Reset()
     {
         if (!TryEnterLease())
             return;
         try
         {
-            if (_lazyMode) _blockEnum.Reset(); _index = -1;
+            if (_lazyMode)
+                _blockEnum.Reset();
+            _index = -1;
         }
         finally
         {
@@ -495,6 +541,35 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
     private readonly void ExitLease() => _guard?.Exit();
 
     /// <summary>
+    /// Reads the frequencies of a long list for the number of positions of each document. It has its own place in the
+    /// list, because the documents between two that are asked for have to be counted too.
+    /// </summary>
+    private sealed class PositionCounts(PostingsTermMetadata term) : IDisposable
+    {
+        private BlockPostingsEnum _frequencies;
+        private bool _open;
+
+        public int FrequencyAt(IndexInput input, int index)
+        {
+            if (!_open)
+            {
+                _frequencies = BlockPostingsEnum.Create(input, term);
+                _open = true;
+            }
+
+            return _frequencies.FrequencyAt(index);
+        }
+
+        public void Dispose()
+        {
+            if (!_open)
+                return;
+            _open = false;
+            _frequencies.Dispose();
+        }
+    }
+
+    /// <summary>
     /// Lifetime lease and decoded positions, shared by every copy of a <see cref="PostingsEnum"/>.
     /// It grants exactly one disposer ownership of the rented buffers and waits for any
     /// in-progress enum operation before those buffers are returned to their pools.
@@ -518,10 +593,13 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
         public int DecodedPositionCount;
         public long[]? PayloadByteOffsets;
         public int[]? PayloadLengths;
+        // Only for a long list that leaves the number of positions out.
+        public PositionCounts? Counts;
 
         public void ReturnPositionBuffers()
         {
             DecodedPositionIndex = -1;
+            Counts?.Dispose();
             if (PositionBuffer is not null)
             {
                 ReturnLazyPosBuffer(PositionBuffer);
@@ -602,6 +680,10 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
         }
     }
 
+    /// <summary>Reads only the document frequency of the term record at <paramref name="offset"/>.</summary>
+    internal static int ReadDocFreq(IndexInput input, long offset)
+        => PostingsTermMetadata.ReadDocFreq(input, offset);
+
     /// <summary>
     /// Validates the postings file header. Returns the format version.
     /// Should be called when opening a segment, before using Create/CreateWithPositions.
@@ -615,6 +697,7 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
                 $"Unsupported postings (.pos) format version {version}. " +
                 $"This build supports up to version {CodecConstants.PostingsVersion}. " +
                 "Please upgrade LeanCorpus.");
+        PostingsFileHeader.RememberVersion(input, version);
         return version;
     }
 }

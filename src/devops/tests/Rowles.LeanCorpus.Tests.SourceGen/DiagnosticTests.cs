@@ -284,4 +284,22 @@ public sealed class DiagnosticTests
         var error = Assert.Single(GeneratorTestHarness.Run(source).GeneratorDiagnostics, static diagnostic => diagnostic.Id == "LCGEN013");
         Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Error, error.Severity);
     }
+
+    [Fact]
+    public void LCGEN015_stored_only_decimal_cannot_declare_usage()
+    {
+        const string source = """
+            using Rowles.LeanCorpus.Index.Indexer;
+            using Rowles.LeanCorpus.Mapping;
+            using Rowles.LeanCorpus.Mapping.Attributes;
+            namespace Sample;
+            [LeanDocument]
+            public partial class MoneyDoc
+            {
+                [LeanString("id", Required = true)] public required string Id { get; init; }
+                [LeanNumeric("amount", Encoding = LeanNumericEncoding.DecimalAsString, Usage = FieldUsage.Sort)] public decimal Amount { get; init; }
+            }
+            """;
+        AssertReported(source, "LCGEN015", "Amount", "Property 'Amount' is only stored, so it cannot declare a sort or facet Usage; use a numeric encoding that indexes the value");
+    }
 }

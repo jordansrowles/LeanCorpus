@@ -1,0 +1,166 @@
+@page "/studio/api-keys"
+@attribute [Authorize(Policy = LeanCorpusSecurityServiceCollectionExtensions.AdministratorPolicy)]
+@inject LeanCorpusSecurityService Security
+@inject SecurityActions Actions
+
+<PageTitle>API keys - LeanCorpus Studio</PageTitle>
+<div class="lc-admin">
+    <div class="lc-page-header">
+        <h1>API keys</h1>
+    </div>
+    <FailureMessage Failure="_refusal" RequestId="@_correlationId" />
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" class="lc-message" data-failure="api-keys">@_error</FluentMessageBar>
+    }
+    <StatusMessage Text="@_status" />
+
+    @if (_created is { } created)
+    {
+        <section class="st-secret-panel" aria-labelledby="new-key-heading">
+            <h2 id="new-key-heading">New key for @created.Summary.Name</h2>
+            <p>Copy this key now. It is shown only once and cannot be recovered.</p>
+            <code class="st-secret" data-secret="api-key">@created.Key</code>
+            <FluentButton OnClick="() => _created = null" data-action="dismiss-key">I have copied it</FluentButton>
+        </section>
+    }
+
+    <h2>Create a key</h2>
+    <div class="lc-form lc-inline-form">
+        @* Native, like Role and Expiry beside it, so the three controls share one baseline. *@
+        <label class="st-select-label">
+            Name
+            <input type="text" class="st-select" @bind="_name" @bind:event="oninput" maxlength="64" autocomplete="off" data-field="key-name" />
+        </label>
+        <label class="st-select-label">
+            Role
+            <select class="st-select" @bind="_role" data-field="key-role">
+                @foreach (string role in LeanCorpusRoles.All)
+                {
+                    <option value="@role">@role</option>
+                }
+            </select>
+        </label>
+        <NumberField Label="Expires after (days, 0 for never)" @bind-Value="_expiresInDays" Min="0" Max="3650" Field="key-expiry" />
+        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="CreateAsync" Loading="_busy" data-action="create-key">Create</FluentButton>
+    </div>
+
+    <h2>Keys</h2>
+    @if (_keys.Count == 0)
+    {
+        <p class="lc-empty">No API keys.</p>
+    }
+    else
+    {
+        <div class="lc-scroll" tabindex="0" role="region" aria-label="API keys">
+            <table class="lc-table" data-table="api-keys">
+                <thead>
+                    <tr><th scope="col">Identifier</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Created</th><th scope="col">Expires</th><th scope="col">Status</th><th scope="col">Actions</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (ApiKeySummary key in _keys)
+                    {
+                        bool active = key.IsActive(DateTimeOffset.UtcNow);
+                        <tr data-key="@key.Id">
+                            <th scope="row"><code>@key.Id</code></th>
+                            <td>@key.Name</td>
+                            <td>@key.Role</td>
+                            <td>@DisplayFormat.Time(key.CreatedUtc) by @key.CreatedBy</td>
+                            <td>@(key.ExpiresUtc is null ? "Never" : DisplayFormat.Time(key.ExpiresUtc))</td>
+                            <td>@(key.RevokedUtc is not null ? "Revoked" : active ? "Active" : "Expired")</td>
+                            <td>
+                                @if (key.RevokedUtc is null)
+                                {
+                                    @if (_revoking == key.Id)
+                                    {
+                                        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="() => RevokeAsync(key.Id)" Loading="_busy" data-action="confirm-revoke">Revoke</FluentButton>
+                                        <FluentButton OnClick="() => _revoking = null" Disabled="_busy">Cancel</FluentButton>
+                                    }
+                                    else
+                                    {
+                                        <FluentButton Size="ButtonSize.Small" OnClick="() => _revoking = key.Id" Disabled="_busy" data-action="revoke-key">Revoke</FluentButton>
+                                    }
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<ApiKeySummary> _keys = [];
+    private CreatedApiKey? _created;
+    private string? _name;
+    private string _role = LeanCorpusRoles.Viewer;
+    private int _expiresInDays = 90;
+    private string? _revoking;
+    private bool _busy;
+    private string? _status;
+    private string? _error;
+    private ApiFailure? _refusal;
+    private string? _correlationId;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _refusal = await Actions.CheckAsync();
+        if (_refusal is null)
+            Load();
+    }
+
+    private async Task CreateAsync()
+    {
+        string name = _name?.Trim() ?? string.Empty;
+        string role = _role;
+        DateTimeOffset? expires = _expiresInDays > 0 ? DateTimeOffset.UtcNow.AddDays(_expiresInDays) : null;
+        string createdBy = await Actions.CallerNameAsync() ?? "studio";
+        _created = null;
+        await RunAsync(() =>
+        {
+            (CreatedApiKey? key, string? error) = Security.CreateApiKey(name, role, createdBy, expires);
+            _created = key;
+            return Task.FromResult(key is null ? new SecurityResult(false, error) : new SecurityResult(true));
+        }, () => _created is { } created ? $"create API key {created.Summary.Id} ({name}) as {role}" : $"create API key {name}", $"Created API key {name}.");
+        if (_created is not null)
+            _name = null;
+    }
+
+    private Task RevokeAsync(string id) =>
+        RunAsync(() => Task.FromResult(Security.RevokeApiKey(id)), () => $"revoke API key {id}", $"Revoked API key {id}.");
+
+    private async Task RunAsync(Func<Task<SecurityResult>> action, Func<string> detail, string success)
+    {
+        if (_busy)
+            return;
+        _busy = true;
+        _status = _error = null;
+        _refusal = null;
+        _created = null;
+        try
+        {
+            SecurityOutcome outcome = await Actions.RunAsync(action, detail);
+            _refusal = outcome.Refusal;
+            _correlationId = outcome.Refusal is null ? null : outcome.CorrelationId;
+            if (outcome.Succeeded)
+            {
+                _status = success;
+                _revoking = null;
+            }
+            else if (outcome.Refusal is null)
+            {
+                _error = outcome.Message;
+            }
+            if (outcome.Refusal is null)
+                Load();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Load() => _keys = Security.ListApiKeys().OrderByDescending(static key => key.CreatedUtc).ToArray();
+}

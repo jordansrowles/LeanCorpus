@@ -21,11 +21,13 @@ public sealed class PostingsPositionsTests(TestDirectoryFixture fixture) : IClas
     [InlineData(6, 2_000, false, true)]
     [InlineData(7, 66_000, false, false)] // More than are decoded at once.
     [InlineData(8, 66_000, true, false)]
-    public void Cursor_ReadsThePositionsOfItsDocument(int seed, int count, bool payloads, bool oldLayout)
+    [InlineData(9, 2_000, true, false, true)] // The number of positions is stored, as when a merge does not know it.
+    [InlineData(10, 66_000, false, false, true)]
+    public void Cursor_ReadsThePositionsOfItsDocument(int seed, int count, bool payloads, bool oldLayout, bool storedCounts = false)
     {
         var random = new Random(seed); // NOSONAR: S2245, repeatable test data.
         Posting[] postings = RandomPostings(random, count, payloads);
-        var (path, offset, _) = Write(postings, payloads, oldLayout);
+        var (path, offset, _) = Write(postings, payloads, oldLayout, storedCounts);
         using var input = new IndexInput(path);
         using var cursor = PostingsEnum.CreateWithPositions(input, offset);
         Assert.Equal(count, cursor.DocFreq);
@@ -154,13 +156,32 @@ public sealed class PostingsPositionsTests(TestDirectoryFixture fixture) : IClas
     }
 
     /// <summary>Writes one term. The old layout puts its positions at the very end of the file.</summary>
-    private (string Path, long Offset, int PositionsStart) Write(Posting[] postings, bool payloads, bool oldLayout)
+    private (string Path, long Offset, int PositionsStart) Write(Posting[] postings, bool payloads, bool oldLayout, bool storedCounts = false)
     {
         string path = Path.Combine(fixture.Path, $"{Guid.NewGuid():N}.pos");
+        return oldLayout ? WriteOldLayout(path, postings, payloads) : (path, WriteTerm(path, postings, payloads, storedCounts), 0);
+    }
+
+    private static long WriteTerm(string path, Posting[] postings, bool payloads, bool storedCounts)
+    {
+        using var output = new IndexOutput(path);
+        using var scope = CodecFileHeader.BeginStreamingWrite(output, CodecConstants.PostingsVersion);
+        var encoder = new PostingsTermEncoder(output);
+        encoder.StartTerm(hasFreqs: true, hasPositions: true, payloads);
+        foreach (var posting in postings)
+            encoder.AddPosting(posting.Document, posting.Positions.Length, norm: 0, storedCounts ? -1 : posting.Positions.Length);
+        Assert.Equal(storedCounts, encoder.FinishDocuments());
+        foreach (var posting in postings)
+            encoder.WritePositions(posting.Positions, posting.Payloads);
+        return encoder.FinishTerm();
+    }
+
+    private static (string Path, long Offset, int PositionsStart) WriteOldLayout(string path, Posting[] postings, bool payloads)
+    {
         long skipStart;
         using (var scratch = new IndexOutput(path))
         {
-            using var writer = new BlockPostingsWriter(scratch);
+            using var writer = new BlockPostingsWriter(scratch, PostingsFileHeader.V4);
             writer.StartTerm();
             foreach (var posting in postings)
                 writer.AddPosting(posting.Document, posting.Positions.Length, norm: 0);
@@ -169,12 +190,13 @@ public sealed class PostingsPositionsTests(TestDirectoryFixture fixture) : IClas
 
         byte[] documents = File.ReadAllBytes(path);
         using var output = new BinaryWriter(File.Create(path));
-        output.Write(oldLayout ? PostingsFileHeader.V3 : CodecConstants.PostingsVersion);
+        output.Write(PostingsFileHeader.V3);
         long offset = output.BaseStream.Position;
-        const int MetadataLength = sizeof(int) + sizeof(long) + 3;
-        long documentStart = oldLayout ? offset + MetadataLength : offset;
-        if (oldLayout)
-            WriteMetadata();
+        output.Write(postings.Length);
+        output.Write(offset + sizeof(int) + sizeof(long) + 3 + skipStart);
+        output.Write(true);
+        output.Write(true);
+        output.Write(payloads);
         output.Write(documents);
         int positionsStart = (int)output.BaseStream.Position;
         foreach (var posting in postings)
@@ -192,23 +214,7 @@ public sealed class PostingsPositionsTests(TestDirectoryFixture fixture) : IClas
             }
         }
 
-        if (!oldLayout)
-        {
-            offset = output.BaseStream.Position;
-            output.Write(documentStart);
-            WriteMetadata();
-        }
-
         return (path, offset, positionsStart);
-
-        void WriteMetadata()
-        {
-            output.Write(postings.Length);
-            output.Write(documentStart + skipStart);
-            output.Write(true);
-            output.Write(true);
-            output.Write(payloads);
-        }
     }
 
     private sealed record Posting(int Document, int[] Positions, byte[][] Payloads);

@@ -2,7 +2,7 @@
 
 Indexes are explicitly registered by logical name and stored under an opaque physical ID. Community requires one shard and zero replicas. The schema is authoritative: unknown document fields, reserved _id and _raw names, invalid values, unsupported analyser references, and vector dimension mismatches are rejected.
 
-The schema field-type values are:
+The schema field-type values are numbers in REST JSON; `/v1/capabilities` lists the names this server supports:
 
 | Value | Type | Notes |
 | ---: | --- | --- |
@@ -14,8 +14,13 @@ The schema field-type values are:
 | 5 | DateTime | UTC date/time representation |
 | 6 | Binary | Binary value |
 | 7 | Vector | One fixed-size floating-point array |
+| 8 | GeoPoint | `{"lat":..,"lon":..}`, a GeoJSON `[lon, lat]` array or a `"lat,lon"` string |
+| 9 | GeoShape | A GeoJSON geometry object |
+| 10 | Ip | An IPv4 or IPv6 address |
 
-Text fields may name a configured analyser. Arrays require multiValued: true, except Vector fields, which are one fixed-size array. _id is generated from the operation document ID and _raw retains source JSON for bounded projection and inspection.
+Text fields may name a configured analyser, a built-in one such as `en`, or one that [the host registered](02-embedding.md#your-own-analysers). Arrays require multiValued: true, except Vector fields, which are one fixed-size array. _id is generated from the operation document ID and _raw retains source JSON for bounded projection and inspection.
+
+Chinese (`zh`), Japanese (`ja`), Thai (`th`), Lao (`lo`), Burmese (`my`) and Khmer (`km`) need a dictionary to find words. LeanCorpus.Server.Local includes all of them, and the Korean (`ko`) one, and loads each when it is first used. A host of your own offers a language once its [language pack](02-embedding.md#language-packs) is registered. The capabilities list the analysers a host can use.
 
 ## Create
 
@@ -61,7 +66,7 @@ POST /v1/indices/books/documents:bulk accepts operations in caller order:
 }
 ~~~
 
-Memory acknowledges accepted local writer operations without requiring a commit. LocalFsync waits for a local durable commit before acknowledgement. refresh is independent: true refreshes the committed reader before the response, while false leaves visibility to the configured refresh schedule or an explicit refresh request. Neither option means replication in Community.
+Memory acknowledges accepted local writer operations without requiring a commit. LocalFsync waits for a local durable commit before acknowledgement. refresh is independent: true refreshes the committed reader before the response, while false leaves visibility to the next refresh. That is the next background commit (`CommitInterval`), which always refreshes, the next refresh after a commit (`RefreshInterval`), or an explicit refresh request, whichever comes first. Neither option means replication in Community.
 
 Successful responses contain per-operation results and a version-one local writeToken with indexId, sequenceNumber, and optional commit/content tokens. Repeating the same idempotency key and request returns the original result without applying the batch twice. Reusing the key for a different request returns idempotency_conflict.
 

@@ -36,7 +36,7 @@ public sealed class SegmentReaderCorruptionTests : IClassFixture<ChaosDirectoryF
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
         SegmentInfo segmentInfo;
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc = new LeanDocument();
             doc.Add(new NumericField("price", 1.0));
@@ -62,6 +62,32 @@ public sealed class SegmentReaderCorruptionTests : IClassFixture<ChaosDirectoryF
         Assert.Equal(CodecFileErrorCode.ChecksumMismatch, retryFailure.ErrorCode);
     }
 
+    [Fact(DisplayName = "Stored fields: A second file that cannot be opened does not leave the first one open")]
+    public void StoredFields_SecondFileCannotBeOpened()
+    {
+        var path = Path.Combine(_fixture.Path, $"sr_stored_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        using var directory = new MMapDirectory(path);
+        SegmentInfo segmentInfo;
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = false }))
+        {
+            var doc = new LeanDocument();
+            doc.Add(new StringField("category", "alpha"));
+            writer.AddDocument(doc);
+            writer.Commit();
+            segmentInfo = writer.GetNrtSegments()[0];
+        }
+
+        string values = segmentInfo.SegmentId + ".fdt";
+        using (var reader = new SegmentReader(directory, segmentInfo))
+        using (new FileStream(Path.Combine(path, segmentInfo.SegmentId + ".fdx"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.ThrowsAny<IOException>(() => reader.GetStoredFields(0));
+
+        // The directory puts off deleting a file until nothing has it open.
+        directory.DeleteFile(values);
+        Assert.False(File.Exists(Path.Combine(path, values)));
+    }
+
     [Property(MaxTest = 12)]
     public void SegmentReader_CorruptedVectorFile_ThrowsOnRead(NonNegativeInt byteOffset)
         => AssertDamageIsReported(
@@ -85,7 +111,7 @@ public sealed class SegmentReaderCorruptionTests : IClassFixture<ChaosDirectoryF
         var path = Path.Combine(_fixture.Path, $"sr_corrupt_{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var document = new LeanDocument();
             document.Add(new StringField("id", "a"));
@@ -113,7 +139,7 @@ public sealed class SegmentReaderCorruptionTests : IClassFixture<ChaosDirectoryF
         Directory.CreateDirectory(path);
         using var directory = new MMapDirectory(path);
         SegmentInfo segmentInfo;
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var doc = new LeanDocument();
             doc.Add(new NumericField("price", 1.5));

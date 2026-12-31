@@ -112,6 +112,7 @@ public sealed class FacetOrdinalOracleTests : IClassFixture<TestDirectoryFixture
         var directory = new MMapDirectory(path);
         using var writer = new IndexWriter(directory, new IndexWriterConfig
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = (int)Math.Ceiling(DocumentCount / (double)segments),
             MergePolicy = NoMergePolicy.Instance
         });

@@ -90,7 +90,7 @@ public sealed class SortedCombinedQueryTests : IClassFixture<SortedCombinedQuery
         public Shelves()
         {
             _directory = new MMapDirectory(_files.Path);
-            using (var writer = new IndexWriter(_directory, new IndexWriterConfig { DurableCommits = false, MaxBufferedDocs = 15_000, StoreTermVectors = true }))
+            using (var writer = new IndexWriter(_directory, new IndexWriterConfig { DurableCommits = false, MaxBufferedDocs = 15_000, StoreTermVectors = true, Schema = FieldUsageSchemas.SortAndFacet }))
             {
                 for (int i = 0; i < Blocks; i++)
                 {

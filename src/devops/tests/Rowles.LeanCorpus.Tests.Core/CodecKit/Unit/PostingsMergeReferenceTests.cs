@@ -63,7 +63,8 @@ public sealed class PostingsMergeReferenceTests(TestDirectoryFixture fixture) : 
                     terms[$"{field}\0w{random.Next(40)}"] = term;
             }
 
-            Write(path, terms, oldLayout && source % 2 == 0);
+            bool old = oldLayout && source % 2 == 0;
+            Write(path, terms, old);
             foreach (var (name, term) in terms)
             {
                 if (!expected.TryGetValue(name, out var merged))
@@ -71,8 +72,10 @@ public sealed class PostingsMergeReferenceTests(TestDirectoryFixture fixture) : 
                 merged.HasFrequencies |= term.HasFrequencies;
                 merged.HasPositions |= term.HasPositions;
                 merged.HasPayloads |= term.HasPayloads;
+                // A source that stores the numbers of positions passes them on without comparing them with the frequencies.
+                bool storedCounts = term.HasPositions && (old || term.Postings.Values.Any(posting => posting.Positions.Count != (term.HasFrequencies ? posting.Frequency : 1)));
                 foreach (var (document, posting) in term.Postings.Where(posting => maps[source][posting.Key] >= 0))
-                    merged.Postings.Add(maps[source][document], term.HasFrequencies ? posting : posting with { Frequency = 1 });
+                    merged.Postings.Add(maps[source][document], posting with { Frequency = term.HasFrequencies ? posting.Frequency : 1, StoredCount = storedCounts });
             }
 
             sources.Add(new StreamingPostingsMerger.Source { OpenInput = extension => new IndexInput(path + extension), DocIdMap = maps[source] });
@@ -171,12 +174,12 @@ public sealed class PostingsMergeReferenceTests(TestDirectoryFixture fixture) : 
             if (oldLayout)
             {
                 using var scope = CodecFileHeader.BeginStreamingWrite(file, PostingsFileHeader.V3);
-                WriteTerms(path, file, terms, offsets, oldLayout);
+                WriteOldLayout(path, file, terms, offsets);
             }
             else
             {
                 using var frame = CodecFileWriter.Begin(file, CodecCatalog.Default.GetFile("leancorpus.postings.data"));
-                WriteTerms(path, frame.Output, terms, offsets, oldLayout);
+                WriteTerms(frame.Output, terms, offsets);
                 frame.Complete();
             }
         }
@@ -184,41 +187,50 @@ public sealed class PostingsMergeReferenceTests(TestDirectoryFixture fixture) : 
         TermDictionaryWriter.Write(path + ".dic", [.. offsets.Keys], offsets);
     }
 
-    private static void WriteTerms(
-        string path, ISequentialIndexOutput output, SortedDictionary<string, Term> terms, Dictionary<string, long> offsets, bool oldLayout)
+    private static void WriteTerms(ISequentialIndexOutput output, SortedDictionary<string, Term> terms, Dictionary<string, long> offsets)
     {
+        var encoder = new PostingsTermEncoder(output);
         foreach (var (name, term) in terms)
         {
-            // Format 3 puts a term's metadata first, so the length of its documents has to be known before.
-            var (documents, skipStart) = Encode(path + ".tmp", term);
-            long start = output.Position;
-            long documentStart = oldLayout ? start + sizeof(int) + sizeof(long) + 3 : start;
-            if (oldLayout)
-                WriteMetadata();
-            output.WriteBytes(documents);
+            encoder.StartTerm(term.HasFrequencies, term.HasPositions, term.HasPayloads);
+            foreach (var (document, posting) in term.Postings)
+                encoder.AddPosting(document, posting.Frequency, posting.Norm, posting.StoredCount ? -1 : posting.Positions.Count);
+            encoder.FinishDocuments();
             if (term.HasPositions)
             {
                 foreach (var posting in term.Postings.Values)
+                {
+                    encoder.StartDocumentPositions(posting.Positions.Count);
                     WritePositions(output, posting, term.HasPayloads);
+                }
             }
 
-            long offset = oldLayout ? start : output.Position;
-            if (!oldLayout)
-            {
-                output.WriteInt64(start);
-                WriteMetadata();
-            }
-
-            if (term.Postings.Count > 0)
+            long offset = encoder.FinishTerm();
+            if (offset >= 0)
                 offsets.Add(name, offset);
+        }
+    }
 
-            void WriteMetadata()
+    /// <summary>Format 3 puts a term's metadata first, so the length of its documents has to be known before.</summary>
+    private static void WriteOldLayout(
+        string path, ISequentialIndexOutput output, SortedDictionary<string, Term> terms, Dictionary<string, long> offsets)
+    {
+        foreach (var (name, term) in terms)
+        {
+            var (documents, skipStart) = Encode(path + ".tmp", term);
+            offsets.Add(name, output.Position);
+            output.WriteInt32(term.Postings.Count);
+            output.WriteInt64(output.Position + sizeof(long) + 3 + skipStart);
+            output.WriteBoolean(term.HasFrequencies);
+            output.WriteBoolean(term.HasPositions);
+            output.WriteBoolean(term.HasPayloads);
+            output.WriteBytes(documents);
+            if (!term.HasPositions)
+                continue;
+            foreach (var posting in term.Postings.Values)
             {
-                output.WriteInt32(term.Postings.Count);
-                output.WriteInt64(documentStart + skipStart);
-                output.WriteBoolean(term.HasFrequencies);
-                output.WriteBoolean(term.HasPositions);
-                output.WriteBoolean(term.HasPayloads);
+                output.WriteVarInt(posting.Positions.Count);
+                WritePositions(output, posting, term.HasPayloads);
             }
         }
     }
@@ -228,7 +240,7 @@ public sealed class PostingsMergeReferenceTests(TestDirectoryFixture fixture) : 
         long skipStart;
         using (var scratch = new IndexOutput(path))
         {
-            using var writer = new BlockPostingsWriter(scratch);
+            using var writer = new BlockPostingsWriter(scratch, PostingsFileHeader.V4);
             writer.StartTerm();
             foreach (var (document, posting) in term.Postings)
                 writer.AddPosting(document, posting.Frequency, posting.Norm);
@@ -240,7 +252,6 @@ public sealed class PostingsMergeReferenceTests(TestDirectoryFixture fixture) : 
 
     private static void WritePositions(ISequentialIndexOutput output, Posting posting, bool payloads)
     {
-        output.WriteVarInt(posting.Positions.Count);
         foreach (var (delta, payload) in posting.Positions)
         {
             output.WriteVarInt(delta);
@@ -259,5 +270,5 @@ public sealed class PostingsMergeReferenceTests(TestDirectoryFixture fixture) : 
         internal SortedDictionary<int, Posting> Postings { get; } = [];
     }
 
-    private sealed record Posting(int Frequency, byte Norm, List<(int Delta, byte[] Payload)> Positions);
+    private sealed record Posting(int Frequency, byte Norm, List<(int Delta, byte[] Payload)> Positions, bool StoredCount = false);
 }

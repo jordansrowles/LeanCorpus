@@ -12,7 +12,7 @@ namespace Rowles.LeanCorpus.Analysis.Analysers;
 /// analysers created from it have finished. Disposal waits for active calls and
 /// prevents later calls from using the dictionary.
 /// </remarks>
-public sealed class OwnedJapaneseAnalyser : IThreadLocalAnalyser, IDisposable
+public sealed class OwnedJapaneseAnalyser : IThreadLocalAnalyser, ITermNormaliser, IDisposable
 {
     private readonly JapaneseDictionary _dictionary;
     private readonly LanguageAnalyser _inner;
@@ -40,6 +40,13 @@ public sealed class OwnedJapaneseAnalyser : IThreadLocalAnalyser, IDisposable
     {
         ThrowIfDisposed();
         _inner.Analyse(input, sink);
+    }
+
+    /// <inheritdoc/>
+    public bool TryNormalise(ReadOnlySpan<char> input, out string normalised)
+    {
+        ThrowIfDisposed();
+        return _inner.TryNormalise(input, out normalised);
     }
 
     /// <inheritdoc/>

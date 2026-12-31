@@ -395,6 +395,15 @@ public class HybridSearchBenchmarks
                     $"{scenario} fused rank {rank + 1} scores {fused[rank].Score:R}; independent RRF scores {expected[rank].Score:R}."));
         }
 
+        CompareTieGroups(scenario, fused, expected, complete);
+    }
+
+    private static void CompareTieGroups(
+        string scenario,
+        Search.Scoring.ScoreDoc[] fused,
+        (int DocId, float Score)[] expected,
+        (int DocId, float Score)[] complete)
+    {
         var start = 0;
         while (start < fused.Length)
         {

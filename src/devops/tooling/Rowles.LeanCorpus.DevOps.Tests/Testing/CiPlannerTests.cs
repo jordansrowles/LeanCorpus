@@ -30,6 +30,22 @@ public sealed class CiPlannerTests
     }
 
     [Fact]
+    public void TheVerifyJobWaitsForEveryJobAPlanCanChoose()
+    {
+        string root = RepositoryPaths.Resolve(null, Directory.GetCurrentDirectory(), AppContext.BaseDirectory).RepositoryRoot;
+        string[] workflow = File.ReadAllLines(Path.Combine(root, ".github", "workflows", "build.yml"));
+        const string needs = "    needs: [";
+        string line = workflow.SkipWhile(static line => line != "  verify:").First(static line => line.StartsWith(needs, StringComparison.Ordinal));
+        string[] awaited = line[needs.Length..].TrimEnd(']').Split(", ");
+
+        // A change to a shared file chooses every job.
+        string[] planned = Items(Plan("pr", "Directory.Packages.props"), "jobs");
+
+        Assert.Contains("linux-tests", planned);
+        Assert.Empty(planned.Except(awaited));
+    }
+
+    [Fact]
     public void SharedTextSourceSelectsBothConsumers()
     {
         var plan = Plan("pr", "src/core/Rowles.Text/Analysis/Filters/Example.cs");
@@ -79,6 +95,18 @@ public sealed class CiPlannerTests
         Assert.Equal("affected", plan["proposedSuite"]!.GetValue<string>());
     }
 
+    [Theory]
+    [InlineData("src/devops/tests/Rowles.NativeABI.Tests/RuntimeTests.cs", true)]
+    [InlineData("src/native/Rowles.NativeABI/Runtime/NativeBuffer.cs", true)]
+    [InlineData("src/devops/tests/Rowles.NativeABI.Tests/LineIndexExampleTests.cs", true)]
+    [InlineData("src/native/Rowles.LeanCorpus.Native/tests/engine.py", true)]
+    [InlineData("src/examples/Rowles.NativeABI.Example.LineIndex/lines.c", true)]
+    [InlineData("src/core/Rowles.LeanCorpus/Search/Example.cs", true)]
+    [InlineData("src/core/Rowles.Text/Analysis/Example.cs", true)]
+    [InlineData("src/server/Rowles.LeanCorpus.Server.Core/Example.cs", false)]
+    public void NativeLibraryChangesRunItsPublishedClients(string path, bool expected) =>
+        Assert.Equal(expected, Items(Plan("pr", path), "jobs").Contains("native-abi"));
+
     [Fact]
     public void BrowserChangesRunOnDedicatedWorkers()
     {
@@ -86,5 +114,16 @@ public sealed class CiPlannerTests
         Assert.Contains("orchard-browser-linux", Items(plan, "jobs"));
         Assert.Contains("orchard-browser-windows", Items(plan, "jobs"));
         Assert.Equal("all", plan["suite"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("src/server/Rowles.LeanCorpus.Server.Studio/Example.cs")]
+    [InlineData("src/server/Rowles.LeanCorpus.Server.AdminUI/Example.cs")]
+    public void StudioChangesRequireBrowserValidation(string path)
+    {
+        var plan = Plan("pr", path);
+        Assert.Contains("server-studio-functional:Functional", Items(plan, "targets"));
+        Assert.Contains("studio-browser-linux", Items(plan, "jobs"));
+        Assert.Contains("windows-tests", Items(plan, "jobs"));
     }
 }

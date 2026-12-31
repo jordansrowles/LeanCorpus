@@ -2,7 +2,7 @@
 adr: ADR034
 title: "Shape values use stable Packed BKD primitives and document-level relations"
 date: 2026-09-24
-last-updated: 2026-12-25
+last-updated: 2026-12-31
 status: Accepted
 version-added: 4.0.0
 summary: "Freeze the shape primitive bytes, value identity, field metadata, tessellation boundary and Geo/XY document relation semantics."
@@ -36,6 +36,20 @@ interpreting the field bytes. Merge rejects conflicting recorded kinds before
 writing the merged segment. Background merges offer the merge policy only segments
 whose kinds agree, and a segment with no document to keep never conflicts. Point and shape data remain distinguishable without
 changing the generic Packed BKD field directory.
+
+Since 5.0 a field also has one kind in the whole index. The writer refuses a
+document, block, set of updates or `AddIndexes` source that would give a field
+another kind, before it changes anything, with an `InvalidOperationException`
+that names the field and both kinds. It makes no difference whether the other
+values are buffered, flushed or committed. A kind is free again when no document
+that is kept has a value of it: deleted documents stop counting at the next
+commit, and soft-deleted ones when their retention ends. A merge follows the
+same rule, so a kind that only deleted documents had is not recorded in its
+output and does not stop it.
+
+An index that LeanCorpus 4.x wrote can hold several kinds. It still opens, and
+its writer accepts the kinds it holds and no other, so the documents can be
+replaced. Older Geo points, which record no kind, count as Geo points.
 
 Every occurrence of a shape field name in a document has a 0-based value
 ordinal in document field order. It is stored in the upper 26 bits of the
@@ -165,3 +179,4 @@ search-session identity does not depend on runtime object hashes.
 | 2026-09-24 | Accepted | Original decision accepted. | `18582944b` |
 | 2026-09-24 | Amended | Separated optional shape DocValues operational metadata under ADR035 from primitive bytes and relation semantics. | `47abc8185` |
 | 2026-12-25 | Clarified | Background merges keep segments of different kinds apart instead of failing. | 4.3.0 |
+| 2026-12-31 | Amended | A field has one kind in the whole index: the writer refuses another before it changes anything. | 5.0.0 |

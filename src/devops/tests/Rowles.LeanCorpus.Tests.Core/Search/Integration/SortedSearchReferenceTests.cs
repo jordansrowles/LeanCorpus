@@ -37,23 +37,19 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
         .. Both(static down => Number(SortField.SortedNumeric("numbers", SortValueSelector.Min, down), static item => item.Numbers)),
         .. Both(static down => Number(SortField.SortedNumeric("numbers", SortValueSelector.Max, down), static item => item.Numbers)),
         .. Both(static down => Number(SortField.Numeric("mixedNumber", down), static item => item.MixedNumber)),
-        .. Both(static down => Number(SortField.Numeric("storedNumber", down), static item => item.StoredNumber)),
         .. Both(static down => Number(SortField.Numeric("absent", down), static _ => [])),
         .. Both(static down => Whole(SortField.Int64("whole", down), static item => item.Whole)),
         .. Both(static down => Whole(SortField.SortedInt64("wholes", SortValueSelector.Min, down), static item => item.Wholes)),
         .. Both(static down => Whole(SortField.SortedInt64("wholes", SortValueSelector.Max, down), static item => item.Wholes)),
         .. Both(static down => Whole(SortField.Int64("mixedWhole", down), static item => item.MixedWhole)),
-        .. Both(static down => Whole(SortField.Int64("storedWhole", down), static item => item.StoredWhole)),
         .. Both(static down => Number(SortField.Numeric("whole", down), static item => [.. item.Whole.Select(static value => (double)value)])),
         .. Both(static down => Number(SortField.Numeric("mixedWhole", down), static item => [.. item.MixedWhole.Select(static value => (double)value)])),
         .. Both(static down => Number(SortField.SortedNumeric("wholes", SortValueSelector.Min, down), static item => [.. item.Wholes.Select(static value => (double)value)])),
         .. Both(static down => Number(SortField.SortedNumeric("wholes", SortValueSelector.Max, down), static item => [.. item.Wholes.Select(static value => (double)value)])),
-        .. Both(static down => Text(SortField.String("bytes", down), static item => item.Bytes)),
         .. Both(static down => Text(SortField.String("name", down), static item => item.Name)),
         .. Both(static down => Text(new SortField(SortFieldType.String, "names", down), static item => item.Names)),
         .. Both(static down => Text(new SortField(SortFieldType.String, "names", down, SortValueSelector.Max), static item => item.Names)),
         .. Both(static down => Text(SortField.String("mixedName", down), static item => item.MixedName)),
-        .. Both(static down => Text(SortField.String("storedName", down), static item => item.StoredName)),
         .. Both(static down => Distance(SortField.GeoDistance("place", MapOrigin, down), static item => item.Places.Select(static at => GeoEncodingUtils.HaversineDistance(
             MapOrigin.Latitude, MapOrigin.Longitude, GeoEncodingUtils.DecodeLat(GeoEncodingUtils.EncodeLat(at.Y)), GeoEncodingUtils.DecodeLon(GeoEncodingUtils.EncodeLon(at.X)))))),
         .. Both(static down => Distance(SortField.XYDistance("spot", FlatOrigin, down), static item => item.Spots.Select(static at => Math.Sqrt(((double)at.X - FlatOrigin.X) * ((double)at.X - FlatOrigin.X) + ((double)at.Y - FlatOrigin.Y) * ((double)at.Y - FlatOrigin.Y)))))
@@ -71,6 +67,15 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
     {
         using var index = new SortedIndex(_fixture, segments, sort: null);
         index.CheckEveryOrder(new IndexSearcherConfig { ParallelSearch = parallel, MaxConcurrency = 3 });
+    }
+
+    [Theory(DisplayName = "Sorting: Results that are sorted again match the documents sorted in memory")]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void SortedAgain_MatchesTheDocumentsSortedInMemory(int segments)
+    {
+        using var index = new SortedIndex(_fixture, segments, sort: null);
+        index.CheckRescoring();
     }
 
     [Fact(DisplayName = "Sorting: Several indexes searched together match the documents sorted in memory")]
@@ -123,16 +128,13 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
     [Theory(DisplayName = "Sorting: Only trustworthy segments from before 4.3 stop early")]
     [InlineData("number", SortFieldType.Numeric, true)]
     [InlineData("numbers", SortFieldType.Numeric, true)]
-    [InlineData("mixedNumber", SortFieldType.Numeric, false)]
-    [InlineData("storedNumber", SortFieldType.Numeric, true)]
+    [InlineData("mixedNumber", SortFieldType.Numeric, true)]
     [InlineData("whole", SortFieldType.Int64, true)]
-    [InlineData("mixedWhole", SortFieldType.Int64, false)]
-    [InlineData("storedWhole", SortFieldType.Int64, true)]
+    [InlineData("mixedWhole", SortFieldType.Int64, true)]
     [InlineData("id", SortFieldType.String, true)]
     [InlineData("name", SortFieldType.String, false)]
     [InlineData("names", SortFieldType.String, false)]
     [InlineData("mixedName", SortFieldType.String, false)]
-    [InlineData("storedName", SortFieldType.String, true)]
     public void SegmentsFromBefore43_StopEarlyOnlyWhenTrustworthy(string name, SortFieldType type, bool trustworthy)
     {
         var field = new SortField(type, name);
@@ -220,18 +222,7 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
     /// <summary>Requires the first results, and pages of results joined together, to be the documents in the expected order.</summary>
     private static void Compare(string name, List<Hit> hits, Order[] orders, Func<int, TopDocs> search, Func<ScoreDoc, int, TopDocs> after)
     {
-        var expected = new List<Hit>(hits);
-        expected.Sort((a, b) =>
-        {
-            foreach (Order order in orders)
-            {
-                int comparison = order.Compare(a, b);
-                if (comparison != 0)
-                    return comparison;
-            }
-
-            return a.DocId.CompareTo(b.DocId);
-        });
+        List<Hit> expected = SortInMemory(hits, orders);
         foreach (int count in new[] { 1, 6, 50, Documents * 2 })
         {
             TopDocs results = search(count);
@@ -245,6 +236,23 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
 
         for (int from = 0; from < expected.Count; from += 37)
             Same($"{name}, after {from}", expected.Skip(from + 1).Take(37), after(new ScoreDoc(expected[from].DocId, expected[from].Score), 37));
+    }
+
+    private static List<Hit> SortInMemory(List<Hit> hits, Order[] orders)
+    {
+        var expected = new List<Hit>(hits);
+        expected.Sort((a, b) =>
+        {
+            foreach (Order order in orders)
+            {
+                int comparison = order.Compare(a, b);
+                if (comparison != 0)
+                    return comparison;
+            }
+
+            return a.DocId.CompareTo(b.DocId);
+        });
+        return expected;
     }
 
     private static void Same(string name, IEnumerable<Hit> expected, TopDocs results)
@@ -311,7 +319,7 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
     private sealed record Item(
         int Id, int Stones, double[] Number, double[] Numbers, double[] MixedNumber, double[] StoredNumber,
         long[] Whole, long[] Wholes, long[] MixedWhole, long[] StoredWhole,
-        string[] Name, string[] Names, string[] MixedName, string[] StoredName, string[] Bytes,
+        string[] Name, string[] Names, string[] MixedName, string[] StoredName,
         (float X, float Y)[] Places, (float X, float Y)[] Spots);
 
     #endregion
@@ -380,6 +388,34 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
             }
         }
 
+        /// <summary>Sorts part of the results of a first search, which arrive in no useful order, by every order.</summary>
+        public void CheckRescoring()
+        {
+            using var searcher = new IndexSearcher(Directory);
+            var random = new Random(11); // NOSONAR: S2245, repeatable test documents.
+            foreach (var (kind, query, matches) in Queries())
+            {
+                Hit[] shuffled = [.. Hits(searcher, query, matches, 0)];
+                random.Shuffle(shuffled);
+                List<Hit> first = [.. shuffled.Take(shuffled.Length - 20)];
+                var firstPass = new TopDocs(1234, [.. first.Select(static hit => new ScoreDoc(hit.DocId, hit.Score))], isPartial: true);
+                foreach (Order[] orders in Orders())
+                {
+                    List<Hit> expected = SortInMemory(first, orders);
+                    var rescorer = new SortRescorer(Fields(orders));
+                    foreach (int count in new[] { 1, 6, first.Count, Documents * 2 })
+                    {
+                        TopDocs results = rescorer.Rescore(searcher, firstPass, count);
+                        Same($"{kind} sorted again by {Describe(orders)}, first {count}", expected.Take(count), results);
+                        Assert.Equal(expected.Take(count).Select(static hit => hit.Score), results.ScoreDocs.Select(static hit => hit.Score));
+                        Assert.Equal((1234, true), (results.TotalHits, results.IsPartial));
+                    }
+                    Assert.Empty(rescorer.Rescore(searcher, firstPass, 0).ScoreDocs);
+                    Assert.Empty(rescorer.Rescore(searcher, TopDocs.Empty, 5).ScoreDocs);
+                }
+            }
+        }
+
         /// <summary>Documents in each segment have to be in the order of the index, and in the order they were added when that is equal.</summary>
         public void CheckPhysicalOrder(Order[] orders)
         {
@@ -403,7 +439,8 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
             return hits;
         }
 
-        private IndexWriter Open() => new(Directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance, IndexSort = _sort });
+        /// <summary>Declares sorting only: a field that is also declared for faceting stores more than sorting needs.</summary>
+        private IndexWriter Open() => new(Directory, new IndexWriterConfig { Schema = new IndexSchema { DefaultUsage = FieldUsage.Sort }, MergePolicy = NoMergePolicy.Instance, IndexSort = _sort });
 
         private LeanDocument Create(Random random, int id)
         {
@@ -419,18 +456,14 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
 
             double[] mixedNumber = Some(1, Number);
             foreach (double value in mixedNumber)
-                document.Add(new NumericField("mixedNumber", value, stored: random.Next(2) == 0, boost: 1, storeDocValues: random.Next(2) == 0));
+                document.Add(new NumericField("mixedNumber", value, stored: random.Next(2) == 0));
             long[] mixedWhole = Some(1, Whole);
             foreach (long value in mixedWhole)
-                document.Add(new Int64Field("mixedWhole", value, stored: random.Next(2) == 0, boost: 1, storeDocValues: random.Next(2) == 0));
+                document.Add(new Int64Field("mixedWhole", value, stored: random.Next(2) == 0));
 
-            // Without values to sort by, text can only be read back when it is stored.
             string[] mixedName = Some(1, Text);
             foreach (string value in mixedName)
-            {
-                bool sortable = random.Next(2) == 0;
-                document.Add(new StringField("mixedName", value, stored: !sortable, boost: 1, storeDocValues: sortable));
-            }
+                document.Add(new StringField("mixedName", value, stored: random.Next(2) == 0));
 
             var item = new Item(id, stones,
                 Add(Some(1, Number), static value => new NumericField("number", value)),
@@ -445,7 +478,6 @@ public sealed class SortedSearchReferenceTests : IClassFixture<TestDirectoryFixt
                 Add(Some(3, Text), static value => new StringField("names", value)),
                 mixedName,
                 Add(Some(1, Text), static value => new StoredField("storedName", value)),
-                Add(Some(1, Text), static value => new BinaryField("bytes", Encoding.UTF8.GetBytes(value))),
                 Add(Some(2, () => (random.Next(-360, 361) / 2f, random.Next(-90, 91) / 1.5f)), static value => new GeoPointField("place", value.Item2, value.Item1)),
                 Add(Some(2, () => (random.Next(-20, 20) / 4f, random.Next(-20, 20) / 4f)), static value => new XYPointField("spot", value.Item1, value.Item2)));
             _items.Add(id, item);

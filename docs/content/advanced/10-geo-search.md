@@ -76,9 +76,20 @@ remains a query hit and receives a missing distance value for this sort.
 
 Geo and XY points have different coordinate encodings even though both use the
 same two-dimensional, four-byte Packed BKD layout. Segment metadata identifies
-the kind. Geo and XY point queries check that kind before reading packed data,
-so indexes may contain historical segments that use the same field name for
-different point kinds: each query matches only compatible segments.
+the kind. Geo and XY point queries check that kind before reading packed data.
+
+A field holds one kind of value in the whole index: Geo points, XY points, Geo
+shapes or XY shapes. Adding a document with another kind throws
+`InvalidOperationException`, which names the field and both kinds, and changes
+nothing. The same goes for updates and `AddIndexes`. To change the kind of a
+field, use a new field name, or delete every document that has a value in it and
+commit first.
+
+LeanCorpus 4.x accepted another kind once the first had been committed, so an
+older index can hold several. Such an index still opens, and each query matches
+only the segments with its kind. The writer accepts the kinds that are there and
+no other. To repair it, update the documents of the wrong kind and commit, and
+then only the right kind is accepted.
 
 Legacy segments without spatial-kind metadata remain supported for Geo when
 both `<field>_lat` and `<field>_lon` numeric fields are present. Packed layout
@@ -90,8 +101,8 @@ other point kind keep their query membership and `TotalHits`, but their sort
 distance is missing and they follow documents with a distance. Background
 merges only combine segments whose kinds agree, and legacy Geo and modern Geo
 agree. `ForceMerge` and `Compact` reject different kinds for the same field
-before they write a destination segment. To repair such an index, replace every
-document of the segments with the wrong kind, commit, and merge again.
+before they write a destination segment, unless only deleted documents have the
+other kind. Repair the index as above and merge again.
 
 ## XY points
 
@@ -204,10 +215,8 @@ remain analytic query shapes using the existing Haversine Earth radius;
 crossing rectangles, lines and polygons handle the International Date Line.
 Query circles may cross the Date Line and include polar locations.
 
-Shape field names have a persisted Geo/XY and point/shape kind. One DWPT rejects
-registering a field name with conflicting spatial kinds. Different historical
-segments may retain different kinds under that name, but a merge cannot put
-those kinds into one segment.
+Shape field names have a persisted Geo/XY and point/shape kind, and the
+[same rule as points](#geo-and-xy-point-kinds): one kind for each field.
 
 ## WKT and simplification
 

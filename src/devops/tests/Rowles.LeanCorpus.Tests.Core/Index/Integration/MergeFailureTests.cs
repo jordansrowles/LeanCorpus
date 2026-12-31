@@ -82,11 +82,15 @@ public sealed class MergeFailureTests : IClassFixture<TestDirectoryFixture>
         using (var writer = new IndexWriter(dir, new IndexWriterConfig { MergePolicy = new TieredMergePolicy(2) }))
         {
             int failures = 0;
+            bool failing = true;
             using var hooks = new WriterTestHooks(writer);
+            // Both the finished segment and the commit can start the merge, so more than one attempt may fail.
             hooks.MergeCheckpoint = reached =>
             {
-                if (reached == stage && Interlocked.Exchange(ref failures, 1) == 0)
-                    throw denied ? new UnauthorizedAccessException("injected") : new IOException("injected: disk full");
+                if (reached != stage || !Volatile.Read(ref failing))
+                    return;
+                Interlocked.Increment(ref failures);
+                throw denied ? new UnauthorizedAccessException("injected") : new IOException("injected: disk full");
             };
             writer.AddDocument(MakeDoc("doc-0", "first"));
             writer.Commit();
@@ -94,11 +98,12 @@ public sealed class MergeFailureTests : IClassFixture<TestDirectoryFixture>
             writer.Commit();
             writer.WaitForMerges(token);
 
-            Assert.Equal(1, failures);
+            Assert.True(failures > 0);
             Assert.Equal(2, writer.CommittedSegments.Count);
             Assert.Equal(2, Directory.GetFiles(dirPath, "*.seg").Length);
             Assert.Equal(2, Directory.GetFiles(dirPath, "*.dic").Length);
 
+            Volatile.Write(ref failing, false);
             writer.AddDocument(MakeDoc("doc-2", "third"));
             writer.Commit();
             writer.WaitForMerges(token);

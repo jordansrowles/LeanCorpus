@@ -195,7 +195,7 @@ public sealed class FuzzyExpansionCachePolicyTests : IClassFixture<TestDirectory
     }
 
     [Fact]
-    public void FuzzyDistanceRemainsUtf8ByteBasedForUnicodeAndTranspositions()
+    public void FuzzyDistanceCountsLettersAndSwapsOnce()
     {
         var terms = new[]
         {
@@ -219,21 +219,23 @@ public sealed class FuzzyExpansionCachePolicyTests : IClassFixture<TestDirectory
         using var reader = TermDictionaryReader.Open(path);
 
         var cafeOneEdit = reader.GetFuzzyMatches("body\0", "cafe".AsSpan(), 1, 50, useCache: false);
-        Assert.DoesNotContain(cafeOneEdit, static match => match.Term == "body\0café");
-        var cafeTwoEdits = reader.GetFuzzyMatches("body\0", "cafe".AsSpan(), 2, 50, useCache: false);
-        Assert.Contains(cafeTwoEdits, static match => match.Term == "body\0café" && match.Distance == 2);
+        Assert.Equal([("body\0cafe", 0), ("body\0café", 1)], cafeOneEdit.Select(static match => (match.Term, match.Distance)));
 
-        var nfcMatches = reader.GetFuzzyMatches("body\0", "\u00E9".AsSpan(), 2, 50, useCache: false);
-        Assert.DoesNotContain(nfcMatches, static match => match.Term == "body\0e\u0301");
+        // A letter with a separate accent is two characters.
+        var composedMatches = reader.GetFuzzyMatches("body\0", "\u00E9".AsSpan(), 2, 50, useCache: false);
+        Assert.Contains(composedMatches, static match => match.Term == "body\0e\u0301" && match.Distance == 2);
 
         var supplementaryMatches = reader.GetFuzzyMatches(
-            "body\0", "\U00010000".AsSpan(), 2, 50, useCache: false);
-        Assert.DoesNotContain(supplementaryMatches, static match => match.Term == "body\0\U0001FFFF");
+            "body\0", "\U00010000".AsSpan(), 1, 50, useCache: false);
+        Assert.Contains(supplementaryMatches, static match => match.Term == "body\0\U0001FFFF" && match.Distance == 1);
 
-        var transpositionOneEdit = reader.GetFuzzyMatches("body\0", "ab".AsSpan(), 1, 50, useCache: false);
-        Assert.DoesNotContain(transpositionOneEdit, static match => match.Term == "body\0ba");
-        var transpositionTwoEdits = reader.GetFuzzyMatches("body\0", "ab".AsSpan(), 2, 50, useCache: false);
-        Assert.Contains(transpositionTwoEdits, static match => match.Term == "body\0ba" && match.Distance == 2);
+        foreach (int edits in new[] { 1, 2 })
+        {
+            var swapped = reader.GetFuzzyMatches("body\0", "ab".AsSpan(), edits, 50, useCache: false);
+            Assert.Contains(swapped, static match => match.Term == "body\0ba" && match.Distance == 1);
+        }
+
+        Assert.DoesNotContain(reader.GetFuzzyMatches("body\0", "ab".AsSpan(), 0, 50, useCache: false), static match => match.Term == "body\0ba");
 
         var emptyTerm = Assert.Single(reader.GetFuzzyMatches("body\0", ReadOnlySpan<char>.Empty, 0, 50, useCache: false));
         Assert.Equal("body\0", emptyTerm.Term);

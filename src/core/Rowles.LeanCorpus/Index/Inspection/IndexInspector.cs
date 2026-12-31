@@ -41,9 +41,7 @@ public sealed class IndexInspector : IDisposable
         try
         {
             _format = IndexFormatInspector.Inspect(_directory);
-            _infos = _format.SegmentIds
-                .Select(id => SegmentInfo.ReadFrom(Path.Combine(fullPath, id + ".seg")))
-                .ToArray();
+            _infos = ReadCommittedSegments(fullPath, _format);
             _readers = new SegmentReader[_infos.Length];
             _documentBases = new int[_infos.Length];
             int documentBase = 0;
@@ -71,9 +69,7 @@ public sealed class IndexInspector : IDisposable
         _directory = directory;
         _format = format;
         _binding = binding;
-        _infos = format.SegmentIds
-            .Select(id => SegmentInfo.ReadFrom(Path.Combine(directory.DirectoryPath, id + ".seg")))
-            .ToArray();
+        _infos = ReadCommittedSegments(directory.DirectoryPath, format);
         _readers = new SegmentReader[_infos.Length];
         _documentBases = new int[_infos.Length];
         int documentBase = 0;
@@ -85,6 +81,21 @@ public sealed class IndexInspector : IDisposable
                 ?? throw new InvalidDataException($"The leased searcher does not read segment '{segmentId}' of the inspected commit.");
             documentBase = checked(documentBase + _infos[index].DocCount);
         }
+    }
+
+    private static SegmentInfo[] ReadCommittedSegments(string directoryPath, IndexFormatInventory format)
+    {
+        var infos = new SegmentInfo[format.SegmentIds.Count];
+        for (int index = 0; index < infos.Length; index++)
+            infos[index] = SegmentInfo.ReadFrom(Path.Combine(directoryPath, format.SegmentIds[index] + ".seg"));
+
+        // Legacy commits rely on the deletion state in the segment files themselves.
+        if (format.SegmentStates.Count == infos.Length)
+        {
+            for (int index = 0; index < infos.Length; index++)
+                format.SegmentStates[index].ApplyTo(infos[index]);
+        }
+        return infos;
     }
 
     /// <summary>Gets the overview of the committed snapshot and its physical files.</summary>
@@ -215,40 +226,15 @@ public sealed class IndexInspector : IDisposable
                 if (spatial is not null)
                     spatialKind ??= spatial.Kind;
 
-                for (int localId = 0; localId < reader.MaxDoc; localId++)
-                {
-                    if (!reader.IsLive(localId))
-                        continue;
-                    if (reader.HasFieldValue(name, localId))
-                        documentsWithValue++;
-                    if (reader.GetStoredFields(localId).ContainsKey(name)
-                        || reader.GetStoredBinaryFields(localId).ContainsKey(name))
-                        stored = true;
-                }
-
+                var values = CountLiveFieldValues(reader, name);
+                documentsWithValue += values.Count;
+                stored |= values.Stored;
                 if (reader.HasTermVectors && !hasTermVectors)
-                {
-                    for (int localId = 0; localId < reader.MaxDoc; localId++)
-                    {
-                        if (reader.IsLive(localId) && reader.GetTermVectors(localId)?.ContainsKey(name) == true)
-                        {
-                            hasTermVectors = true;
-                            break;
-                        }
-                    }
-                }
+                    hasTermVectors = HasLiveTermVectors(reader, name);
 
                 if (!info.FieldNames.Contains(name, StringComparer.Ordinal))
                     continue;
-                List<(string Term, long Offset)> terms = reader.GetAllTermsForField(string.Concat(name, "\0"));
-                foreach ((string qualifiedTerm, long _) in terms)
-                {
-                    string term = qualifiedTerm[(name.Length + 1)..];
-                    uniqueTerms.Add(term);
-                    foreach (int localId in reader.GetDocIds(name, term))
-                        if (reader.IsLive(localId))
-                            totalTermFrequency += reader.GetTermFrequency(name, term, localId);
-                }
+                totalTermFrequency += CollectFieldTerms(reader, name, uniqueTerms);
             }
 
             results.Add(new IndexInspectionField(name, indexed, stored, hasDocValues, hasTermVectors,
@@ -261,6 +247,48 @@ public sealed class IndexInspector : IDisposable
         }
 
         return Array.AsReadOnly(results.ToArray());
+    }
+
+    private static (int Count, bool Stored) CountLiveFieldValues(SegmentReader reader, string name)
+    {
+        int documentsWithValue = 0;
+        bool stored = false;
+        for (int localId = 0; localId < reader.MaxDoc; localId++)
+        {
+            if (!reader.IsLive(localId))
+                continue;
+            if (reader.HasFieldValue(name, localId))
+                documentsWithValue++;
+            if (reader.GetStoredFields(localId).ContainsKey(name)
+                || reader.GetStoredBinaryFields(localId).ContainsKey(name))
+                stored = true;
+        }
+        return (documentsWithValue, stored);
+    }
+
+    private static bool HasLiveTermVectors(SegmentReader reader, string name)
+    {
+        for (int localId = 0; localId < reader.MaxDoc; localId++)
+        {
+            if (reader.IsLive(localId) && reader.GetTermVectors(localId)?.ContainsKey(name) == true)
+                return true;
+        }
+        return false;
+    }
+
+    private static long CollectFieldTerms(SegmentReader reader, string name, HashSet<string> uniqueTerms)
+    {
+        long totalTermFrequency = 0;
+        List<(string Term, long Offset)> terms = reader.GetAllTermsForField(string.Concat(name, "\0"));
+        foreach ((string qualifiedTerm, long _) in terms)
+        {
+            string term = qualifiedTerm[(name.Length + 1)..];
+            uniqueTerms.Add(term);
+            foreach (int localId in reader.GetDocIds(name, term))
+                if (reader.IsLive(localId))
+                    totalTermFrequency += reader.GetTermFrequency(name, term, localId);
+        }
+        return totalTermFrequency;
     }
 
     /// <summary>Gets sorted indexed terms for a field, optionally narrowed by a prefix.</summary>

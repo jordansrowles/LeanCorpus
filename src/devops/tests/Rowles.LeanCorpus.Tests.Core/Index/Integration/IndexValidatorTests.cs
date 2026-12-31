@@ -49,7 +49,7 @@ public sealed class IndexValidatorTests : IClassFixture<TestDirectoryFixture>
     public void Validate_ValidIndex_IsHealthy()
     {
         var dir = new MMapDirectory(SubDir("val_valid"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc = new LeanDocument();
         doc.Add(new TextField("body", "hello world"));
         doc.Add(new StringField("id", "1"));
@@ -69,7 +69,7 @@ public sealed class IndexValidatorTests : IClassFixture<TestDirectoryFixture>
     public void Validate_MultipleSegments_ChecksAll()
     {
         var dir = new MMapDirectory(SubDir("val_multiseg"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
 
         for (int i = 0; i < 3; i++)
         {
@@ -101,7 +101,7 @@ public sealed class IndexValidatorTests : IClassFixture<TestDirectoryFixture>
     public void Validate_MissingSegmentFile_ReportsIssue()
     {
         var dir = new MMapDirectory(SubDir("val_missing"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc = new LeanDocument();
         doc.Add(new TextField("body", "hello"));
         writer.AddDocument(doc);
@@ -210,7 +210,7 @@ public sealed class IndexValidatorTests : IClassFixture<TestDirectoryFixture>
     public void Check_MissingRequiredFile_ReturnsStructuredIssue()
     {
         var dir = new MMapDirectory(SubDir("val_structured_missing"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc = new LeanDocument();
         doc.Add(new TextField("body", "hello"));
         writer.AddDocument(doc);
@@ -235,7 +235,7 @@ public sealed class IndexValidatorTests : IClassFixture<TestDirectoryFixture>
     public void Check_InvalidDocValuesHeader_ReturnsStableCode()
     {
         var dir = new MMapDirectory(SubDir("val_bad_dss"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc = new LeanDocument();
         doc.Add(new StringField("tag", "alpha"));
         doc.Add(new StringField("tag", "beta"));
@@ -254,7 +254,7 @@ public sealed class IndexValidatorTests : IClassFixture<TestDirectoryFixture>
     public void Check_UnregisteredStoredFieldCompression_ReturnsIssue()
     {
         var dir = new MMapDirectory(SubDir("val_bad_compression"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc = new LeanDocument();
         doc.Add(new TextField("body", "hello"));
         writer.AddDocument(doc);
@@ -322,7 +322,7 @@ public sealed class IndexValidatorTests : IClassFixture<TestDirectoryFixture>
     public void Check_MissingDeletionGenerationFile_ReturnsIssue()
     {
         var dir = new MMapDirectory(SubDir("val_missing_del_gen"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var keep = new LeanDocument();
         keep.Add(new TextField("body", "keep"));
         var delete = new LeanDocument();
@@ -345,7 +345,7 @@ public sealed class IndexValidatorTests : IClassFixture<TestDirectoryFixture>
     public void Check_MissingVectorAndHnswFiles_ReturnIssues()
     {
         var dir = new MMapDirectory(SubDir("val_missing_vector_hnsw"));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             for (int i = 0; i < 2; i++)
             {
@@ -377,7 +377,7 @@ public sealed class IndexValidatorTests : IClassFixture<TestDirectoryFixture>
     public void Check_WithDeepDocValues_CatchesCorruptOffsets()
     {
         var dir = new MMapDirectory(SubDir("val_deep_bad_dss"));
-        using var writer = new IndexWriter(dir, new IndexWriterConfig());
+        using var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet });
         var doc = new LeanDocument();
         doc.Add(new StringField("tag", "alpha"));
         writer.AddDocument(doc);
@@ -410,7 +410,7 @@ public sealed class IndexValidatorTests : IClassFixture<TestDirectoryFixture>
     public void Check_DeepInt64DocValuesSemanticCorruption_ReturnsReadFailure(string pattern, string formatId)
     {
         var dir = new MMapDirectory(SubDir("val_deep_int64_" + formatId.Split('.').Last()));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig()))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet }))
         {
             var document = new LeanDocument();
             document.Add(new Int64Field("single", 42));
@@ -437,7 +437,7 @@ public sealed class IndexValidatorTests : IClassFixture<TestDirectoryFixture>
     private MMapDirectory CreateIndex(string name, bool useCompoundFile)
     {
         var directory = new MMapDirectory(SubDir(name));
-        using var writer = new IndexWriter(directory, new IndexWriterConfig { UseCompoundFile = useCompoundFile });
+        using var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, UseCompoundFile = useCompoundFile });
         var document = new LeanDocument();
         document.Add(new TextField("body", "checksum validation"));
         writer.AddDocument(document);

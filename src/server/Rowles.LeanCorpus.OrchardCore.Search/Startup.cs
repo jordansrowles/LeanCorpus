@@ -19,6 +19,8 @@ namespace Rowles.LeanCorpus.OrchardCore.Search;
 /// <summary>Registers the LeanCorpus Orchard Core provider.</summary>
 public sealed class Startup : StartupBase
 {
+    internal const string ProviderName = "LeanCorpus";
+
     public override void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton<LeanCorpusIndexPathResolver>();
@@ -32,17 +34,17 @@ public sealed class Startup : StartupBase
         services.AddSingleton<ILeanCorpusFailureInjector, NoOpLeanCorpusFailureInjector>();
 
         services.AddIndexingSource<LeanCorpusIndexManager, LeanCorpusDocumentIndexManager, LeanCorpusIndexNameProvider>(
-            "LeanCorpus",
+            ProviderName,
             "Content",
             entry =>
             {
-                entry.DisplayName = new LocalizedString("LeanCorpus", "LeanCorpus");
+                entry.DisplayName = new LocalizedString(ProviderName, ProviderName);
                 entry.Description = new LocalizedString("Embedded LeanCorpus index", "Embedded LeanCorpus index");
             },
-            provider => provider.DisplayName = new LocalizedString("LeanCorpus", "LeanCorpus"));
+            provider => provider.DisplayName = new LocalizedString(ProviderName, ProviderName));
         services.AddIndexProfileHandler<LeanCorpusIndexProfileHandler>();
 
-        services.AddSearchService<LeanCorpusSearchService>("LeanCorpus");
+        services.AddSearchService<LeanCorpusSearchService>(ProviderName);
         services.AddScoped<IQuerySource, LeanCorpusQuerySource>();
         services.AddScoped<IDisplayDriver<IndexProfile>, LeanCorpusIndexProfileDisplayDriver>();
         services.AddScoped<IDisplayDriver<Query>, LeanCorpusQueryDisplayDriver>();

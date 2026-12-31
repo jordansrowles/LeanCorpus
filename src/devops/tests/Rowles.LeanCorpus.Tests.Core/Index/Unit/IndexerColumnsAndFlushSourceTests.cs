@@ -57,36 +57,6 @@ public sealed class IndexerColumnsAndFlushSourceTests
         Assert.Empty(column.GetEntries().Values);
     }
 
-    [Fact(DisplayName = "MultiValuedColumn: stores multiple values and preserves gaps")]
-    public void MultiValuedColumn_StoresMultipleValuesAndPreservesGaps()
-    {
-        var column = new MultiValuedColumn<int>();
-
-        column.Add(0, 10);
-        column.Add(0, 11);
-        column.Add(2, 20);
-
-        Assert.Equal([10, 11], column.GetValues(0).ToArray());
-        Assert.Empty(column.GetValues(1).ToArray());
-        Assert.Equal([20], column.GetValues(2).ToArray());
-        Assert.Empty(column.GetValues(3).ToArray());
-
-        var raw = column.GetRawData();
-        Assert.Equal([0, -1, 2, -1], raw.DocStarts.AsSpan(0, 4).ToArray());
-        Assert.Equal([10, 11, 20], raw.Values.AsSpan(0, raw.ValueCount).ToArray());
-        Assert.Equal(3, raw.ValueCount);
-        Assert.Equal(2, raw.MaxDocId);
-
-        column.Clear();
-
-        Assert.Empty(column.GetValues(0).ToArray());
-        var cleared = column.GetRawData();
-        Assert.Empty(cleared.DocStarts);
-        Assert.Empty(cleared.Values);
-        Assert.Equal(0, cleared.ValueCount);
-        Assert.Equal(0, cleared.MaxDocId);
-    }
-
     [Fact(DisplayName = "DwptFlushSnapshot: owns detached state after DWPT reset")]
     public void DwptFlushSnapshot_OwnsDetachedStateAfterDwptReset()
     {
@@ -104,15 +74,13 @@ public sealed class IndexerColumnsAndFlushSourceTests
         Assert.Contains(Enumerable.Range(0, batch.Postings.TermCount),
             termId => Encoding.UTF8.GetString(batch.Postings.GetTerm(termId)) == "body\0alpha");
 
-        var pending = new FlushPendingState(batch, 4, 0, 10, 10)
+        var pending = new FlushPendingState(batch, 4, 0)
         {
             ExecutionTask = Task.FromResult(new SegmentInfo { SegmentId = "seg_4", DocCount = 1 })
         };
 
         Assert.Equal(1, pending.DocCount);
         Assert.Equal(4, pending.SegmentOrdinal);
-        Assert.Equal(10, pending.SeqStart);
-        Assert.Equal(10, pending.SeqEnd);
         Assert.Equal("seg_4", pending.ExecutionTask!.Result.SegmentId);
         batch.Dispose();
     }
@@ -127,15 +95,13 @@ public sealed class IndexerColumnsAndFlushSourceTests
         Assert.NotEmpty(batch.StoredFieldIds);
         Assert.NotEmpty(batch.StoredValues);
         Assert.NotEmpty(batch.StoredFieldIdToName);
-        Assert.NotEmpty(batch.NumericIndex);
-        Assert.NotEmpty(batch.Int64Index);
+        Assert.NotEmpty(batch.NumericColumns);
+        Assert.NotEmpty(batch.Int64Columns);
         Assert.NotEmpty(batch.Vectors);
-        Assert.NotEmpty(batch.NumericDocValues);
-        Assert.NotEmpty(batch.Int64DocValues);
+        Assert.All(batch.NumericColumns.Values, column => Assert.Same(column, column.DocValues));
+        Assert.All(batch.Int64Columns.Values, column => Assert.Same(column, column.DocValues));
         Assert.NotEmpty(batch.SortedDocValues);
         Assert.NotEmpty(batch.SortedSetDocValues);
-        Assert.NotEmpty(batch.SortedNumericDocValues);
-        Assert.NotEmpty(batch.Int64SortedDocValues);
         Assert.NotEmpty(batch.BinaryDocValues);
         Assert.NotNull(batch.Blocks);
         Assert.True(batch.Postings.TermCount > 0);
@@ -147,7 +113,9 @@ public sealed class IndexerColumnsAndFlushSourceTests
         return new DocumentsWriterPerThread(analyser, new Dictionary<string, IAnalyser>(), new IndexWriterConfig
         {
             DefaultAnalyser = analyser,
-            StoreTermVectors = true
+            StoreTermVectors = true,
+            // Every column kind is exercised, so every field declares sorting and facets.
+            Schema = new IndexSchema { DefaultUsage = FieldUsage.Sort | FieldUsage.Facet }
         });
     }
 
@@ -159,8 +127,7 @@ public sealed class IndexerColumnsAndFlushSourceTests
             "tag",
             "alpha",
             stored: true,
-            boost: 1.5f,
-            docValues: StringDocValues.Sorted | StringDocValues.SortedSet | StringDocValues.Binary));
+            boost: 1.5f));
         document.Add(new NumericField("price", 1.5, stored: true, boost: 1.2f));
         document.Add(new Int64Field("count", 3, stored: true, boost: 1.3f));
         document.Add(new StoredField("note", "stored"));

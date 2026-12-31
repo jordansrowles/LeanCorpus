@@ -5,7 +5,7 @@ namespace Rowles.LeanCorpus.Search.Searcher;
 
 public sealed partial class IndexSearcher
 {
-    private void ExecuteGeoBoundingBoxQuery(GeoBoundingBoxQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static void ExecuteGeoBoundingBoxQuery(GeoBoundingBoxQuery query, SegmentReader reader, ref TopNCollector collector)
     {
         if (!TryCreateGeoBounds(query.MinLat, query.MaxLat, query.MinLon, query.MaxLon, out GeoQueryBounds bounds))
             return;
@@ -38,7 +38,7 @@ public sealed partial class IndexSearcher
             ref collector);
     }
 
-    private void ExecuteGeoDistanceQuery(GeoDistanceQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static void ExecuteGeoDistanceQuery(GeoDistanceQuery query, SegmentReader reader, ref TopNCollector collector)
     {
         if (!TryCreateGeoDistanceBounds(query, out GeoQueryBounds bounds))
             return;
@@ -114,7 +114,7 @@ public sealed partial class IndexSearcher
         }
     }
 
-    private void ExecuteXYBoundingBoxQuery(XYBoundingBoxQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static void ExecuteXYBoundingBoxQuery(XYBoundingBoxQuery query, SegmentReader reader, ref TopNCollector collector)
     {
         if (!SpatialPointFieldCompatibility.TryGetCompatiblePackedField(
                 reader, query.Field, SpatialFieldKind.XYPoint, out _))
@@ -137,7 +137,7 @@ public sealed partial class IndexSearcher
         CollectXYMatches(reader, query.Field, documentIds, query.Boost, ref collector);
     }
 
-    private void ExecuteXYDistanceQuery(XYDistanceQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static void ExecuteXYDistanceQuery(XYDistanceQuery query, SegmentReader reader, ref TopNCollector collector)
     {
         if (!SpatialPointFieldCompatibility.TryGetCompatiblePackedField(
                 reader, query.Field, SpatialFieldKind.XYPoint, out _))
@@ -256,7 +256,7 @@ public sealed partial class IndexSearcher
         {
             if (!reader.IsLive(docId))
                 continue;
-            if (packedFieldPresent && reader.TryGetBinaryDocValues(exactField, docId, out _))
+            if (packedFieldPresent && reader.HasBinaryDocValue(exactField, docId))
                 continue;
             if (!reader.TryGetNumericValue(lonField, docId, out double longitude)
                 || !bounds.ContainsLongitude(longitude)

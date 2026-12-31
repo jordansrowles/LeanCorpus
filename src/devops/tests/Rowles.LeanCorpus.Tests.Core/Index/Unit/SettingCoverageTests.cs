@@ -49,9 +49,6 @@ public sealed class SettingCoverageTests
 
     private static readonly Dictionary<string, string> SettingsWithoutAnEffect = new()
     {
-        ["IndexWriterConfig.AnalyserInternCacheSize"] = "Obsolete. The analyser no longer creates strings to cache.",
-        ["IndexWriterConfig.PostingsSkipInterval"] = "Obsolete. Skip points are always 128 documents apart.",
-        ["IndexWriterConfig.TrackSequenceNumbers"] = "Obsolete, removed in 5.0.",
         ["IndexWriterConfig.VectorQuantisation"] = "Only None can still be written; other values are refused.",
         ["IndexCheckOptions.VerifyLiveDocs"] = "Live-doc files are always checked.",
     };

@@ -216,7 +216,7 @@ public sealed class IndexSortTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal([1.0, 2.0, 3.0, 4.0, 5.0], prices);
         // It stopped after the first five documents. A search that reads all of them counts them.
         Assert.Equal([0, 1, 2, 3, 4], results.ScoreDocs.Select(static hit => hit.DocId));
-        var all = searcher.Search(new TermQuery("title", "item"), 5, SortField.String("title"));
+        var all = searcher.Search(new TermQuery("title", "item"), 5, SortField.Numeric("price", descending: true));
         Assert.Equal((100, false), (all.TotalHits, all.IsPartial));
     }
 
@@ -332,7 +332,7 @@ public sealed class IndexSortTests : IClassFixture<TestDirectoryFixture>
         Assert.Equal([1L, 2L, 3L, 4L, 5L], ordinals);
         // It stopped after the first five documents. A search that reads all of them counts them.
         Assert.Equal([0, 1, 2, 3, 4], results.ScoreDocs.Select(static hit => hit.DocId));
-        var all = searcher.Search(new TermQuery("title", "item"), 5, SortField.String("title"));
+        var all = searcher.Search(new TermQuery("title", "item"), 5, SortField.Int64("ordinal", descending: true));
         Assert.Equal((100, false), (all.TotalHits, all.IsPartial));
     }
 
@@ -530,8 +530,7 @@ public sealed class IndexSortTests : IClassFixture<TestDirectoryFixture>
         doc.Add(new StringField("id", id));
         foreach (string tag in tags)
         {
-            doc.Add(new StringField(
-                "tags", tag, stored: false, boost: 1.0f, docValues: StringDocValues.SortedSet));
+            doc.Add(new StringField("tags", tag, stored: false));
         }
         writer.AddDocument(doc);
     }

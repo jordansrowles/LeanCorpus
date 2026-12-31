@@ -108,16 +108,9 @@ internal static partial class SegmentFlusher
 
     private static double ResolveNumericSortValue(DwptFlushSnapshot source, SortField field, int docId)
     {
-        if (source.SortedNumericDocValues.TryGetValue(field.FieldName, out var sortedValues)
-            && sortedValues.TryGetValue(docId, out var multiValues)
-            && multiValues.Count > 0)
-        {
-            return SelectNumericValue(multiValues, field.Selector);
-        }
-
-        if (source.NumericIndex.TryGetValue(field.FieldName, out var indexedValues)
-            && indexedValues.TryGetValue(docId, out var indexedValue))
-            return indexedValue;
+        if (source.NumericColumns.TryGetValue(field.FieldName, out var column)
+            && column.TrySelect(docId, field.Selector == SortValueSelector.Max, out double value))
+            return value;
 
         // Whole numbers have columns of their own, which a search by decimals also reads.
         return TryGetInt64SortValue(source, field, docId, out long whole)
@@ -132,17 +125,9 @@ internal static partial class SegmentFlusher
 
     private static bool TryGetInt64SortValue(DwptFlushSnapshot source, SortField field, int docId, out long value)
     {
-        if (source.Int64SortedDocValues.TryGetValue(field.FieldName, out var sortedValues)
-            && sortedValues.TryGetValue(docId, out var multiValues)
-            && multiValues.Count > 0)
-        {
-            value = SelectInt64Value(multiValues, field.Selector);
-            return true;
-        }
-
         value = 0;
-        return source.Int64Index.TryGetValue(field.FieldName, out var indexedValues)
-            && indexedValues.TryGetValue(docId, out value);
+        return source.Int64Columns.TryGetValue(field.FieldName, out var column)
+            && column.TrySelect(docId, field.Selector == SortValueSelector.Max, out value);
     }
 
     private static string? ResolveStringSortValue(DwptFlushSnapshot source, SortField field, int docId)
@@ -275,29 +260,10 @@ internal static partial class SegmentFlusher
             buffer.FieldBoosts[field] = remapped;
         }
 
-        foreach (var field in buffer.NumericDocValues.Keys.ToArray())
-        {
-            var list = buffer.NumericDocValues[field];
-            var reordered = new List<double>(n);
-            for (int i = 0; i < n; i++)
-            {
-                int old = sortPerm[i];
-                reordered.Add(old < list.Count ? list[old] : 0);
-            }
-            buffer.NumericDocValues[field] = reordered;
-        }
-
-        foreach (var field in buffer.Int64DocValues.Keys.ToArray())
-        {
-            var list = buffer.Int64DocValues[field];
-            var reordered = new List<long>(n);
-            for (int i = 0; i < n; i++)
-            {
-                int old = sortPerm[i];
-                reordered.Add(old < list.Count ? list[old] : 0);
-            }
-            buffer.Int64DocValues[field] = reordered;
-        }
+        foreach (var (field, column) in buffer.NumericColumns)
+            buffer.NumericColumns[field] = column.Remap(sortPerm.AsSpan(0, n));
+        foreach (var (field, column) in buffer.Int64Columns)
+            buffer.Int64Columns[field] = column.Remap(sortPerm.AsSpan(0, n));
 
         foreach (var field in buffer.SortedDocValues.Keys.ToArray())
         {
@@ -312,36 +278,10 @@ internal static partial class SegmentFlusher
         }
 
         RemapMultiValuedDocValues(buffer.SortedSetDocValues, sortPerm, n);
-        RemapMultiValuedDocValues(buffer.SortedNumericDocValues, sortPerm, n);
-        RemapMultiValuedDocValues(buffer.Int64SortedDocValues, sortPerm, n);
         RemapMultiValuedDocValues(buffer.BinaryDocValues, sortPerm, n);
-
-        foreach (var field in buffer.NumericIndex.Keys.ToArray())
-        {
-            var docMap = buffer.NumericIndex[field];
-            var remapped = new Dictionary<int, double>(docMap.Count);
-            foreach (var (oldDoc, val) in docMap)
-            {
-                if (oldDoc < inversePerm.Length)
-                    remapped[inversePerm[oldDoc]] = val;
-            }
-            buffer.NumericIndex[field] = remapped;
-        }
 
         RemapExtraPoints(buffer.NumericExtraPoints, inversePerm);
         RemapExtraPoints(buffer.Int64ExtraPoints, inversePerm);
-
-        foreach (var field in buffer.Int64Index.Keys.ToArray())
-        {
-            var docMap = buffer.Int64Index[field];
-            var remapped = new Dictionary<int, long>(docMap.Count);
-            foreach (var (oldDoc, val) in docMap)
-            {
-                if (oldDoc < inversePerm.Length)
-                    remapped[inversePerm[oldDoc]] = val;
-            }
-            buffer.Int64Index[field] = remapped;
-        }
 
         foreach (var packedField in buffer.PackedBkdFields.Values)
             packedField.RemapDocumentIds(inversePerm);

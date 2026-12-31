@@ -443,7 +443,7 @@ internal sealed class ShapeDocValuesReader : IDisposable
         }
     }
 
-    private void ValidateRecordDirectory(IndexInput section, ShapeDocValuesFieldMetadata field)
+    private static void ValidateRecordDirectory(IndexInput section, ShapeDocValuesFieldMetadata field)
     {
         long directoryStart = field.RecordDirectoryOffset;
         long previousRecordEnd = FieldHeaderLength;
@@ -643,7 +643,7 @@ internal sealed class ShapeDocValuesReader : IDisposable
             nodeBounds);
     }
 
-    private RecordDirectoryEntry ReadRecordDirectoryEntry(
+    private static RecordDirectoryEntry ReadRecordDirectoryEntry(
         IndexInput section,
         ShapeDocValuesFieldMetadata field,
         int index)

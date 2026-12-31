@@ -18,13 +18,18 @@
     <PackageReference Include="xunit.v3.mtp-v2" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\..\..\devops\tests\Rowles.LeanCorpus.Tests.Core\Metadata\TestMetadata.cs" Link="Metadata\TestMetadata.cs" />
     <Compile Include="../../../devops/tests/Rowles.LeanCorpus.Tests.Shared/Diagnostics/LeanCorpusTestDiagnostics.cs" Link="Diagnostics/LeanCorpusTestDiagnostics.cs" />
     <Compile Include="../../../devops/tests/Rowles.LeanCorpus.Tests.Shared/Diagnostics/LeanCorpusTestTelemetryFixture.cs" Link="Diagnostics/LeanCorpusTestTelemetryFixture.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Rowles.LeanCorpus.Server.AspNetCore/Rowles.LeanCorpus.Server.AspNetCore.csproj" />
     <ProjectReference Include="../../Rowles.LeanCorpus.Server.Grpc/Rowles.LeanCorpus.Server.Grpc.csproj" />
-    <ProjectReference Include="../../Rowles.LeanCorpus.Studio/Rowles.LeanCorpus.Studio.csproj" />
+    <ProjectReference Include="../../Rowles.LeanCorpus.Server.Security/Rowles.LeanCorpus.Server.Security.csproj" />
+    <ProjectReference Include="../../Rowles.LeanCorpus.Server.Studio/Rowles.LeanCorpus.Server.Studio.csproj" />
+    <ProjectReference Include="../../Rowles.LeanCorpus.Server.AdminUI.DI/Rowles.LeanCorpus.Server.AdminUI.DI.csproj" />
+    <!-- Built, not referenced: the listener tests start the real host as its own process. -->
+    <ProjectReference Include="../../Rowles.LeanCorpus.Server.Local/Rowles.LeanCorpus.Server.Local.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../../devops/dataforge/Rowles.DataForge.Workloads/Rowles.DataForge.Workloads.csproj" />
   </ItemGroup>
   <ItemGroup>
@@ -32,4 +37,8 @@
     <Using Include="Rowles.LeanCorpus.Tests.Shared.Fixtures" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="../../../../docs/content/server/11-errors.md" Link="Docs/11-errors.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../Rowles.LeanCorpus.Server.Abstractions/Contracts/OpenApi/lean-corpus-server.community.v1.openapi.json" Link="Docs/lean-corpus-server.community.v1.openapi.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

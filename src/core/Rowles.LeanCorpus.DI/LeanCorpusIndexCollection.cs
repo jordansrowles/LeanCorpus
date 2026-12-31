@@ -1,4 +1,5 @@
 
+using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.DependencyInjection.Internal;
 
 namespace Rowles.LeanCorpus.DependencyInjection;
@@ -53,6 +54,9 @@ public sealed class LeanCorpusIndexCollection
         _definitions.Add(definition.Name, definition);
         return this;
     }
+
+    /// <summary>The lexicons to register with the engine, by language. A later one replaces an earlier one.</summary>
+    internal Dictionary<string, LanguageLexicon> Lexicons { get; } = new(StringComparer.Ordinal);
 
     internal Dictionary<string, LeanCorpusIndexDefinition> Snapshot() => new(_definitions, StringComparer.Ordinal);
 }

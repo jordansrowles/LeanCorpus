@@ -56,6 +56,10 @@
     <None Remove="@(None->WithMetadataValue('PackagePath', 'build\$(AssemblyName).props'))" />
     <None Include="build/LeanCorpus.OrchardCore.Search.props" Pack="true" PackagePath="build/$(PackageId).props" />
   </ItemGroup>
+  <PropertyGroup>
+    <TelemetryNamespace>Rowles.LeanCorpus.OrchardCore.Search.Diagnostics</TelemetryNamespace>
+  </PropertyGroup>
+  <Import Project="../../shared/Telemetry/TelemetryBuildVersion.targets" />
   <!-- The provider uses Core internals. Pin the resolved project version in each target group. -->
   <Target Name="PinOrchardCoreDependency" AfterTargets="_GetProjectReferenceVersions">
     <ItemGroup>

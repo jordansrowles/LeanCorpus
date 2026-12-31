@@ -15,7 +15,12 @@ try
         ?? throw new InvalidDataException("Missing workload input.");
     var result = await new WorkloadRunner().RunAsync(request, args[1] + ".partial");
     WorkloadProtocol.WriteResult(args[1], result);
-    return result.Outcome == "Completed" ? 0 : result.Outcome == "Cancelled" ? 130 : 1;
+    return result.Outcome switch
+    {
+        "Completed" => 0,
+        "Cancelled" => 130,
+        _ => 1
+    };
 }
 catch (Exception exception)
 {

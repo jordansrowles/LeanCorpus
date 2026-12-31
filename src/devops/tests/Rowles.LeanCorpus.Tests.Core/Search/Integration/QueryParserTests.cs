@@ -63,6 +63,7 @@ public sealed class QueryParserTests
         var exception = Assert.Throws<QueryParseException>(() => parser.Parse("123456789"));
 
         Assert.Contains("input character limit of 8", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.True(exception.IsLimitExceeded);
         Assert.Equal(0, analyser.Calls);
         Assert.Equal("12345678", Assert.IsType<TermQuery>(parser.Parse("12345678")).Term);
         Assert.Equal(1, analyser.Calls);
@@ -84,17 +85,23 @@ public sealed class QueryParserTests
 
         AssertLimit(tokenParser, "one", "one two three", "token");
         AssertLimit(depthParser, "(one)", "((one))", "depth");
-        Assert.Contains("syntax-node", Assert.Throws<QueryParseException>(() => syntaxNodeParser.Parse("one")).Message, StringComparison.OrdinalIgnoreCase);
+        var nodes = Assert.Throws<QueryParseException>(() => syntaxNodeParser.Parse("one"));
+        Assert.True(nodes.IsLimitExceeded);
+        Assert.Contains("syntax-node", nodes.Message, StringComparison.OrdinalIgnoreCase);
         AssertLimit(clauseParser, "one", "one OR two", "clause");
         AssertLimit(wildcardParser, "lo*", "long*", "wildcard");
         AssertLimit(regexpParser, "/lon/", "/long/", "regular-expression");
         AssertLimit(fuzzyParser, "term~1", "term~2", "uzzy");
         AssertLimit(phraseParser, "\"term\"~1", "\"term\"~2", "slop");
 
+        // A syntax error is not a budget, so callers can report the two differently without reading messages.
+        Assert.False(Assert.Throws<QueryParseException>(() => tokenParser.Parse("(one")).IsLimitExceeded);
+
         static void AssertLimit(QueryParser parser, string accepted, string rejected, string limit)
         {
             Assert.NotNull(parser.Parse(accepted));
             var exception = Assert.Throws<QueryParseException>(() => parser.Parse(rejected));
+            Assert.True(exception.IsLimitExceeded);
             Assert.Contains(limit, exception.Message, StringComparison.OrdinalIgnoreCase);
         }
     }
@@ -739,6 +746,18 @@ public sealed class QueryParserTests
         var query = Assert.IsType<DisjunctionMaxQuery>(_parser.Parse("(alpha | beta | gamma)"));
 
         Assert.Equal(["alpha", "beta", "gamma"], query.Disjuncts.Select(static disjunct => Assert.IsType<TermQuery>(disjunct).Term));
+    }
+
+    [Theory]
+    [InlineData("title:", 0)]
+    [InlineData("title:)", 6)]
+    [InlineData("title:(word)", 6)]
+    [InlineData("_exists_:", 0)]
+    [InlineData("_exists_:/word/", 0)]
+    public void Parse_InvalidFieldValueReportsOffset(string query, int expectedOffset)
+    {
+        var error = Assert.Throws<QueryParseException>(() => _parser.Parse(query));
+        Assert.Equal(expectedOffset, error.Offset);
     }
 
     /// <summary>

@@ -1,0 +1,26 @@
+<Router AppAssembly="typeof(Routes).Assembly">
+    <Found Context="route">
+        <AuthorizeRouteView RouteData="route" DefaultLayout="typeof(StudioLayout)">
+            <NotAuthorized>
+                @if (context.User.Identity?.IsAuthenticated == true)
+                {
+                    <RedirectTo Address="studio/denied" />
+                }
+                else
+                {
+                    <RedirectTo Address="studio/sign-in" ReturnToCurrent="true" />
+                }
+            </NotAuthorized>
+            <Authorizing>
+                <LoadingState Text="Checking your access" />
+            </Authorizing>
+        </AuthorizeRouteView>
+        <FocusOnNavigate RouteData="route" Selector="h1" />
+    </Found>
+    <NotFound>
+        <LayoutView Layout="typeof(StudioLayout)">
+            <h1>Not found</h1>
+            <p>There is no Studio page at this address.</p>
+        </LayoutView>
+    </NotFound>
+</Router>

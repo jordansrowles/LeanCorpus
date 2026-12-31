@@ -4,7 +4,7 @@
     <ItemGroup>
       <_ProjectReferencesWithVersions Update="@(_ProjectReferencesWithVersions)"
                                       Condition="'%(_ProjectReferencesWithVersions.Filename)' == 'Rowles.LeanCorpus'">
-        <ProjectVersion>[4.0.0,5.0.0)</ProjectVersion>
+        <ProjectVersion>[5.0.0,6.0.0)</ProjectVersion>
       </_ProjectReferencesWithVersions>
     </ItemGroup>
   </Target>

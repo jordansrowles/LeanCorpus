@@ -2,6 +2,7 @@ using System.Buffers;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Codecs.ShapeDocValues;
 using Rowles.LeanCorpus.Document;
+using Rowles.LeanCorpus.Index.Indexer.Columns;
 using Rowles.LeanCorpus.Index.Indexer.Postings;
 
 namespace Rowles.LeanCorpus.Index.Indexer;
@@ -19,6 +20,10 @@ internal sealed partial class DocumentsWriterPerThread : IDisposable
     private readonly ArrayPool<PostingTermState> _postingsStatePool;
     private readonly ArrayPool<byte> _postingsBytePool;
     private readonly ArrayPool<byte> _shapePrimitivePool;
+    private readonly FieldUsageTracker _fieldUsages;
+    private readonly Dictionary<string, FieldUsage> _usageCache = new(StringComparer.Ordinal);
+    private int _usageCacheVersion;
+    private Dictionary<string, FieldUsage> _bufferUsages = new(StringComparer.Ordinal);
     internal PostingsStore Postings { get; private set; }
 
     /// <summary>Stored-field name-to-ID mapping transferred to a detached flush snapshot.</summary>
@@ -39,18 +44,14 @@ internal sealed partial class DocumentsWriterPerThread : IDisposable
 
     private Dictionary<string, int> _storedFieldNameToId = new(StringComparer.Ordinal);
 
-    internal Dictionary<string, Dictionary<int, double>> NumericIndex = new();
-    internal Dictionary<string, Dictionary<int, long>> Int64Index = new();
+    internal Dictionary<string, NumericColumn<double>> NumericColumns = new();
+    internal Dictionary<string, NumericColumn<long>> Int64Columns = new();
 
-    // Earlier values of a repeated numeric field, written as companion points (ADR065). The index maps above keep the last.
+    // Earlier values of a repeated numeric field, written as companion points (ADR065).
     internal Dictionary<string, List<(int DocId, double Value)>> NumericExtraPoints = new(StringComparer.Ordinal);
     internal Dictionary<string, List<(int DocId, long Value)>> Int64ExtraPoints = new(StringComparer.Ordinal);
-    internal Dictionary<string, List<double>> NumericDocValues = new(StringComparer.Ordinal);
-    internal Dictionary<string, List<long>> Int64DocValues = new(StringComparer.Ordinal);
     internal Dictionary<string, List<string?>> SortedDocValues = new(StringComparer.Ordinal);
     internal Dictionary<string, Dictionary<int, List<string>>> SortedSetDocValues = new(StringComparer.Ordinal);
-    internal Dictionary<string, Dictionary<int, List<double>>> SortedNumericDocValues = new(StringComparer.Ordinal);
-    internal Dictionary<string, Dictionary<int, List<long>>> Int64SortedDocValues = new(StringComparer.Ordinal);
     internal Dictionary<string, Dictionary<int, List<byte[]>>> BinaryDocValues = new(StringComparer.Ordinal);
     internal Dictionary<string, Dictionary<int, ReadOnlyMemory<float>>> Vectors = new(StringComparer.Ordinal);
     internal Dictionary<string, PackedBkdFieldBuffer> PackedBkdFields = new(StringComparer.Ordinal);
@@ -121,9 +122,20 @@ internal sealed partial class DocumentsWriterPerThread : IDisposable
         IAnalyser defaultAnalyser,
         Dictionary<string, IAnalyser> fieldAnalysers,
         IndexWriterConfig config,
+        FieldUsageTracker fieldUsages)
+        : this(defaultAnalyser, fieldAnalysers, config,
+            ArrayPool<PostingTermState>.Shared, ArrayPool<byte>.Shared, ArrayPool<byte>.Shared, fieldUsages)
+    {
+    }
+
+    internal DocumentsWriterPerThread(
+        IAnalyser defaultAnalyser,
+        Dictionary<string, IAnalyser> fieldAnalysers,
+        IndexWriterConfig config,
         ArrayPool<PostingTermState> postingsStatePool,
         ArrayPool<byte> postingsBytePool,
-        ArrayPool<byte>? shapePrimitivePool = null)
+        ArrayPool<byte>? shapePrimitivePool = null,
+        FieldUsageTracker? fieldUsages = null)
     {
         ArgumentNullException.ThrowIfNull(defaultAnalyser);
         ArgumentNullException.ThrowIfNull(fieldAnalysers);
@@ -136,6 +148,7 @@ internal sealed partial class DocumentsWriterPerThread : IDisposable
         _postingsStatePool = postingsStatePool;
         _postingsBytePool = postingsBytePool;
         _shapePrimitivePool = shapePrimitivePool ?? ArrayPool<byte>.Shared;
+        _fieldUsages = fieldUsages ?? FieldUsageTracker.Create(config, recorded: null);
         Postings = new PostingsStore(
             config.StorePayloads,
             config.StoreTermVectors,
@@ -170,16 +183,13 @@ internal sealed partial class DocumentsWriterPerThread : IDisposable
         StoredValues = [];
         StoredFieldIdToName = [];
         _storedFieldNameToId = new(StringComparer.Ordinal);
-        NumericIndex = new();
-        Int64Index = new();
+        _bufferUsages = new(StringComparer.Ordinal);
+        NumericColumns = new();
+        Int64Columns = new();
         NumericExtraPoints = new(StringComparer.Ordinal);
         Int64ExtraPoints = new(StringComparer.Ordinal);
-        NumericDocValues = new(StringComparer.Ordinal);
-        Int64DocValues = new(StringComparer.Ordinal);
         SortedDocValues = new(StringComparer.Ordinal);
         SortedSetDocValues = new(StringComparer.Ordinal);
-        SortedNumericDocValues = new(StringComparer.Ordinal);
-        Int64SortedDocValues = new(StringComparer.Ordinal);
         BinaryDocValues = new(StringComparer.Ordinal);
         Vectors = new(StringComparer.Ordinal);
         PackedBkdFields = new(StringComparer.Ordinal);
@@ -213,6 +223,7 @@ internal sealed partial class DocumentsWriterPerThread : IDisposable
     public void AddDocument(LeanDocument doc)
     {
         ValidateDocument(doc);
+        EnsureBufferedSpatialKinds(doc);
         AddPrevalidatedDocument(doc, PrepareSpatialShapes(doc));
     }
 
@@ -330,39 +341,37 @@ internal sealed partial class DocumentsWriterPerThread : IDisposable
                     IndexTextField(tf.Name, tf.Value, localDocId, tf.IndexOptions);
                     if (tf.IsStored)
                     {
-                        AppendStored(tf.Name, StoredFieldValue.FromString(tf.Value), mirrorStringToBinaryDocValues: false, storeDocValues: tf.StoreDocValues);
+                        AppendStored(tf.Name, StoredFieldValue.FromString(tf.Value), storeDocValues: false);
                     }
                     break;
                 case StringField sf:
                     TrackFieldBoost(sf.Name, localDocId, sf.Boost);
-                    IndexStringField(sf.Name, sf.Value, localDocId, sf.DocValues);
+                    IndexStringField(sf.Name, sf.Value, localDocId, UsageOf(sf.Name));
                     if (sf.IsStored)
                     {
                         AppendStored(sf.Name, StoredFieldValue.FromString(sf.Value), storeDocValues: false);
                     }
-                    if ((sf.DocValues & StringDocValues.Binary) != 0)
-                        AddBinaryDocValue(sf.Name, localDocId, sf.Value);
                     break;
                 case NumericField nf:
                     TrackFieldBoost(nf.Name, localDocId, nf.Boost);
-                    IndexNumericField(nf.Name, nf.Value, localDocId, nf.StoreDocValues);
+                    IndexNumericField(nf.Name, nf.Value, localDocId, UsageOf(nf.Name) != FieldUsage.None);
                     if (nf.IsStored)
                     {
                         var storedValue = nf.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        AppendStored(nf.Name, StoredFieldValue.FromString(storedValue), storeDocValues: nf.StoreDocValues);
+                        AppendStored(nf.Name, StoredFieldValue.FromString(storedValue), storeDocValues: false);
                     }
                     break;
                 case Int64Field lf:
                     TrackFieldBoost(lf.Name, localDocId, lf.Boost);
-                    IndexInt64Field(lf.Name, lf.Value, localDocId, lf.StoreDocValues);
+                    IndexInt64Field(lf.Name, lf.Value, localDocId, UsageOf(lf.Name) != FieldUsage.None);
                     if (lf.IsStored)
                     {
                         var storedValue = lf.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        AppendStored(lf.Name, StoredFieldValue.FromString(storedValue), storeDocValues: lf.StoreDocValues);
+                        AppendStored(lf.Name, StoredFieldValue.FromString(storedValue), storeDocValues: false);
                     }
                     break;
                 case StoredField sf:
-                    AppendStored(sf.Name, StoredFieldValue.FromString(sf.Value), storeDocValues: sf.StoreDocValues);
+                    AppendStored(sf.Name, StoredFieldValue.FromString(sf.Value), storeDocValues: false);
                     break;
                 case BinaryField bf:
                     AppendStored(bf.Name, StoredFieldValue.FromBinary(bf.Value.Span), storeDocValues: bf.StoreDocValues);
@@ -397,7 +406,10 @@ internal sealed partial class DocumentsWriterPerThread : IDisposable
                     IndexNumericField(gf.LonFieldName, gf.Longitude, localDocId, gf.StoreDocValues, keepEarlierValues: false);
                     if (gf.IsStored)
                     {
-                        AppendStored(gf.Name, StoredFieldValue.FromString(gf.Value), storeDocValues: gf.StoreDocValues);
+                        AppendStored(gf.Name, StoredFieldValue.FromString(gf.Value), storeDocValues: false);
+                        // The point field keeps its own text value as binary doc values (unchanged by ADR060).
+                        if (gf.StoreDocValues)
+                            AddBinaryDocValue(gf.Name, localDocId, gf.Value);
                     }
                     break;
                 case XYPointField xy:
@@ -452,13 +464,15 @@ internal sealed partial class DocumentsWriterPerThread : IDisposable
     public void AddDocumentBlock(IReadOnlyList<LeanDocument> block)
     {
         ValidateDocumentBlock(block);
+        foreach (LeanDocument document in block)
+            EnsureBufferedSpatialKinds(document);
         AddPrevalidatedDocumentBlock(block, PrepareSpatialShapes(block));
     }
 
     /// <summary>Checks every document in a block without changing buffer state.</summary>
     internal void ValidateDocumentBlock(IReadOnlyList<LeanDocument> block)
     {
-        var spatialKinds = new Dictionary<string, SpatialFieldKind>(SpatialFieldKinds, StringComparer.Ordinal);
+        var spatialKinds = new Dictionary<string, SpatialFieldKind>(StringComparer.Ordinal);
         for (int i = 0; i < block.Count; i++)
         {
             LeanDocument document = block[i];
@@ -468,7 +482,7 @@ internal sealed partial class DocumentsWriterPerThread : IDisposable
                 if (!TryGetSpatialKind(field, out SpatialFieldKind kind))
                     continue;
                 if (spatialKinds.TryGetValue(field.Name, out SpatialFieldKind existing) && existing != kind)
-                    throw new InvalidOperationException($"Spatial field '{field.Name}' was registered as both '{existing}' and '{kind}'.");
+                    throw new InvalidOperationException($"Spatial field '{field.Name}' has {existing} and {kind} values in one document block.");
                 spatialKinds[field.Name] = kind;
             }
         }

@@ -11,7 +11,7 @@ public sealed partial class IndexSearcher
         ref TopNCollector collector)
         => CollectSpanDocuments(CollectSpans(query, reader), query, reader, ref collector);
 
-    private void ExecuteIntervalsQuery(IntervalsQuery query, SegmentReader reader, ref TopNCollector collector)
+    private static void ExecuteIntervalsQuery(IntervalsQuery query, SegmentReader reader, ref TopNCollector collector)
         => CollectSpanDocuments(CollectIntervals(query.Source, reader), query, reader, ref collector);
 
     /// <summary>Collects each document with a span once. Every match has the same score, apart from field boosts.</summary>

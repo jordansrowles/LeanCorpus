@@ -176,8 +176,10 @@ public sealed class HunspellDictionary
                 AddGeneratedForms(stems, entry.Word, entry.Word, prefix: null, suffix, maxGeneratedFormsPerEntry, ref generatedForms);
 
             foreach (var prefix in prefixes.Where(static rule => rule.CrossProduct))
-            foreach (var suffix in suffixes.Where(static rule => rule.CrossProduct))
-                AddGeneratedForms(stems, entry.Word, entry.Word, prefix, suffix, maxGeneratedFormsPerEntry, ref generatedForms);
+            {
+                foreach (var suffix in suffixes.Where(static rule => rule.CrossProduct))
+                    AddGeneratedForms(stems, entry.Word, entry.Word, prefix, suffix, maxGeneratedFormsPerEntry, ref generatedForms);
+            }
         }
 
         return new HunspellDictionary(stems);
@@ -237,50 +239,59 @@ public sealed class HunspellDictionary
                 continue;
 
             if (parts.Length == 4)
-            {
-                char flag = parts[1][0];
-                bool crossProduct = parts[2].Equals("Y", StringComparison.OrdinalIgnoreCase);
-                int count = int.Parse(parts[3], System.Globalization.CultureInfo.InvariantCulture);
-                var kind = parts[0].Equals("PFX", StringComparison.OrdinalIgnoreCase) ? AffixKind.Prefix : AffixKind.Suffix;
-                var expectedDirective = kind == AffixKind.Prefix ? "PFX" : "SFX";
-
-                for (int ruleIndex = 0; ruleIndex < count; ruleIndex++)
-                {
-                    i++;
-                    if (i >= lines.Length)
-                        throw new InvalidDataException("Unexpected end of Hunspell AFF rules.");
-
-                    var ruleParts = lines[i].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                    if (ruleParts.Length < 5)
-                        throw new InvalidDataException($"Invalid Hunspell AFF rule: '{lines[i]}'.");
-                    if (!ruleParts[0].Equals(expectedDirective, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException(
-                            $"Invalid Hunspell AFF rule: expected {expectedDirective} rule for flag '{flag}', got '{lines[i]}'.");
-                    if (ruleParts[1].Length == 0 || ruleParts[1][0] != flag)
-                        throw new InvalidDataException(
-                            $"Invalid Hunspell AFF rule: expected flag '{flag}', got '{lines[i]}'.");
-
-                    var rule = new AffixRule(
-                        flag,
-                        kind,
-                        Strip: ruleParts[2] == "0" ? string.Empty : ruleParts[2],
-                        Append: ruleParts[3] == "0" ? string.Empty : ruleParts[3],
-                        Condition: ruleParts[4],
-                        crossProduct);
-
-                    if (!rules.TryGetValue((flag, kind), out var bucket))
-                    {
-                        bucket = [];
-                        rules[(flag, kind)] = bucket;
-                    }
-
-                    bucket.Add(rule);
-                }
-            }
+                i = ParseAffixBlock(lines, i, parts, rules);
         }
 
         // Resolve AF aliases in parsed entries (handled in ParseEntries)
         return (rules, aliases);
+    }
+
+    private static int ParseAffixBlock(
+        string[] lines,
+        int lineIndex,
+        string[] parts,
+        Dictionary<(char Flag, AffixKind Kind), List<AffixRule>> rules)
+    {
+        char flag = parts[1][0];
+        bool crossProduct = parts[2].Equals("Y", StringComparison.OrdinalIgnoreCase);
+        int count = int.Parse(parts[3], System.Globalization.CultureInfo.InvariantCulture);
+        var kind = parts[0].Equals("PFX", StringComparison.OrdinalIgnoreCase) ? AffixKind.Prefix : AffixKind.Suffix;
+        var expectedDirective = kind == AffixKind.Prefix ? "PFX" : "SFX";
+
+        for (int ruleIndex = 0; ruleIndex < count; ruleIndex++)
+        {
+            lineIndex++;
+            if (lineIndex >= lines.Length)
+                throw new InvalidDataException("Unexpected end of Hunspell AFF rules.");
+
+            var ruleParts = lines[lineIndex].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (ruleParts.Length < 5)
+                throw new InvalidDataException($"Invalid Hunspell AFF rule: '{lines[lineIndex]}'.");
+            if (!ruleParts[0].Equals(expectedDirective, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(
+                    $"Invalid Hunspell AFF rule: expected {expectedDirective} rule for flag '{flag}', got '{lines[lineIndex]}'.");
+            if (ruleParts[1].Length == 0 || ruleParts[1][0] != flag)
+                throw new InvalidDataException(
+                    $"Invalid Hunspell AFF rule: expected flag '{flag}', got '{lines[lineIndex]}'.");
+
+            var rule = new AffixRule(
+                flag,
+                kind,
+                Strip: ruleParts[2] == "0" ? string.Empty : ruleParts[2],
+                Append: ruleParts[3] == "0" ? string.Empty : ruleParts[3],
+                Condition: ruleParts[4],
+                crossProduct);
+
+            if (!rules.TryGetValue((flag, kind), out var bucket))
+            {
+                bucket = [];
+                rules[(flag, kind)] = bucket;
+            }
+
+            bucket.Add(rule);
+        }
+
+        return lineIndex;
     }
 
     private static IEnumerable<DictionaryEntry> ParseEntries(string dictionaryText, Dictionary<int, string> aliases)

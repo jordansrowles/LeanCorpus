@@ -41,7 +41,9 @@ internal static partial class SnowballTransform
         string productionClass = ClassName(algorithm);
         var counts = new SnowballRewriteCounts();
         var stateFields = new List<(string Type, string Name)>();
-        bool sawNamespace = false, sawClass = false, sawSlice = false;
+        bool sawNamespace = false, sawClass = false;
+        var slices = new List<string>();
+        var conditions = new AmongConditions();
         var output = new List<string>(lines.Count + 16);
 
         for (int index = 0; index < lines.Count; index++)
@@ -74,24 +76,27 @@ internal static partial class SnowballTransform
             if (AmongArrayDeclaration().Match(line) is { Success: true } array)
             {
                 output.Add($"{Indent}private static readonly SnowballAmong[] {array.Groups["name"].Value} = new[]");
+                conditions.Table = array.Groups["name"].Value;
                 counts.AmongTables++;
                 continue;
             }
 
             if (AmongEntry().Match(line) is { Success: true } entry)
             {
-                if (entry.Groups["condition"].Value != "0")
-                    throw Reject(algorithm, lineNumber, "an among entry has a condition routine, which the production runtime does not support");
-                output.Add($"{entry.Groups["indent"].Value}new SnowballAmong({entry.Groups["args"].Value}){entry.Groups["tail"].Value}");
+                string condition = entry.Groups["condition"].Value;
+                if (condition != "0")
+                    conditions.AddEntry();
+                output.Add($"{entry.Groups["indent"].Value}new SnowballAmong({entry.Groups["args"].Value}{(condition == "0" ? "" : ", " + condition)}){entry.Groups["tail"].Value}");
                 counts.AmongEntries++;
                 continue;
             }
 
-            if (line == $"{Indent}private StringBuilder S_ch = new StringBuilder();")
+            if (SliceField().Match(line) is { Success: true } slice)
             {
-                output.Add($"{Indent}private readonly SnowballSlice S_ch = new();");
-                stateFields.Add(("SnowballSlice", "S_ch"));
-                sawSlice = true;
+                string name = slice.Groups["name"].Value;
+                output.Add($"{Indent}private readonly SnowballSlice {name} = new();");
+                stateFields.Add(("SnowballSlice", name));
+                slices.Add(name);
                 counts.Slices++;
                 continue;
             }
@@ -107,10 +112,11 @@ internal static partial class SnowballTransform
             rewritten = FindAmongCall().Replace(rewritten, match =>
             {
                 counts.FindAmongCalls++;
+                conditions.AddCall(match.Groups["table"].Value, match.Groups["callback"].Value);
                 return $"{match.Groups["call"].Value}({match.Groups["table"].Value})";
             });
             if (CountOccurrences(rewritten, "find_among") != ProductionFindAmong().Count(rewritten))
-                throw Reject(algorithm, lineNumber, "find_among is called with a condition callback or an unexpected argument");
+                throw Reject(algorithm, lineNumber, "find_among is called with an unexpected argument");
 
             if (rewritten.Contains("current.Length", StringComparison.Ordinal))
             {
@@ -118,10 +124,10 @@ internal static partial class SnowballTransform
                 rewritten = rewritten.Replace("current.Length", "CurrentLength", StringComparison.Ordinal);
             }
 
-            if (sawSlice && rewritten.Contains("S_ch.ToString()", StringComparison.Ordinal))
+            foreach (string name in slices.Where(name => rewritten.Contains($"{name}.ToString()", StringComparison.Ordinal)))
             {
                 counts.Slices++;
-                rewritten = rewritten.Replace("S_ch.ToString()", "S_ch", StringComparison.Ordinal);
+                rewritten = rewritten.Replace($"{name}.ToString()", name, StringComparison.Ordinal);
             }
 
             output.Add(rewritten);
@@ -132,6 +138,11 @@ internal static partial class SnowballTransform
         if (!sawClass)
             throw Reject(algorithm, 0, $"the declaration 'public partial class {referenceClass} : Stemmer' was not found");
 
+        if (conditions.Problem() is { } problem)
+            throw Reject(algorithm, 0, problem);
+        counts.Conditions = conditions.Entries;
+        if (conditions.Callback is { } callback)
+            InsertMembers(algorithm, output, productionClass, [$"{Indent}protected override bool among_condition() => {callback}();", string.Empty]);
         if (stateFields.Count > 0)
             InsertResetState(algorithm, output, productionClass, stateFields);
 
@@ -154,11 +165,6 @@ internal static partial class SnowballTransform
     private static void InsertResetState(
         string algorithm, List<string> output, string productionClass, List<(string Type, string Name)> fields)
     {
-        int classLine = output.FindIndex(line => line.EndsWith($"class {productionClass} : SnowballRuntime", StringComparison.Ordinal));
-        int open = classLine + 1;
-        if (classLine < 0 || open >= output.Count || output[open] != "    {")
-            throw Reject(algorithm, 0, "the class body could not be located to add ResetState");
-
         var reset = new List<string>
         {
             $"{Indent}/// <summary>Clears per-word state held in fields, so each word starts as on a new instance.</summary>",
@@ -177,7 +183,16 @@ internal static partial class SnowballTransform
         }
         reset.Add($"{Indent}}}");
         reset.Add(string.Empty);
-        output.InsertRange(open + 1, reset);
+        InsertMembers(algorithm, output, productionClass, reset);
+    }
+
+    private static void InsertMembers(string algorithm, List<string> output, string productionClass, List<string> members)
+    {
+        int classLine = output.FindIndex(line => line.EndsWith($"class {productionClass} : SnowballRuntime", StringComparison.Ordinal));
+        int open = classLine + 1;
+        if (classLine < 0 || open >= output.Count || output[open] != "    {")
+            throw Reject(algorithm, 0, "the class body could not be located to add members");
+        output.InsertRange(open + 1, members);
     }
 
     private static void RejectForbidden(string algorithm, string body)
@@ -240,10 +255,13 @@ internal static partial class SnowballTransform
     [GeneratedRegex(@"^(?<indent>\s+)new Among\((?<args>""(?:[^""\\]|\\.)*"", -?\d+, -?\d+), (?<condition>-?\d+)\)(?<tail>,?)$", RegexOptions.None, RegexMatchTimeoutPolicy.MatchTimeoutMilliseconds)]
     private static partial Regex AmongEntry();
 
+    [GeneratedRegex(@"^        private StringBuilder (?<name>S_\w+) = new StringBuilder\(\);$", RegexOptions.None, RegexMatchTimeoutPolicy.MatchTimeoutMilliseconds)]
+    private static partial Regex SliceField();
+
     [GeneratedRegex(@"^        private (?<type>int|bool) (?<name>[IB]_\w+);$", RegexOptions.None, RegexMatchTimeoutPolicy.MatchTimeoutMilliseconds)]
     private static partial Regex StateField();
 
-    [GeneratedRegex(@"(?<call>find_among(?:_b)?)\((?<table>a_\d+), null\)", RegexOptions.None, RegexMatchTimeoutPolicy.MatchTimeoutMilliseconds)]
+    [GeneratedRegex(@"(?<call>find_among(?:_b)?)\((?<table>a_\d+), (?<callback>null|af_\d+|r_\w+)\)", RegexOptions.None, RegexMatchTimeoutPolicy.MatchTimeoutMilliseconds)]
     private static partial Regex FindAmongCall();
 
     [GeneratedRegex(@"find_among(?:_b)?\(a_\d+\)", RegexOptions.None, RegexMatchTimeoutPolicy.MatchTimeoutMilliseconds)]
@@ -280,6 +298,56 @@ internal sealed class SnowballRewriteCounts
     public int FindAmongCalls { get; set; }
     public int CurrentLength { get; set; }
     public int Slices { get; set; }
+
+    /// <summary>Table entries that count only when a condition holds.</summary>
+    public int Conditions { get; set; }
+}
+
+/// <summary>
+/// Pairs the tables that have conditions with the callbacks passed to <c>find_among</c>. The production runtime has one
+/// condition method for each algorithm, so an algorithm may use one callback.
+/// </summary>
+internal sealed class AmongConditions
+{
+    private readonly HashSet<string> _tables = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _calls = new(StringComparer.Ordinal);
+
+    /// <summary>The table being read.</summary>
+    public string Table { get; set; } = "";
+
+    /// <summary>The number of entries with a condition.</summary>
+    public int Entries { get; private set; }
+
+    /// <summary>The routine that tests the conditions, or <see langword="null"/>.</summary>
+    public string? Callback => _calls.Values.FirstOrDefault(static callback => callback != "null");
+
+    public void AddEntry()
+    {
+        Entries++;
+        _tables.Add(Table);
+    }
+
+    public void AddCall(string table, string callback)
+    {
+        if (_calls.TryGetValue(table, out string? other) && other != callback)
+            _calls[table] = "two callbacks";
+        else
+            _calls[table] = callback;
+    }
+
+    /// <summary>Says why the production runtime cannot run these conditions, or returns <see langword="null"/>.</summary>
+    public string? Problem()
+    {
+        if (_calls.Values.Where(static callback => callback != "null").Distinct(StringComparer.Ordinal).Count() > 1)
+            return "find_among is called with more than one condition callback";
+        foreach (var (table, callback) in _calls)
+        {
+            if (_tables.Contains(table) != (callback != "null"))
+                return $"the conditions of table {table} do not match the callback '{callback}'";
+        }
+
+        return null;
+    }
 }
 
 /// <summary>The reference source contains a construct the transform does not support.</summary>

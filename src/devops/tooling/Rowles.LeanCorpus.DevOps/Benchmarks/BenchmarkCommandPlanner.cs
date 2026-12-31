@@ -105,11 +105,8 @@ internal static class BenchmarkCommandPlanner
         }
 
         var documentCount = options.DocumentCount > 0 ? options.DocumentCount : strategy.DocCount;
-        if (options.Controlled)
-        {
-            if (documentCount <= 0)
-                documentCount = 1000;
-        }
+        if (options.Controlled && documentCount <= 0)
+            documentCount = 1000;
         if (dataset == "wikipedia" && documentCount > 20_000)
             throw new InvalidOperationException($"The Wikipedia reference contains 20,000 records; requested document count {documentCount} exceeds that limit.");
         var corpusOnly = options.CorpusOnly || suiteDescriptor?.CorpusOnly == true ||
@@ -222,11 +219,9 @@ internal static class BenchmarkCommandPlanner
                 bool includeInAll = descriptor.IncludeInAll ?? (!descriptor.ExplicitOnly && !descriptor.RequiresGutenbergData);
                 bool includeWithExplicit = descriptor.IncludeWithExplicit ?? descriptor.ExplicitOnly;
                 bool selected = (includePrimary && includeInAll) || (includeExplicit && includeWithExplicit);
-                var reason = descriptor.ExplicitOnly || (!includeInAll && includeWithExplicit)
-                    ? "explicit-only"
-                    : descriptor.RequiresGutenbergData
-                        ? "requires-gutenberg-data"
-                        : "outside-selector";
+                var reason = descriptor.RequiresGutenbergData ? "requires-gutenberg-data" : "outside-selector";
+                if (descriptor.ExplicitOnly || (!includeInAll && includeWithExplicit))
+                    reason = "explicit-only";
                 var classes = descriptor.RegisteredClasses.IsDefaultOrEmpty ? descriptor.BenchmarkClasses : descriptor.RegisteredClasses;
                 return (pair.Key, descriptor.Project, BenchmarkClasses: classes, Selected: selected, Reason: reason);
             })
@@ -370,32 +365,32 @@ internal static class BenchmarkCommandPlanner
 
     private static IEnumerable<string> ExtractFilterPatterns(IReadOnlyList<string> arguments)
     {
-        for (int index = 0; index < arguments.Count; index++)
+        int index = 0;
+        while (index < arguments.Count)
         {
-            string argument = arguments[index];
+            string argument = arguments[index++];
             if (argument.StartsWith("--filter=", StringComparison.OrdinalIgnoreCase))
                 yield return argument[9..];
             else if (argument.StartsWith("-f=", StringComparison.OrdinalIgnoreCase))
                 yield return argument[3..];
-            else if (argument.Equals("--filter", StringComparison.OrdinalIgnoreCase) || argument.Equals("-f", StringComparison.OrdinalIgnoreCase))
-            {
-                if (index + 1 < arguments.Count && !arguments[index + 1].StartsWith("-", StringComparison.Ordinal))
-                    yield return arguments[++index];
-            }
+            else if ((argument.Equals("--filter", StringComparison.OrdinalIgnoreCase) || argument.Equals("-f", StringComparison.OrdinalIgnoreCase)) &&
+                index < arguments.Count && !arguments[index].StartsWith("-", StringComparison.Ordinal))
+                yield return arguments[index++];
         }
     }
 
     private static string[] RemoveFilterArguments(IReadOnlyList<string> arguments)
     {
         var result = new List<string>(arguments.Count);
-        for (int index = 0; index < arguments.Count; index++)
+        int index = 0;
+        while (index < arguments.Count)
         {
-            string argument = arguments[index];
+            string argument = arguments[index++];
             if (argument.StartsWith("--filter=", StringComparison.OrdinalIgnoreCase) || argument.StartsWith("-f=", StringComparison.OrdinalIgnoreCase))
                 continue;
             if (argument.Equals("--filter", StringComparison.OrdinalIgnoreCase) || argument.Equals("-f", StringComparison.OrdinalIgnoreCase))
             {
-                if (index + 1 < arguments.Count && !arguments[index + 1].StartsWith("-", StringComparison.Ordinal))
+                if (index < arguments.Count && !arguments[index].StartsWith("-", StringComparison.Ordinal))
                     index++;
                 continue;
             }
@@ -463,9 +458,9 @@ internal static class BenchmarkCommandPlanner
         var arguments = new List<string>();
         if (project == "core")
         {
-            string selectedSuite = exactBenchmarkClass
-                ? "all-with-explicit"
-                : suite is "all" or "core" ? "all" : suite;
+            string selectedSuite = suite is "all" or "core" ? "all" : suite;
+            if (exactBenchmarkClass)
+                selectedSuite = "all-with-explicit";
             arguments.AddRange(["--suite", selectedSuite]);
             if (exactBenchmarkClass && benchmarkClass is not null)
                 arguments.AddRange(["--benchmark-class", benchmarkClass]);

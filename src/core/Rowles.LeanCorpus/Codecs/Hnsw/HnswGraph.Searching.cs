@@ -142,7 +142,7 @@ internal sealed partial class HnswGraph
             for (int candidateIndex = 0; candidateIndex < tiedCandidates.Count; candidateIndex++)
             {
                 int plateauNode = tiedCandidates[candidateIndex];
-                foreach (var neighbour in NeighboursAt(plateauNode, level))
+                foreach (var neighbour in GetNeighbours(plateauNode, level))
                 {
                     if (!_vectors.HasVector(neighbour)) continue;
 
@@ -256,7 +256,7 @@ internal sealed partial class HnswGraph
                     break;
             }
 
-            foreach (var neighbour in NeighboursAt(current, level))
+            foreach (var neighbour in GetNeighbours(current, level))
             {
                 if (!_vectors.HasVector(neighbour) || !visited.Add(neighbour)) continue;
 

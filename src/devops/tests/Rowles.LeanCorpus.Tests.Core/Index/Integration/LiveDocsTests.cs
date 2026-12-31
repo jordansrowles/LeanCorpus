@@ -70,6 +70,63 @@ public sealed class LiveDocsTests : IClassFixture<TestDirectoryFixture>
         Assert.Throws<InvalidDataException>(() => LiveDocs.Deserialise(path, maxDoc: 3));
     }
 
+    [Fact]
+    public void Deserialise_BitmapWithoutTrailer_KeepsHardDeletes()
+    {
+        string path = Path.Combine(_fixture.Path, $"legacy_{Guid.NewGuid():N}.del");
+        var deletedDocs = new RoaringBitmap();
+        deletedDocs.Add(1);
+        using (var writer = new BinaryWriter(File.Create(path)))
+            deletedDocs.Serialise(writer);
+
+        var docs = LiveDocs.Deserialise(path, maxDoc: 2);
+        Assert.False(docs.IsLive(1));
+        Assert.False(docs.IsSoftDeleted(1));
+    }
+
+    [Theory]
+    [InlineData("01", "Live-doc soft-delete trailer is truncated before its count.")]
+    [InlineData("FFFFFFFF", "Invalid soft-delete timestamp count: -1.")]
+    [InlineData("03000000", "Soft-delete timestamp count 3 exceeds deleted-document count 2.")]
+    public void Deserialise_InvalidTrailerCount_RejectsBeforeReadingRecords(string trailer, string message)
+    {
+        string path = Path.Combine(_fixture.Path, $"count_{Guid.NewGuid():N}.del");
+        var deletedDocs = new RoaringBitmap();
+        deletedDocs.Add(0);
+        deletedDocs.Add(1);
+        using (var writer = new BinaryWriter(File.Create(path)))
+        {
+            deletedDocs.Serialise(writer);
+            writer.Write(Convert.FromHexString(trailer));
+        }
+
+        var error = Assert.Throws<InvalidDataException>(() => LiveDocs.Deserialise(path, maxDoc: 2));
+        Assert.Equal(message, error.Message);
+    }
+
+    [Theory]
+    [InlineData(0, "Live-doc soft-delete trailer contains duplicate document ID 0.")]
+    [InlineData(2, "Soft-delete timestamp document ID 2 is outside [0, 2).")]
+    public void Deserialise_InvalidSecondTimestamp_RejectsDocumentId(int secondId, string message)
+    {
+        string path = Path.Combine(_fixture.Path, $"timestamps_{Guid.NewGuid():N}.del");
+        var deletedDocs = new RoaringBitmap();
+        deletedDocs.Add(0);
+        deletedDocs.Add(1);
+        using (var writer = new BinaryWriter(File.Create(path)))
+        {
+            deletedDocs.Serialise(writer);
+            writer.Write(2);
+            writer.Write(0);
+            writer.Write(123L);
+            writer.Write(secondId);
+            writer.Write(456L);
+        }
+
+        var error = Assert.Throws<InvalidDataException>(() => LiveDocs.Deserialise(path, maxDoc: 2));
+        Assert.Equal(message, error.Message);
+    }
+
     [Fact(DisplayName = "Live Docs: Deserialise Rejects Truncated Soft Delete Timestamps")]
     public void LiveDocs_Deserialise_RejectsTruncatedSoftDeleteTimestamps()
     {
@@ -222,11 +279,11 @@ public sealed class LiveDocsTests : IClassFixture<TestDirectoryFixture>
         {
             using var searcher = new IndexSearcher(dir);
 
-            // Search for deleted document — assert 0 results
+            // Check that the deleted document returns no results.
             var deletedResults = searcher.Search(new TermQuery("id", "doc2"), 10, TestContext.Current.CancellationToken);
             Assert.Equal(0, deletedResults.TotalHits);
 
-            // Search for non-deleted documents — assert they're found
+            // Check that the other documents are still found.
             var doc1Results = searcher.Search(new TermQuery("id", "doc1"), 10, TestContext.Current.CancellationToken);
             Assert.Equal(1, doc1Results.TotalHits);
 

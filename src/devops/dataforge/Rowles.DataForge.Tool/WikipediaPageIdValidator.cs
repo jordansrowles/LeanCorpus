@@ -105,54 +105,61 @@ internal static class WikipediaPageIdValidator
             cancellationToken.ThrowIfCancellationRequested();
             SampleManagedMemory(ref peakManagedBytes);
 
-            long merged = 0;
-            ulong? previousPageId = null;
-            var queue = new PriorityQueue<RunCursor, ulong>();
-            var openCursors = new List<RunCursor>(runPaths.Count);
-            try
-            {
-                foreach (var runPath in runPaths)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var cursor = new RunCursor(runPath);
-                    openCursors.Add(cursor);
-                    if (cursor.TryRead(out var value))
-                        queue.Enqueue(cursor, value);
-                    else
-                        cursor.Dispose();
-                }
-
-                while (queue.TryDequeue(out var cursor, out var pageId))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (previousPageId == pageId)
-                        throw new InvalidDataException($"Wikipedia index contains duplicate page ID {pageId.ToString(CultureInfo.InvariantCulture)}.");
-                    previousPageId = pageId;
-                    merged++;
-                    if (cursor.TryRead(out var next))
-                        queue.Enqueue(cursor, next);
-                    else
-                        cursor.Dispose();
-                    if ((merged & 0x3fff) == 0)
-                        SampleManagedMemory(ref peakManagedBytes);
-                }
-            }
-            finally
-            {
-                foreach (var cursor in openCursors)
-                    cursor.Dispose();
-            }
-
+            var (merged, peakAfterMerge) = MergeSortedRuns(runPaths, peakManagedBytes, cancellationToken);
             if (merged != entriesScanned)
                 throw new InvalidDataException($"Wikipedia page ID validation merged {merged} values after scanning {entriesScanned} entries.");
             timer.Stop();
             return new WikipediaPageIdValidationResult(entriesScanned, temporaryBytes, runPaths.Count,
-                peakManagedBytes, timer.ElapsedMilliseconds, DuplicateCount: 0);
+                peakAfterMerge, timer.ElapsedMilliseconds, DuplicateCount: 0);
         }
         finally
         {
             Directory.Delete(temporaryDirectory, recursive: true);
         }
+    }
+
+    private static (long Merged, long PeakManagedBytes) MergeSortedRuns(
+        List<string> runPaths, long peakManagedBytes, CancellationToken cancellationToken)
+    {
+        long merged = 0;
+        ulong? previousPageId = null;
+        var queue = new PriorityQueue<RunCursor, ulong>();
+        var openCursors = new List<RunCursor>(runPaths.Count);
+        try
+        {
+            foreach (var runPath in runPaths)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var cursor = new RunCursor(runPath);
+                openCursors.Add(cursor);
+                if (cursor.TryRead(out var value))
+                    queue.Enqueue(cursor, value);
+                else
+                    cursor.Dispose();
+            }
+
+            while (queue.TryDequeue(out var cursor, out var pageId))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (previousPageId == pageId)
+                    throw new InvalidDataException($"Wikipedia index contains duplicate page ID {pageId.ToString(CultureInfo.InvariantCulture)}.");
+                previousPageId = pageId;
+                merged++;
+                if (cursor.TryRead(out var next))
+                    queue.Enqueue(cursor, next);
+                else
+                    cursor.Dispose();
+                if ((merged & 0x3fff) == 0)
+                    SampleManagedMemory(ref peakManagedBytes);
+            }
+        }
+        finally
+        {
+            foreach (var cursor in openCursors)
+                cursor.Dispose();
+        }
+
+        return (merged, peakManagedBytes);
     }
 
     private static string WriteSortedRun(

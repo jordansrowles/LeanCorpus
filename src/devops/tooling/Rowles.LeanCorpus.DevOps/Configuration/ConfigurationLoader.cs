@@ -416,9 +416,7 @@ internal sealed class ConfigurationLoader
             OptionalBoolean(value, "ExpandFrameworksByDefault", path, propertyPath),
             OptionalString(value, "DefaultFilter", path, propertyPath),
             value.TryGetProperty("Order", out var orderElement) ? ReadInt(orderElement, path, propertyPath + ".Order") : null,
-            value.TryGetProperty("DataForgeQualification", out var qualificationElement)
-                ? ReadBoolean(qualificationElement, path, propertyPath + ".DataForgeQualification")
-                : false)
+            OptionalBoolean(value, "DataForgeQualification", path, propertyPath) ?? false)
         {
             RequiresBrowser = OptionalBoolean(value, "RequiresBrowser", path, propertyPath) ?? false,
             CoverageTechniques = techniques

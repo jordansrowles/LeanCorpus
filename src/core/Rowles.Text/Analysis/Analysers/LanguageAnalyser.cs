@@ -12,7 +12,7 @@ namespace Rowles.LeanCorpus.Analysis.Analysers;
 /// Concurrent owners obtain independent instances through
 /// <see cref="IThreadLocalAnalyser.CreateThreadLocalAnalyser"/>.
 /// </remarks>
-public sealed class LanguageAnalyser : IThreadLocalAnalyser, IAnalysisIdentityProvider
+public sealed class LanguageAnalyser : IThreadLocalAnalyser, ITermNormaliser, IAnalysisIdentityProvider
 {
     private readonly Analyser _inner;
 
@@ -30,27 +30,27 @@ public sealed class LanguageAnalyser : IThreadLocalAnalyser, IAnalysisIdentityPr
     }
 
     /// <summary>Creates a built-in pipeline with a known identity (<see cref="AnalyserFactory"/>).</summary>
-    internal LanguageAnalyser(ISpanTokeniser tokeniser, IEnumerable<string>? stopWords, ISpanStemmer? stemmer, KeywordMarkerFilter? keywordMarker, string? analysisId)
+    internal LanguageAnalyser(
+        ISpanTokeniser tokeniser, IEnumerable<string>? stopWords, ISpanStemmer? stemmer, KeywordMarkerFilter? keywordMarker, string? analysisId,
+        TextFolding? folding = null, bool foldStems = false)
     {
         AnalysisId = analysisId;
         ArgumentNullException.ThrowIfNull(tokeniser);
-        var stopWordFilter = new StopWordFilter(stopWords);
+        List<ISpanTokenFilter> filters = [new LowercaseFilter()];
+        if (folding is not null && !foldStems)
+        {
+            // The stop words are written in normal spelling, and meet folded words.
+            filters.Add(new TextFoldingFilter(folding));
+            stopWords = stopWords?.Select(folding.Fold);
+        }
 
+        filters.Add(new StopWordFilter(stopWords));
         if (stemmer is not null)
-        {
-            _inner = new Analyser(
-                tokeniser,
-                new LowercaseFilter(),
-                stopWordFilter,
-                new StemTokenFilter(stemmer, keywordMarker));
-        }
-        else
-        {
-            _inner = new Analyser(
-                tokeniser,
-                new LowercaseFilter(),
-                stopWordFilter);
-        }
+            filters.Add(new StemTokenFilter(stemmer, keywordMarker));
+        // Some stemmers need the accents to know an ending.
+        if (folding is not null && foldStems)
+            filters.Add(new TextFoldingFilter(folding));
+        _inner = new Analyser(tokeniser, [.. filters]);
     }
 
     /// <inheritdoc/>
@@ -58,6 +58,14 @@ public sealed class LanguageAnalyser : IThreadLocalAnalyser, IAnalysisIdentityPr
     {
         _inner.Analyse(input, sink);
     }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Lower-cases one word and changes its letters as the stemmer does (<c>Häuser</c> becomes <c>hauser</c>
+    /// in German), but keeps its ending. A custom stemmer that changes letters should implement
+    /// <see cref="ITermNormaliser"/> too.
+    /// </remarks>
+    public bool TryNormalise(ReadOnlySpan<char> input, out string normalised) => _inner.TryNormalise(input, out normalised);
 
     /// <inheritdoc/>
     public IAnalyser CreateThreadLocalAnalyser()

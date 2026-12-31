@@ -44,14 +44,8 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.Equal(IndexOpenCompatibilityMode.Strict, writer.CompatibilityMode);
             Assert.Equal(FieldCompressionPolicy.Deflate, writer.CompressionPolicy);
             Assert.Equal(16, writer.StoredFieldBlockSize);
-#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
-            Assert.Equal(128, writer.PostingsSkipInterval);
-#pragma warning restore CS0618
             Assert.Equal(10, writer.MergeThreshold);
             Assert.Equal(512, writer.BKDMaxLeafSize);
-#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
-            Assert.Equal(4_096, writer.AnalyserInternCacheSize);
-#pragma warning restore CS0618
             Assert.Equal(0, writer.MaxTokensPerDocument);
             Assert.Equal(100, writer.RepeatedValuePositionGap);
             Assert.Equal(TokenBudgetPolicy.Truncate, writer.TokenBudgetPolicy);
@@ -62,9 +56,6 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.Equal(VectorQuantisation.None, writer.VectorQuantisation);
             Assert.False(writer.BuildHnswOnFlush);
             Assert.Null(writer.HnswSeed);
-#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
-            Assert.False(writer.TrackSequenceNumbers);
-#pragma warning restore CS0618
             Assert.False(writer.SoftDeletesEnabled);
             Assert.Equal(86_400, writer.SoftDeleteRetentionSeconds);
 
@@ -123,13 +114,7 @@ public sealed class LeanCorpusDefaultsExpansionTests
                 options.IndexWriter.DurableCommits = false;
                 options.IndexWriter.CompressionPolicy = FieldCompressionPolicy.None;
                 options.IndexWriter.StoredFieldBlockSize = 32;
-#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
-                options.IndexWriter.PostingsSkipInterval = 64;
-#pragma warning restore CS0618
                 options.IndexWriter.BKDMaxLeafSize = 1_024;
-#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
-                options.IndexWriter.AnalyserInternCacheSize = 128;
-#pragma warning restore CS0618
                 options.IndexWriter.MaxTokensPerDocument = 10;
                 options.IndexWriter.RepeatedValuePositionGap = 7;
                 options.IndexWriter.TokenBudgetPolicy = TokenBudgetPolicy.Reject;
@@ -141,9 +126,6 @@ public sealed class LeanCorpusDefaultsExpansionTests
                 options.IndexWriter.VectorQuantisation = VectorQuantisation.None;
                 options.IndexWriter.BuildHnswOnFlush = false;
                 options.IndexWriter.HnswSeed = 42;
-#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
-                options.IndexWriter.TrackSequenceNumbers = true;
-#pragma warning restore CS0618
                 options.IndexWriter.SoftDeletesEnabled = true;
                 options.IndexWriter.SoftDeleteRetentionSeconds = 60;
                 options.IndexWriter.Hnsw.M = 24;
@@ -166,13 +148,7 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.False(config.DurableCommits);
             Assert.Equal(FieldCompressionPolicy.None, config.CompressionPolicy);
             Assert.Equal(32, config.StoredFieldBlockSize);
-#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
-            Assert.Equal(64, config.PostingsSkipInterval);
-#pragma warning restore CS0618
             Assert.Equal(1_024, config.BKDMaxLeafSize);
-#pragma warning disable CS0618 // The ignored setting must stay accepted until 5.0.
-            Assert.Equal(128, config.AnalyserInternCacheSize);
-#pragma warning restore CS0618
             Assert.Equal(10, config.MaxTokensPerDocument);
             Assert.Equal(7, config.RepeatedValuePositionGap);
             Assert.Equal(TokenBudgetPolicy.Reject, config.TokenBudgetPolicy);
@@ -184,9 +160,6 @@ public sealed class LeanCorpusDefaultsExpansionTests
             Assert.Equal(VectorQuantisation.None, config.VectorQuantisation);
             Assert.False(config.BuildHnswOnFlush);
             Assert.Equal(42, config.HnswSeed);
-#pragma warning disable CS0618 // Covers the deprecated sequence ranges until their 5.0 removal (ADR061).
-            Assert.True(config.TrackSequenceNumbers);
-#pragma warning restore CS0618
             Assert.True(config.SoftDeletesEnabled);
             Assert.Equal(60, config.SoftDeleteRetentionSeconds);
             Assert.Equal(24, config.HnswBuildConfig.M);

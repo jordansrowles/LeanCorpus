@@ -312,8 +312,7 @@ internal static class GutenbergPersistenceFixtureVerifier
     }
 
     private static string FormatSettings(EngineSettings settings)
-        => string.Join(";", new[]
-        {
+        => string.Join(";",
             $"durableCommits={settings.DurableCommits.ToString().ToLowerInvariant()}",
             $"directory={settings.Directory}",
             $"ramBufferSizeMB={settings.RamBufferSizeMB.ToString(CultureInfo.InvariantCulture)}",
@@ -321,8 +320,7 @@ internal static class GutenbergPersistenceFixtureVerifier
             $"maxBufferedDocs={settings.MaxBufferedDocs.ToString(CultureInfo.InvariantCulture)}",
             $"useCompoundFile={settings.UseCompoundFile.ToString().ToLowerInvariant()}",
             $"commit={settings.CommitPolicy}",
-            $"metadataSync={settings.MetadataSyncContract}"
-        });
+            $"metadataSync={settings.MetadataSyncContract}");
 
     private static void EnsureExpectedIds(string profileId, string engine, string[] expected, string[] actual)
     {

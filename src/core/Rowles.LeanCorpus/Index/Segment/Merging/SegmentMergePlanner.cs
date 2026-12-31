@@ -58,11 +58,11 @@ internal static class SegmentMergePlanner
             foreach (var field in segInfo.FieldNames)
                 fieldNames.Add(field);
 
-        ValidateSpatialPayloadMetadata(segments, readers);
+        ValidateSpatialPayloadMetadata(segments, readers, spatialFields);
         return new SegmentMergePlan(segments, readers, newSegId, basePath, commitGeneration,
             destinationVectorQuantisation, documentMap, retainedSoftDeletes, fieldNames,
             hasSortedOutputOrder && segments[0].IndexSortFields is { } sortMetadata ? [.. sortMetadata] : null,
-            spatialFields, vectorContracts, ComputeMergedMinSeqNo(segments), ComputeMergedMaxSeqNo(segments));
+            spatialFields, vectorContracts);
     }
 
     internal static List<SpatialFieldInfo> ResolveSpatialFieldMetadata(
@@ -81,13 +81,11 @@ internal static class SegmentMergePlanner
         {
             SpatialFieldKind? mergedKind = null;
             string? firstSegmentId = null;
-            // Segments with nothing to keep come last: none of their values reach the output, so they only name the
-            // kind of a field that no other segment has.
-            foreach (SegmentInfo segment in segments.OrderBy(static segment => segment.HasNothingToKeep))
+            foreach (SegmentInfo segment in segments)
             {
                 segment.Validate();
-                if (segment.HasNothingToKeep && mergedKind.HasValue)
-                    break;
+                if (segment.HasNothingToKeep)
+                    continue;
                 SegmentReader reader = readers[segment.SegmentId];
                 SpatialPointFieldResolution resolution = SpatialPointFieldCompatibility.Resolve(reader, fieldName);
                 if (resolution == SpatialPointFieldResolution.None)
@@ -99,6 +97,10 @@ internal static class SegmentMergePlanner
 
                     continue;
                 }
+
+                // Values that only deleted documents have do not reach the output, so their kind does not matter.
+                if (!SpatialFieldUsage.HasKeptValue(segment, reader, fieldName))
+                    continue;
 
                 SpatialFieldKind sourceKind = resolution switch
                 {
@@ -427,6 +429,9 @@ internal static class SegmentMergePlanner
                 case SortFieldType.Numeric:
                     if (_reader.TryGetNumericSortValue(_field.FieldName, oldDocId, _field.Selector, out double numericValue))
                         return MergeSortValue.Numeric(numericValue);
+                    // A document without a value in the column sorts as zero, as it does in a search.
+                    if (_reader.HasNumericDocValues(_field.FieldName) || _reader.HasInt64DocValues(_field.FieldName))
+                        return MergeSortValue.Numeric(0);
                     if (TryGetStoredSortValue(_reader, _field.FieldName, oldDocId, storedFieldFilter, out var numericStored))
                     {
                         if (numericStored.IsLong)
@@ -441,6 +446,9 @@ internal static class SegmentMergePlanner
                 case SortFieldType.Int64:
                     if (_reader.TryGetInt64SortValue(_field.FieldName, oldDocId, _field.Selector, out long int64Value))
                         return MergeSortValue.Int64(int64Value);
+                    // A document without a value in the column sorts as zero, as it does in a search.
+                    if (_reader.HasInt64DocValues(_field.FieldName))
+                        return MergeSortValue.Int64(0);
                     if (TryGetStoredSortValue(_reader, _field.FieldName, oldDocId, storedFieldFilter, out var int64Stored))
                     {
                         if (int64Stored.IsLong)
@@ -456,7 +464,9 @@ internal static class SegmentMergePlanner
                     if (_reader.TryGetSortedSetBoundaryValue(_field.FieldName, oldDocId, _field.Selector == SortValueSelector.Max, out string text)
                         || _reader.TryGetSortedDocValue(_field.FieldName, oldDocId, out text))
                         return MergeSortValue.String(text);
-                    if (_reader.TryGetBinaryDocValues(_field.FieldName, oldDocId, out var binaryValues)
+                    if (_reader.HasSortedDocValues(_field.FieldName))
+                        return MergeSortValue.String(null);
+                    if (_reader.TryGetBinaryView(_field.FieldName, oldDocId, out var binaryValues)
                         && binaryValues.Count > 0)
                         return MergeSortValue.String(System.Text.Encoding.UTF8.GetString(binaryValues[0]));
                     if (TryGetStoredSortValue(_reader, _field.FieldName, oldDocId, storedFieldFilter, out var stringStored))
@@ -555,6 +565,7 @@ internal static class SegmentMergePlanner
 
         internal bool TryAdvance()
         {
+            using var pin = Reader.AcquireQueryLease();
             while (_nextOldDocId < Segment.DocCount)
             {
                 int oldDocId = _nextOldDocId++;
@@ -622,38 +633,9 @@ internal static class SegmentMergePlanner
     private static bool ShouldRetainSoftDeletes(SegmentInfo segInfo)
         => segInfo.EarliestSoftDeleteTimestamp.HasValue;
 
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-    private static long? ComputeMergedMinSeqNo(List<SegmentInfo> segments)
-    {
-        long? min = null;
-        foreach (var seg in segments)
-        {
-            if (seg.MinSequenceNumber.HasValue)
-            {
-                if (!min.HasValue || seg.MinSequenceNumber.Value < min.Value)
-                    min = seg.MinSequenceNumber.Value;
-            }
-        }
-        return min;
-    }
-
-    private static long? ComputeMergedMaxSeqNo(List<SegmentInfo> segments)
-    {
-        long? max = null;
-        foreach (var seg in segments)
-        {
-            if (seg.MaxSequenceNumber.HasValue)
-            {
-                if (!max.HasValue || seg.MaxSequenceNumber.Value > max.Value)
-                    max = seg.MaxSequenceNumber.Value;
-            }
-        }
-        return max;
-    }
-#pragma warning restore CS0618
-
     private static void ValidateSpatialPayloadMetadata(
-        IReadOnlyList<SegmentInfo> segments, IReadOnlyDictionary<string, SegmentReader> readers)
+        IReadOnlyList<SegmentInfo> segments, IReadOnlyDictionary<string, SegmentReader> readers,
+        IReadOnlyList<SpatialFieldInfo> mergedFields)
     {
         var configs = new Dictionary<string, PackedBkdConfig>(StringComparer.Ordinal);
         var shapeKinds = new Dictionary<string, SpatialFieldKind>(StringComparer.Ordinal);
@@ -664,6 +646,8 @@ internal static class SegmentMergePlanner
             SegmentReader reader = readers[segment.SegmentId];
             foreach (string field in reader.GetPackedBkdFieldNames())
             {
+                if (SpatialPointFieldCompatibility.IsDroppedByMerge(segment, field, mergedFields))
+                    continue;
                 if (!reader.TryGetPackedBkdFieldMetadata(field, out var metadata))
                     throw new InvalidDataException($"Packed BKD field '{field}' disappeared during merge.");
                 if (configs.TryGetValue(field, out var previous)
@@ -675,6 +659,8 @@ internal static class SegmentMergePlanner
             }
             foreach (string field in reader.GetShapeDocValuesFieldNames())
             {
+                if (SpatialPointFieldCompatibility.IsDroppedByMerge(segment, field, mergedFields))
+                    continue;
                 if (!reader.TryGetShapeDocValuesFieldMetadata(field, out var metadata))
                     throw new InvalidDataException($"Shape DocValues field '{field}' disappeared during merge.");
                 SpatialFieldInfo? kind = segment.SpatialFields.FirstOrDefault(value =>

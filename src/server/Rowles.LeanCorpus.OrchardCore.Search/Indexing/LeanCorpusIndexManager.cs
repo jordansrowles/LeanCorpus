@@ -187,35 +187,7 @@ public sealed class LeanCorpusIndexManager : IIndexManager
                 // Publish zero before either rename so both possible generations can replay.
                 await LeanCorpusIndexingStateStore.PublishAsync(paths.StatePath, 0, _failures).ConfigureAwait(false);
                 _failures.Check(LeanCorpusFailurePoint.CursorRewound);
-                if (Directory.Exists(paths.IndexDirectory))
-                    Directory.Move(paths.IndexDirectory, previousPath);
-                _failures.Check(LeanCorpusFailurePoint.PreviousMoved);
-                try
-                {
-                    Directory.Move(replacementPath, paths.IndexDirectory);
-                }
-                catch
-                {
-                    if (!Directory.Exists(paths.IndexDirectory) && Directory.Exists(previousPath))
-                        Directory.Move(previousPath, paths.IndexDirectory);
-                    throw;
-                }
-
-                _failures.Check(LeanCorpusFailurePoint.ReplacementInstalled);
-                DirectoryFsync.Sync(Path.GetDirectoryName(paths.IndexDirectory)!, strict: true);
-                try
-                {
-                    // The previous index is only given up for one that opens.
-                    using (entry.Open(createIfMissing: false, replacementSchema).AcquireSearcher()) { }
-                    entry.Close();
-                }
-                catch
-                {
-                    entry.Close();
-                    if (Directory.Exists(previousPath))
-                        entry.RestorePrevious();
-                    throw;
-                }
+                InstallReplacement(paths, entry, replacementPath, previousPath, replacementSchema);
 
                 LeanCorpusSchemaStore.PublishReplacement(paths);
                 _failures.Check(LeanCorpusFailurePoint.ReplacementSchemaPublished);
@@ -231,6 +203,40 @@ public sealed class LeanCorpusIndexManager : IIndexManager
                 return false;
             }
         }, recover: false).ConfigureAwait(false);
+    }
+
+    private void InstallReplacement(LeanCorpusIndexPaths paths, LeanCorpusIndexHandleCache.Entry entry,
+        string replacementPath, string previousPath, LeanCorpusSchemaManifest replacementSchema)
+    {
+        if (Directory.Exists(paths.IndexDirectory))
+            Directory.Move(paths.IndexDirectory, previousPath);
+        _failures.Check(LeanCorpusFailurePoint.PreviousMoved);
+        try
+        {
+            Directory.Move(replacementPath, paths.IndexDirectory);
+        }
+        catch
+        {
+            if (!Directory.Exists(paths.IndexDirectory) && Directory.Exists(previousPath))
+                Directory.Move(previousPath, paths.IndexDirectory);
+            throw;
+        }
+
+        _failures.Check(LeanCorpusFailurePoint.ReplacementInstalled);
+        DirectoryFsync.Sync(Path.GetDirectoryName(paths.IndexDirectory)!, strict: true);
+        try
+        {
+            // The previous index is only given up for one that opens.
+            entry.Open(createIfMissing: false, replacementSchema).AcquireSearcher().Dispose();
+            entry.Close();
+        }
+        catch
+        {
+            entry.Close();
+            if (Directory.Exists(previousPath))
+                entry.RestorePrevious();
+            throw;
+        }
     }
 
     private static void DeleteIfPresent(string path)

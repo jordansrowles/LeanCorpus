@@ -45,7 +45,6 @@ public sealed class SettingRouteTests
         "Searcher.CompatibilityMode",
         "SearcherManager.CompatibilityMode",
         "Writer.CompatibilityMode",
-        "Writer.TrackSequenceNumbers", // Obsolete, removed in 5.0.
     ];
 
     [Fact(DisplayName = "Setting route: Each default set in code reaches the configuration, and only that one")]

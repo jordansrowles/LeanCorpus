@@ -6,7 +6,7 @@ using Rowles.LeanCorpus.Server.Abstractions.Serialisation;
 
 namespace Rowles.LeanCorpus.Server.Abstractions.Tests;
 
-[Trait("Area", "Server")]
+[Area(TestArea.Server)]
 public sealed class ContractArtefactTests
 {
     [Fact]
@@ -28,25 +28,48 @@ public sealed class ContractArtefactTests
         Assert.Contains("LocalFsync", schemas.GetProperty("BulkDocumentsRequest").GetProperty("properties").GetProperty("durability").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
     }
 
+    [Theory]
+    [InlineData("lean-corpus-server.v1.openapi.json")]
+    [InlineData("lean-corpus-server.community.v1.openapi.json")]
+    public void EveryOperationDeclaresTheProblemAnswer(string file)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Contracts", "OpenApi", file)));
+
+        Assert.All(document.RootElement.GetProperty("paths").EnumerateObject().SelectMany(static path => path.Value.EnumerateObject()), static operation =>
+            Assert.Equal("#/components/responses/Failure", operation.Value.GetProperty("responses").GetProperty("default").GetProperty("$ref").GetString()));
+        JsonElement components = document.RootElement.GetProperty("components");
+        Assert.Equal("#/components/schemas/Problem", components.GetProperty("responses").GetProperty("Failure").GetProperty("content").GetProperty("application/problem+json").GetProperty("schema").GetProperty("$ref").GetString());
+    }
+
     [Fact]
     public void ProtobufContractDeclaresTheCustomerServices()
     {
         string path = Path.Combine(AppContext.BaseDirectory, "Contracts", "Grpc", "lean-corpus-server.v1.proto");
         string contract = File.ReadAllText(path);
 
-        var services = System.Text.RegularExpressions.Regex.Matches(contract, @"service (\w+) \{(.*?)\n?\}(?=\s*(?:service|$))", System.Text.RegularExpressions.RegexOptions.Singleline, TimeSpan.FromSeconds(5))
+        var services = System.Text.RegularExpressions.Regex.Matches(contract, @"service (\w+) \{([^}]*)\}", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(5))
             .Select(static service => $"{service.Groups[1].Value}: {string.Join(' ', System.Text.RegularExpressions.Regex.Matches(service.Groups[2].Value, @"rpc (\w+)", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(5)).Select(static rpc => rpc.Groups[1].Value))}");
         Assert.Equal(
             [
-                "SearchService: Search Explain",
-                "IndexService: ListIndexes CreateIndex DeleteIndex UpdateSettings GetSchema GetStatistics BulkDocuments RefreshIndex",
-                "InspectionService: Inspect",
+                "SearchService: Search Explain Scan Count Suggest EvaluateRanking ValidateQuery OpenSession CloseSession",
+                "DocumentService: BulkDocuments Ingest GetDocument MultiGet DeleteByQuery",
+                "IndexService: ListIndexes CreateIndex DeleteIndex UpdateSettings GetSchema GetStatistics RefreshIndex CommitIndex ForceMerge CheckSchema UpdateSchema GetCapabilities ListAliases UpdateAliases Analyse",
+                "OperationService: StartForceMerge StartBackup StartRestore StartCodecMigration StartReindex GetOperation ListOperations CancelOperation Watch ListBackups",
+                "DiagnosticsService: GetSlowQueries GetSearchAnalytics GetTelemetryStatus SetTelemetry GetTelemetrySeries GetTelemetryTraces",
+                "InspectionService: Inspect InspectTerms StreamTerms InspectPostings StreamPostings InspectDocument InspectCommit InspectFieldStatistics",
                 "HealthService: GetHealth GetReadiness",
             ], services);
         Assert.Contains("message SearchRequest", contract, StringComparison.Ordinal);
         Assert.Contains("message BulkDocumentsRequest", contract, StringComparison.Ordinal);
         Assert.Contains("service InspectionService", contract, StringComparison.Ordinal);
+        Assert.Contains("service DocumentService", contract, StringComparison.Ordinal);
+        Assert.Contains("rpc Scan (ScanRequest) returns (stream ScanBatch);", contract, StringComparison.Ordinal);
+        Assert.Contains("rpc Ingest (stream IngestBatch) returns (stream IngestAck);", contract, StringComparison.Ordinal);
+        Assert.Contains("rpc ForceMerge (ForceMergeRequest) returns (MaintenanceResponse);", contract, StringComparison.Ordinal);
         Assert.DoesNotContain("JsonEnvelope", contract, StringComparison.Ordinal);
+        // ADR-S009: typed queries and schema, JSON bytes for documents; no Struct (Int64 would pass through double).
+        Assert.DoesNotContain("google.protobuf.Struct", contract, StringComparison.Ordinal);
+        Assert.DoesNotContain("google/protobuf/struct.proto", contract, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -87,15 +110,16 @@ public sealed class ContractArtefactTests
         string protoPath = Path.Combine(AppContext.BaseDirectory, "Contracts", "Grpc", "lean-corpus-server.v1.proto");
         string proto = File.ReadAllText(protoPath);
         Assert.Contains("message WriteToken { int32 version = 1; string index_id = 2; int64 sequence_number = 3; optional int64 commit_generation = 4; optional int64 content_token = 5; }", proto, StringComparison.Ordinal);
-        Assert.Contains("message BulkDocumentsRequest { string index_name = 1; repeated BulkDocumentOperation operations = 2; bool refresh = 3; string idempotency_key = 4; string durability = 5; }", proto, StringComparison.Ordinal);
-        Assert.Contains("string consistency = 7;", proto, StringComparison.Ordinal);
+        Assert.Contains("message BulkDocumentsRequest { string index_name = 1; repeated DocumentOperation operations = 2; bool refresh = 3; string idempotency_key = 4; WriteDurability durability = 5; }", proto, StringComparison.Ordinal);
+        Assert.Contains("ReadConsistency consistency = 7;", proto, StringComparison.Ordinal);
         Assert.Contains("WriteToken read_token = 10;", proto, StringComparison.Ordinal);
-        Assert.Contains("google.protobuf.Struct query = 2;", proto, StringComparison.Ordinal);
+        Assert.Contains("Query query = 2;", proto, StringComparison.Ordinal);
+        Assert.Contains("bytes document_json = 3;", proto, StringComparison.Ordinal);
 
         // Every field of the four contracts, by name. In protobuf and in OpenAPI's address the search also has the name of the index.
         Assert.Equal(["indexName", .. Names<SearchRequest>()], ProtoFields("SearchRequest"));
         Assert.Equal(Names<BulkDocumentsRequest>(), ProtoFields("BulkDocumentsRequest"));
-        Assert.Equal(Names<BulkDocumentOperation>(), ProtoFields("BulkDocumentOperation"));
+        Assert.Equal(Names<BulkDocumentOperation>(), ProtoFields("DocumentOperation"));
         Assert.Equal(Names<WriteToken>(), ProtoFields("WriteToken"));
         Assert.Equal(Names<SearchRequest>().Order(StringComparer.Ordinal), OpenApiFields("SearchRequest"));
         Assert.Equal(Names<BulkDocumentsRequest>().Order(StringComparer.Ordinal), OpenApiFields("BulkDocumentsRequest"));
@@ -109,7 +133,8 @@ public sealed class ContractArtefactTests
             string body = proto[(proto.IndexOf($"message {message} {{", StringComparison.Ordinal) + message.Length + 10)..];
             var fields = System.Text.RegularExpressions.Regex.Matches(body[..body.IndexOf('}')], @"(\w+) = (\d+);", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(5));
             Assert.Equal(Enumerable.Range(1, fields.Count), fields.Select(static field => int.Parse(field.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture)));
-            return [.. fields.Select(static field => string.Concat(field.Groups[1].Value.Split('_').Select(static (part, i) => i == 0 ? part : char.ToUpperInvariant(part[0]) + part[1..])))];
+            // Values of any type are sent as JSON, which the name says.
+            return [.. fields.Select(static field => string.Concat(field.Groups[1].Value.Replace("_json", "", StringComparison.Ordinal).Split('_').Select(static (part, i) => i == 0 ? part : char.ToUpperInvariant(part[0]) + part[1..])))];
         }
     }
 

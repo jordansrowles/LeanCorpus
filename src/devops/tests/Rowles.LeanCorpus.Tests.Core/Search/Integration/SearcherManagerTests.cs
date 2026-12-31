@@ -215,6 +215,8 @@ public sealed class SearcherManagerTests : IDisposable
         using var unknownSearcher = new IndexSearcher(dir);
 
         mgr.Release(unknownSearcher);
+        Assert.Equal(1, unknownSearcher.Count(new TermQuery("body", "known")));
+        Assert.Equal(1, mgr.UsingSearcher(static searcher => searcher.Count(new TermQuery("body", "known"))));
     }
 
     /// <summary>
@@ -282,7 +284,8 @@ public sealed class SearcherManagerTests : IDisposable
 
         var mgr = new SearcherManager(dir);
         mgr.Dispose();
-        mgr.Dispose(); // should not throw
+        mgr.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => mgr.Acquire());
     }
 
     /// <summary>
@@ -418,7 +421,7 @@ public sealed class SearcherManagerTests : IDisposable
         Assert.False(mgr.MaybeRefresh());
         Assert.Same(searcher1, mgr.UsingSearcher(static s => s));
 
-        // Same query on a searcher acquired after refresh — should be a cache hit
+        // The same query should hit the cache on a searcher acquired after refresh.
         // because the cache survived the refresh.
         var searcher2 = mgr.Acquire();
         try
@@ -466,8 +469,8 @@ public sealed class SearcherManagerTests : IDisposable
 
         Assert.True(mgr.MaybeRefresh());
 
-        // Search again — cache should be invalidated, so we get a miss (and then a hit on the
-        // next call for the same query from the new searcher).
+        // The invalidated cache should give a miss on this search and a hit on the
+        // next call for the same query from the new searcher.
         mgr.UsingSearcher<object?>(s =>
         {
             Assert.Equal(2, s.Search(new TermQuery("body", "initial"), 10).TotalHits);

@@ -17,6 +17,8 @@ internal sealed class FlushCoordinator
     // The states before this one have been started. They start in order.
     private int _startedCount;
     private long _submittedTotal;
+    // Of all flushes ever submitted, those beyond this number are written but not published.
+    private long _publishThrough = long.MaxValue;
 
     internal FlushCoordinator(IndexWriter writer) => _writer = writer;
 
@@ -31,21 +33,10 @@ internal sealed class FlushCoordinator
         lock (_gate)
         {
             int segmentOrdinal = _writer.ReserveSegmentOrdinal();
-            long seqStart = 0;
-            long seqEnd = 0;
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-            if (_writer.Config.TrackSequenceNumbers)
-            {
-                seqEnd = Interlocked.Add(ref _writer.NextSequenceNumberMut, snapshot.DocCount);
-                seqStart = seqEnd - snapshot.DocCount;
-            }
-#pragma warning restore CS0618
             _pending.Add(new FlushPendingState(
                 snapshot,
                 segmentOrdinal,
-                commitGeneration,
-                seqStart,
-                seqEnd));
+                commitGeneration));
             _submittedTotal++;
             Volatile.Write(ref _pendingCountSnapshot, _pending.Count);
             _writer.NotifySyncPoint(WriterSyncPoint.FlushSubmissionReserved, segmentOrdinal: segmentOrdinal);
@@ -71,9 +62,10 @@ internal sealed class FlushCoordinator
         {
             StartEligibleExecutions();
             int published = 0;
+            int limit = Awaited(_publishThrough, failure: null);
             try
             {
-                while (published < _pending.Count && _pending[published].ExecutionTask is { IsCompleted: true } execution
+                while (published < limit && _pending[published].ExecutionTask is { IsCompleted: true } execution
                     && (execution.IsCompletedSuccessfully || !stopAtFailure))
                 {
                     Publish(_pending[published]);
@@ -95,7 +87,7 @@ internal sealed class FlushCoordinator
     {
         long target;
         lock (_gate)
-            target = _submittedTotal;
+            target = Math.Min(_submittedTotal, _publishThrough);
         ExceptionDispatchInfo? failure = null;
         while (true)
         {
@@ -114,12 +106,7 @@ internal sealed class FlushCoordinator
             // Do not let one fault skip the remaining accepted physical work:
             // disposal must retain every resource until all of it is terminal.
             // Every thread-pool thread may be waiting for WriteLock, so this thread runs what none has taken.
-            foreach (var state in active)
-            {
-                state.RunIfNotStarted();
-                try { state.ExecutionTask!.GetAwaiter().GetResult(); }
-                catch { /* Selected after every accepted task is terminal. */ }
-            }
+            FinishAll(active);
 
             lock (_gate)
             {
@@ -128,31 +115,29 @@ internal sealed class FlushCoordinator
                 if (_startedCount < count || _pending.Take(count).Any(static state => !state.ExecutionTask!.IsCompleted))
                     continue;
 
-                if (failure is null)
-                {
-                    int published = 0;
-                    try
-                    {
-                        while (published < count)
-                        {
-                            Publish(_pending[published]);
-                            published++;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        failure = ExceptionDispatchInfo.Capture(ex);
-                    }
-
-                    RemovePending(published);
-                }
-                else
+                if (failure is not null)
                 {
                     // All snapshots are terminal and have released their owned memory.
                     // A failed reserved state prevents later work from becoming writer-visible.
                     RemovePending(count);
                     break;
                 }
+
+                int published = 0;
+                try
+                {
+                    while (published < count)
+                    {
+                        Publish(_pending[published]);
+                        published++;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    failure = ExceptionDispatchInfo.Capture(ex);
+                }
+
+                RemovePending(published);
             }
         }
 
@@ -160,11 +145,71 @@ internal sealed class FlushCoordinator
     }
 
     /// <summary>
+    /// Keeps every flush submitted from now on from being published, until <see cref="ReleaseLater"/>. They are written
+    /// as usual. The caller holds the write lock.
+    /// </summary>
+    internal void HoldLater()
+    {
+        lock (_gate)
+            Volatile.Write(ref _publishThrough, _submittedTotal);
+    }
+
+    /// <summary>
+    /// Whether as many flushes are held back as can be written at once. More of them would make the next commit longer than
+    /// this one, and the one after that longer still. Read without the coordinator gate, because every added document asks.
+    /// </summary>
+    internal bool HoldsEnough
+        => Volatile.Read(ref _submittedTotal) - Volatile.Read(ref _publishThrough) >= _writer.Config.MaxConcurrentFlushes;
+
+    /// <summary>Ends <see cref="HoldLater"/>. The caller holds the write lock.</summary>
+    internal void ReleaseLater()
+    {
+        lock (_gate)
+            Volatile.Write(ref _publishThrough, long.MaxValue);
+    }
+
+    /// <summary>
+    /// Waits until every flush before <see cref="HoldLater"/> is written, and publishes none. The caller does not hold the
+    /// write lock, so that updates and deletes go on. A failure is left for <see cref="DrainAndPublish"/> to report.
+    /// </summary>
+    internal void WaitForHeld()
+    {
+        long target;
+        lock (_gate)
+            target = Math.Min(_submittedTotal, _publishThrough);
+        while (!_writer.HasIndexingFailed)
+        {
+            FlushPendingState[] active;
+            lock (_gate)
+            {
+                StartEligibleExecutions();
+                int count = Awaited(target, failure: null);
+                active = _pending.Take(Math.Min(count, _startedCount)).Where(static state => !state.ExecutionTask!.IsCompleted).ToArray();
+                if (active.Length == 0 && _startedCount >= count)
+                    return;
+            }
+
+            FinishAll(active);
+        }
+    }
+
+    /// <summary>Waits until every one of these started flushes has ended, whether it failed or not.</summary>
+    private static void FinishAll(FlushPendingState[] active)
+    {
+        foreach (var state in active)
+        {
+            state.RunIfNotStarted();
+            try { state.ExecutionTask!.GetAwaiter().GetResult(); }
+            catch { /* Whoever publishes the flush reports it. */ }
+        }
+    }
+
+    /// <summary>
     /// The number of pending flushes that a drain still waits for. After a failure that is all of them, because none can be
     /// published any more. The failed writer accepts no new documents, so there is an end to them. Caller holds the gate.
     /// </summary>
     private int Awaited(long target, ExceptionDispatchInfo? failure)
-        => failure is not null ? _pending.Count : (int)Math.Max(0, target - (_submittedTotal - _pending.Count));
+        => failure is not null ? _pending.Count : (int)Math.Clamp(target - (_submittedTotal - _pending.Count), 0, _pending.Count);
 
     /// <summary>Makes a finished flush part of the writer's segments, or throws what stopped it. Caller holds the gate.</summary>
     private void Publish(FlushPendingState state)
@@ -175,6 +220,7 @@ internal sealed class FlushCoordinator
         if (state.Published)
             return;
         _writer.CommittedSegments.Add(segment);
+        _writer.SpatialKinds.AddSegment(segment);
         _writer.RetainAdmissionSequences(segment, state.DocSequences);
         _writer.ContentChangedSinceCommit = true;
         state.Published = true;
@@ -272,7 +318,7 @@ internal sealed class FlushCoordinator
             _writer.NotifySyncPoint(WriterSyncPoint.PhysicalFlushStarted, segmentOrdinal: state.SegmentOrdinal);
             var segment = SegmentFlusher.FlushFromSnapshot(snapshot, _writer.Config,
                 _writer.Directory.DirectoryPath, state.SegmentOrdinal,
-                state.CommitGeneration, state.SeqStart, state.SeqEnd, out int[]? inversePerm,
+                state.CommitGeneration, out int[]? inversePerm,
                 _writer.CompoundPacks, _writer.Trace);
             state.DocSequences = OrderDocSequences(snapshot.DocSequences, inversePerm);
             return segment;

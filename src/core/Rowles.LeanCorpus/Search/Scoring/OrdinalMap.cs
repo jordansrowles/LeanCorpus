@@ -47,6 +47,27 @@ public sealed class OrdinalMap
     {
         ArgumentNullException.ThrowIfNull(sourceTerms);
 
+        var copiedSources = CopyAndValidateSources(sourceTerms);
+        var globalArray = MergeSortedTerms(copiedSources);
+        var globalLookup = new Dictionary<string, int>(globalArray.Length, StringComparer.Ordinal);
+        for (int ordinal = 0; ordinal < globalArray.Length; ordinal++)
+            globalLookup.Add(globalArray[ordinal], ordinal);
+
+        var sourceToGlobal = new int[copiedSources.Length][];
+        for (int source = 0; source < copiedSources.Length; source++)
+        {
+            var terms = copiedSources[source];
+            var mapping = new int[terms.Length];
+            for (int ordinal = 0; ordinal < terms.Length; ordinal++)
+                mapping[ordinal] = globalLookup[terms[ordinal]];
+            sourceToGlobal[source] = mapping;
+        }
+
+        return new OrdinalMap(copiedSources, sourceToGlobal, globalArray, globalLookup);
+    }
+
+    private static string[][] CopyAndValidateSources(IReadOnlyList<IReadOnlyList<string>> sourceTerms)
+    {
         var copiedSources = new string[sourceTerms.Count][];
         for (int source = 0; source < sourceTerms.Count; source++)
         {
@@ -68,6 +89,11 @@ public sealed class OrdinalMap
             copiedSources[source] = copy;
         }
 
+        return copiedSources;
+    }
+
+    private static string[] MergeSortedTerms(string[][] copiedSources)
+    {
         var positions = new int[copiedSources.Length];
         var globalTerms = new List<string>();
         while (true)
@@ -98,22 +124,7 @@ public sealed class OrdinalMap
             }
         }
 
-        var globalArray = globalTerms.ToArray();
-        var globalLookup = new Dictionary<string, int>(globalArray.Length, StringComparer.Ordinal);
-        for (int ordinal = 0; ordinal < globalArray.Length; ordinal++)
-            globalLookup.Add(globalArray[ordinal], ordinal);
-
-        var sourceToGlobal = new int[copiedSources.Length][];
-        for (int source = 0; source < copiedSources.Length; source++)
-        {
-            var terms = copiedSources[source];
-            var mapping = new int[terms.Length];
-            for (int ordinal = 0; ordinal < terms.Length; ordinal++)
-                mapping[ordinal] = globalLookup[terms[ordinal]];
-            sourceToGlobal[source] = mapping;
-        }
-
-        return new OrdinalMap(copiedSources, sourceToGlobal, globalArray, globalLookup);
+        return globalTerms.ToArray();
     }
 
     /// <summary>Gets the global ordinal for a source-local ordinal.</summary>

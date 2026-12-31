@@ -41,7 +41,6 @@ public class MoreLikeThisSingleSegmentBenchmarks
 
     // LeanCorpus state
     private string _leanIndexPath = string.Empty;
-    private LeanMMapDirectory? _leanDirectory;
     private LeanIndexSearcher? _leanSearcher;
 
     // Lucene.NET state
@@ -123,9 +122,9 @@ public class MoreLikeThisSingleSegmentBenchmarks
     {
         _leanIndexPath = Path.Combine(BenchmarkHelpers.TempRoot, $"leancorpus-bench-mlt-ss-{Guid.NewGuid():N}");
         IODirectory.CreateDirectory(_leanIndexPath);
-        _leanDirectory = new LeanMMapDirectory(_leanIndexPath);
+        var leanDirectory = new LeanMMapDirectory(_leanIndexPath);
         using var writer = new IndexWriter(
-            _leanDirectory,
+            leanDirectory,
             new IndexWriterConfig
             {
                 MaxBufferedDocs = DocumentCount + 1,
@@ -147,8 +146,8 @@ public class MoreLikeThisSingleSegmentBenchmarks
             throw new InvalidOperationException(
                 $"Single-segment MLT benchmark expected 1 segment but found {segmentCount}.");
 
-        _leanSearcher = new LeanIndexSearcher(_leanDirectory);
-        BenchmarkFixtureEvidence.RecordLeanCorpus(TopologyFixture, _leanDirectory!, _leanSearcher);
+        _leanSearcher = new LeanIndexSearcher(leanDirectory);
+        BenchmarkFixtureEvidence.RecordLeanCorpus(TopologyFixture, leanDirectory, _leanSearcher);
     }
 
     private void BuildLuceneIndex(string[] documents)

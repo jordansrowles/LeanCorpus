@@ -248,7 +248,7 @@ internal sealed class TestExecutor(
                             RequestedExecutions: requestedExecutionCount), cancellationToken).ConfigureAwait(false);
 
                         var attempt = await ExecuteAttemptAsync(manifest.RunId, preparedTarget, iteration, attemptDirectory,
-                            request, runDirectory, cancellationToken).ConfigureAwait(false);
+                            request, cancellationToken).ConfigureAwait(false);
                         attempts.Add(attempt);
                         activeTarget = null;
                         activeIteration = null;
@@ -398,7 +398,6 @@ internal sealed class TestExecutor(
         int iteration,
         string attemptDirectory,
         TestExecutorRequest request,
-        string runDirectory,
         CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(attemptDirectory);
@@ -498,11 +497,11 @@ internal sealed class TestExecutor(
         => result.Outcome switch
         {
             OutcomeKind.Success => TestExecutionOutcome.Passed,
-            OutcomeKind.CommandFailure => aggregate.Attempts.Any(static attempt => attempt.Outcome == TestExecutionOutcome.Crashed)
-                ? TestExecutionOutcome.Crashed
-                : aggregate.Attempts.Any(static attempt => attempt.Outcome == TestExecutionOutcome.AssertionFailure)
-                    ? TestExecutionOutcome.AssertionFailure
-                    : TestExecutionOutcome.Incomplete,
+            OutcomeKind.CommandFailure when aggregate.Attempts.Any(static attempt => attempt.Outcome == TestExecutionOutcome.Crashed)
+                => TestExecutionOutcome.Crashed,
+            OutcomeKind.CommandFailure when aggregate.Attempts.Any(static attempt => attempt.Outcome == TestExecutionOutcome.AssertionFailure)
+                => TestExecutionOutcome.AssertionFailure,
+            OutcomeKind.CommandFailure => TestExecutionOutcome.Incomplete,
             OutcomeKind.Timeout => TestExecutionOutcome.Hung,
             OutcomeKind.Cancelled => TestExecutionOutcome.Cancelled,
             _ => TestExecutionOutcome.Incomplete

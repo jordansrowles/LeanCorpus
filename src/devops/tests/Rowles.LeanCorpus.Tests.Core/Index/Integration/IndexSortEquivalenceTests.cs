@@ -88,7 +88,7 @@ public sealed class IndexSortEquivalenceTests(TestDirectoryFixture fixture) : IC
     {
         string path = NewPath("rare-" + documents);
         using (var directory = new MMapDirectory(path))
-        using (var writer = new IndexWriter(directory, new IndexWriterConfig { IndexSort = new IndexSort(SortField.Numeric("order")) }))
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { Schema = FieldUsageSchemas.SortAndFacet, IndexSort = new IndexSort(SortField.Numeric("order")) }))
         {
             for (int id = 0; id < documents; id++)
             {
@@ -210,13 +210,13 @@ public sealed class IndexSortEquivalenceTests(TestDirectoryFixture fixture) : IC
             if (Number is { } number)
                 document.Add(new NumericField("number", number));
             document.Add(new Int64Field("long", Long));
-            document.Add(new NumericField("kept", Kept, stored: true, boost: 1, storeDocValues: false));
+            document.Add(new NumericField("kept", Kept, stored: true, boost: 1));
             document.Add(new StringField("name", Name));
             document.Add(new StringField("group", Group));
             foreach (string tag in Tags)
-                document.Add(new StringField("tags", tag, stored: false, boost: 1, docValues: StringDocValues.SortedSet));
+                document.Add(new StringField("tags", tag, stored: false, boost: 1));
             foreach (double point in Points)
-                document.Add(new NumericField("points", point, stored: false, boost: 1, storeDocValues: false));
+                document.Add(new NumericField("points", point, stored: false, boost: 1));
             document.Add(new TextField("body", Body, stored: true, boost: Boost, indexOptions: FieldIndexOptions.DocsAndFreqsAndPositionsAndOffsets));
             document.Add(new TextField("plain", Body));
             if (Id < 5)
@@ -244,6 +244,7 @@ public sealed class IndexSortEquivalenceTests(TestDirectoryFixture fixture) : IC
             Directory = new MMapDirectory(path);
             using (var writer = new IndexWriter(Directory, new IndexWriterConfig
             {
+                Schema = FieldUsageSchemas.SortAndFacet,
                 IndexSort = sort, DefaultAnalyser = new MarkingAnalyser(), StorePayloads = true, StoreTermVectors = true, DurableCommits = false,
             }))
             {

@@ -15,6 +15,14 @@ internal sealed record BenchmarkInvocation(
     public IReadOnlyDictionary<string, ImmutableArray<string>>? ParameterValues { get; init; }
 
     public int? DocumentCount { get; init; }
+
+    internal string GetDisplayName()
+    {
+        if (BenchmarkClass is null)
+            return ProjectKey;
+        var name = $"{ProjectKey}/{BenchmarkClass}";
+        return BenchmarkFilter is null ? name : $"{name} {BenchmarkFilter}";
+    }
 }
 
 internal sealed record BenchmarkExcludedWorkload(

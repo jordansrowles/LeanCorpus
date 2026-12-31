@@ -14,30 +14,12 @@ internal static partial class CommitManager
     public static void CommitWithLocks(IndexWriter writer)
     {
         writer.Config.ValidatePlatform();
-        lock (writer.MergeIoLock)
-        lock (writer.WriteLock)
+        lock (writer.CommitLock)
         {
-            // The writer may have failed while this waited, with only part of a change left in it.
-            writer.ThrowIfIndexingFailedWithCause();
+            // Only a holder of the commit lock prepares, publishes or rolls back a commit.
             if (writer.PreparedGeneration >= 0)
             {
-                var publishContext = StartDiagnostics(writer, CommitOperation.PublishPreparedCommit, writer.PreparedGeneration);
-                Exception? publishFailure = null;
-                try
-                {
-                    PublishPreparedCommit(writer, publishContext);
-                }
-                catch (Exception exception)
-                {
-                    publishFailure = exception;
-                    throw;
-                }
-                finally
-                {
-                    FinishDiagnostics(writer, publishContext, publishFailure, activity: null);
-                }
-
-                Diagnostics.AsyncIndexingDiagnostics.RecordCommit(writer.CommittedSegments.Count);
+                PublishPreparedCommitWithLock(writer);
                 return;
             }
 
@@ -51,9 +33,10 @@ internal static partial class CommitManager
             var context = StartDiagnostics(writer, CommitOperation.Commit, writer.CommitGeneration + 1);
             Exception? failure = null;
             var sw = Stopwatch.StartNew();
+            int segmentCount;
             try
             {
-                CommitCore(writer, context);
+                segmentCount = writer.AtCut(context, () => CommitCore(writer, context));
             }
             catch (Exception exception)
             {
@@ -67,9 +50,34 @@ internal static partial class CommitManager
 
             sw.Stop();
             writer.Config.Metrics.RecordCommit(sw.Elapsed);
-            Diagnostics.AsyncIndexingDiagnostics.RecordCommit(writer.CommittedSegments.Count);
+            Diagnostics.AsyncIndexingDiagnostics.RecordCommit(segmentCount);
 
-            activity?.SetTag("index.segment_count", writer.CommittedSegments.Count);
+            activity?.SetTag("index.segment_count", segmentCount);
+        }
+    }
+
+    private static void PublishPreparedCommitWithLock(IndexWriter writer)
+    {
+        lock (writer.WriteLock)
+        {
+            writer.ThrowIfIndexingFailedWithCause();
+            var context = StartDiagnostics(writer, CommitOperation.PublishPreparedCommit, writer.PreparedGeneration);
+            Exception? failure = null;
+            try
+            {
+                PublishPreparedCommit(writer, context);
+            }
+            catch (Exception exception)
+            {
+                failure = exception;
+                throw;
+            }
+            finally
+            {
+                FinishDiagnostics(writer, context, failure, activity: null);
+            }
+
+            Diagnostics.AsyncIndexingDiagnostics.RecordCommit(writer.CommittedSegments.Count);
         }
     }
 
@@ -175,20 +183,12 @@ internal static partial class CommitManager
         }
     }
 
-    private static void CommitCore(IndexWriter writer, CommitDiagnosticsContext context)
+    /// <summary>
+    /// Writes and publishes a commit of the writer's segments, to which every delete before the cut has been applied.
+    /// Returns their number. The caller holds the write lock.
+    /// </summary>
+    private static int CommitCore(IndexWriter writer, CommitDiagnosticsContext context)
     {
-        context.BeginPhase(CommitPhase.Flush);
-        DwptManager.WaitForPendingFlushes(writer);
-        DwptManager.FlushDwptPool(writer);
-        DwptManager.WaitForPendingFlushes(writer);
-        context.EndPhase(CommitPhase.Flush);
-
-        // Apply pending deletes to all committed segments after flush.
-        // This covers both: queued deletes targeting previously committed
-        // docs, and deletes queued before any segment existed (preFlushCount
-        // was 0, so the old pre-flush pass would have skipped them).
-        ApplyPendingDeletes(writer, context);
-
         if (writer.ContentChangedSinceCommit)
             writer.ContentToken++;
 
@@ -198,7 +198,7 @@ internal static partial class CommitManager
         WriteCommitStats(writer);
         context.EndPhase(CommitPhase.MetadataPreparation);
         WriteCommitFile(writer);
-        writer.ContentChangedSinceCommit = false;
+        writer.ContentChangedSinceCommit = writer.HasDeletesAfterCut;
         context.BeginPhase(CommitPhase.Cleanup);
         writer.Config.DeletionPolicy.OnCommit(writer.Directory.DirectoryPath, writer.CommitGeneration,
             SnapshotManager.GetSnapshotProtectedSegments(writer));
@@ -209,11 +209,12 @@ internal static partial class CommitManager
         // remain intact while WriteCommitStats opens them for scanning.
         MergeScheduler.ScheduleBackgroundMerge(writer);
         context.EndPhase(CommitPhase.Cleanup);
+        return writer.CommittedSegments.Count;
     }
 
-    private static void ApplyPendingDeletes(IndexWriter writer, CommitDiagnosticsContext? context)
+    internal static void ApplyPendingDeletes(IndexWriter writer, CommitDiagnosticsContext? context)
     {
-        if (writer.DeleteQueue.Count == 0)
+        if (writer.DeletesToApply == 0)
         {
             writer.ApplyAllPendingDeletes();
             return;
@@ -243,6 +244,7 @@ internal static partial class CommitManager
         {
             writer.AnalysisIdentities = AnalysisIdentityTracker.Create(
                 config, writer.DefaultAnalyser, new Dictionary<string, string>(StringComparer.Ordinal), hasCommittedSegments: false);
+            writer.FieldUsages = FieldUsageTracker.Create(config, recorded: null);
             return;
         }
         IndexOpenGuard.EnsureCanOpenSegments(
@@ -261,6 +263,7 @@ internal static partial class CommitManager
         writer.CheckedSegmentIds.UnionWith(recovery.SegmentIds);
         writer.AnalysisIdentities = AnalysisIdentityTracker.Create(
             config, writer.DefaultAnalyser, recovery.FieldAnalysisIdentities, recovery.SegmentInfos.Count > 0);
+        writer.FieldUsages = FieldUsageTracker.Create(config, recovery.FieldUsages);
 
         writer.DurabilityBaseline = writer.DurabilityBaseline with { OpenedGeneration = recovery.Generation };
         if (config.DurableCommits)
@@ -281,18 +284,6 @@ internal static partial class CommitManager
             writer.DurabilityBaselinePending = baseline.Required;
         }
 
-#pragma warning disable CS0618 // Deprecated sequence ranges stay supported until 5.0 (ADR061).
-        if (config.TrackSequenceNumbers)
-        {
-            long nextSequenceNumber = 0;
-            foreach (var seg in writer.CommittedSegments)
-            {
-                if (seg.MaxSequenceNumber is long maxSequenceNumber)
-                    nextSequenceNumber = Math.Max(nextSequenceNumber, maxSequenceNumber + 1);
-            }
-            writer.NextSequenceNumberMut = nextSequenceNumber;
-        }
-#pragma warning restore CS0618
     }
 
     private static int GetNextSegmentOrdinal(IEnumerable<string> segmentIds)
@@ -316,42 +307,42 @@ internal static partial class CommitManager
     {
         writer.Config.ValidatePlatform();
         WaitForBackgroundMerges(writer);
-        lock (writer.MergeIoLock)
-        lock (writer.WriteLock)
+        lock (writer.CommitLock)
         {
-            writer.ThrowIfIndexingFailedWithCause();
-            var (rollbackSegments, rollbackContentToken) = CapturePublishedState(writer);
-            return RunWithDiagnostics(writer, CommitOperation.PrepareCommit, (w, context) =>
+            (List<SegmentInfo> Segments, long ContentToken) published;
+            lock (writer.WriteLock)
             {
-                context.BeginPhase(CommitPhase.Flush);
-                DwptManager.WaitForPendingFlushes(w);
-                DwptManager.FlushDwptPool(w);
-                DwptManager.WaitForPendingFlushes(w);
-                context.EndPhase(CommitPhase.Flush);
+                writer.ThrowIfFlushFailed();
+                published = CapturePublishedState(writer);
+            }
 
-                ApplyPendingDeletes(w, context);
-
-                if (w.ContentChangedSinceCommit)
-                    w.ContentToken++;
-
-                int gen = w.CommitGeneration + 1;
-                context.Generation = gen;
-                context.BeginPhase(CommitPhase.MetadataPreparation);
-                WriteCommitStats(w, generationOverride: gen);
-                context.EndPhase(CommitPhase.MetadataPreparation);
-                WriteCommitFile(w, pending: true, generationOverride: gen);
-                w.ContentChangedSinceCommit = false;
-
-                w.PreparedGeneration = gen;
-                w.PreparedSegments = rollbackSegments;
-                w.PreparedContentToken = w.ContentToken;
-                w.PreparedRollbackContentToken = rollbackContentToken;
-                w.StagedSegments = [.. w.CommittedSegments.Select(static segment => segment.DeepCopy())];
-                w.KeepDeletesSincePrepare();
-
-                return gen;
-            });
+            return RunWithDiagnostics(writer, CommitOperation.PrepareCommit,
+                (w, context) => w.AtCut(context, () => PrepareCommitCore(w, context, published.Segments, published.ContentToken)));
         }
+    }
+
+    private static int PrepareCommitCore(
+        IndexWriter writer, CommitDiagnosticsContext context, List<SegmentInfo> rollbackSegments, long rollbackContentToken)
+    {
+        if (writer.ContentChangedSinceCommit)
+            writer.ContentToken++;
+
+        int gen = writer.CommitGeneration + 1;
+        context.Generation = gen;
+        context.BeginPhase(CommitPhase.MetadataPreparation);
+        WriteCommitStats(writer, generationOverride: gen);
+        context.EndPhase(CommitPhase.MetadataPreparation);
+        WriteCommitFile(writer, pending: true, generationOverride: gen);
+        writer.ContentChangedSinceCommit = writer.HasDeletesAfterCut;
+
+        writer.PreparedGeneration = gen;
+        writer.PreparedSegments = rollbackSegments;
+        writer.PreparedContentToken = writer.ContentToken;
+        writer.PreparedRollbackContentToken = rollbackContentToken;
+        writer.StagedSegments = [.. writer.CommittedSegments.Select(static segment => segment.DeepCopy())];
+        writer.KeepDeletesSincePrepare();
+
+        return gen;
     }
 
     /// <summary>
@@ -425,6 +416,9 @@ internal static partial class CommitManager
             writer.CommittedSegments.AddRange(rollbackSegments);
             writer.CommittedSegments.AddRange(addedSincePrepare);
             writer.ReleaseRolledBackVectorDimensions();
+            foreach (SegmentInfo segment in rollbackSegments)
+                writer.SpatialKinds.AddSegment(segment);
+            writer.SpatialKinds.DocumentsChanged();
             writer.ContentChangedSinceCommit = writer.RequeueDeletesSincePrepare() || addedSincePrepare.Count > 0;
         }
 

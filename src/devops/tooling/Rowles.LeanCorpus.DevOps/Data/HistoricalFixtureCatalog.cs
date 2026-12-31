@@ -84,7 +84,7 @@ internal sealed record HistoricalFixtureCatalog(
             packageReferences[0].Attribute("Version")?.Value != $"[{version.PackageVersion}]" ||
             projectDocument.Descendants("ProjectReference").Any() ||
             !project.Contains("../../source/Program.cs", StringComparison.Ordinal) ||
-            projectDocument.Descendants("Compile").Count() < 4)
+            projectDocument.Descendants("Compile").Count() < 3)
             throw new InvalidDataException($"Historical project '{version.ProjectPath}' does not use the exact package and shared generator source.");
 
         string lockPath = Path.Combine(projectDirectory, "packages.lock.json");

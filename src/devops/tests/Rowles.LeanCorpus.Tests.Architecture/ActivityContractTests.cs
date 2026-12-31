@@ -126,19 +126,14 @@ public sealed partial class ActivityContractTests
     private static partial Regex EventName();
 
     [Fact]
-    public void Only_the_Orchard_provider_starts_spans_of_its_own()
+    public void Spans_outside_the_engine_have_named_constants()
     {
-        // They come from the engine's operational source and have the provider's name after the first part.
         string separator = Path.DirectorySeparatorChar.ToString();
         var literals = Directory.EnumerateFiles(RepositoryPaths.FromRoot("src"), "*.cs", SearchOption.AllDirectories)
             .Where(file => !file.StartsWith(CoreSourceRoot + separator, StringComparison.Ordinal) && !file.Contains($"{separator}obj{separator}", StringComparison.Ordinal)
                 && !file.Contains($"{separator}devops{separator}", StringComparison.Ordinal))
             .SelectMany(static file => LiteralSpanStart().Matches(File.ReadAllText(file)).Select(match => $"{Path.GetFileName(file)}: {match.Value}"));
 
-        Assert.Equal(
-            [
-                "LeanCorpusIndexHandleCache.cs: StartActivity(\"leancorpus.orchard.ownership\"",
-                "LeanCorpusIndexHandleCache.cs: StartActivity(\"leancorpus.orchard.shared.close\"",
-            ], literals.Order(StringComparer.Ordinal));
+        Assert.Empty(literals);
     }
 }

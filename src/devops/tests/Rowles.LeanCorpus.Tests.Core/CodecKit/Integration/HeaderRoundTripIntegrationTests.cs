@@ -33,7 +33,7 @@ public sealed class HeaderRoundTripIntegrationTests : IClassFixture<TestDirector
     public void EveryCodecFile_HasValidHeader()
     {
         var dir = new MMapDirectory(SubDir("header_every_file"));
-        using (var writer = new IndexWriter(dir, new IndexWriterConfig { StoreTermVectors = true, UseCompoundFile = false }))
+        using (var writer = new IndexWriter(dir, new IndexWriterConfig { StoreTermVectors = true, UseCompoundFile = false, Schema = FieldUsageSchemas.SortAndFacet }))
         {
             for (int i = 0; i < 5; i++)
             {

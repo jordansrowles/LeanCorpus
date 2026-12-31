@@ -266,17 +266,28 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
     {
         using var directory = NewDirectory();
         using var writer = new IndexWriter(directory, Config(compound: false));
-        int next = 0, flushes = 0;
+        int next = 0, flushes = 0, adding = 0;
         bool stopped = false;
         // While a segment is written, another thread fills the next one. So there is always one more to write.
         using (writer.RegisterSyncSink((in WriterSyncContext context) =>
         {
-            if (context.Point != WriterSyncPoint.PhysicalFlushStarted || Volatile.Read(ref stopped))
+            if (context.Point != WriterSyncPoint.PhysicalFlushStarted)
                 return;
+            Interlocked.Increment(ref adding);
+            if (Volatile.Read(ref stopped))
+            {
+                Interlocked.Decrement(ref adding);
+                return;
+            }
             Interlocked.Increment(ref flushes);
-            var add = new Thread(() => AddTen());
+            var add = new Thread(() =>
+            {
+                AddTen();
+                Interlocked.Decrement(ref adding);
+            });
             add.Start();
-            add.Join();
+            // Once its ten documents are in, the thread may itself have to wait for this segment.
+            add.Join(TimeSpan.FromSeconds(1));
         }))
         {
             var call = OnOwnThread(() =>
@@ -306,6 +317,7 @@ public sealed class MergeDuringLoadTests(TestDirectoryFixture fixture) : IClassF
         if (operation == "prepare")
             writer.Commit();
         Assert.True(flushes > 0);
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref adding) == 0 && AllWritten(writer), TimeSpan.FromSeconds(20)));
         writer.Commit();
         using var searcher = new IndexSearcher(directory);
         Assert.Equal(Enumerable.Range(0, next), Ids(searcher));

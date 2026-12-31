@@ -7,7 +7,7 @@ using Rowles.LeanCorpus.Store;
 namespace Rowles.LeanCorpus.Tests.Core.Store;
 
 /// <summary>
-/// Comprehensive tests for <see cref="NativeMethods"/> — struct layout, P/Invoke
+/// Tests for <see cref="NativeMethods"/> cover struct layout, P/Invoke
 /// signatures, live-fire calls with safe arguments, and integration via
 /// <see cref="IndexInput.Prefetch"/>.
 /// </summary>
@@ -41,7 +41,7 @@ public sealed class NativeMethodsTests : IDisposable
     [Fact(DisplayName = "NativeMethods: WIN32_MEMORY_RANGE_ENTRY has Sequential layout")]
     public void Win32MemoryRangeEntry_HasSequentialLayout()
     {
-        // StructLayoutAttribute is a pseudo-custom attribute in .NET —
+        // StructLayoutAttribute is a pseudo-custom attribute in .NET, so
         // the layout kind is surfaced on Type directly.
         Assert.True(typeof(NativeMethods.WIN32_MEMORY_RANGE_ENTRY).IsLayoutSequential);
     }
@@ -171,7 +171,7 @@ public sealed class NativeMethodsTests : IDisposable
         Assert.NotEqual(nint.Zero, handle);
 
         var entry = new NativeMethods.WIN32_MEMORY_RANGE_ENTRY();
-        // Zeroed entry (null VirtualAddress, zero NumberOfBytes) — returns false, never crashes
+        // A zeroed entry should return false without crashing.
         bool result = NativeMethods.PrefetchVirtualMemory(handle, 1, &entry, 0);
         Assert.False(result);
     }
@@ -209,7 +209,9 @@ public sealed class NativeMethodsTests : IDisposable
         var path = Path.Combine(_dir, "prefetch.bin");
         File.WriteAllBytes(path, new byte[4096]);
         using var input = new IndexInput(path);
+        input.Seek(2);
         input.Prefetch();
+        Assert.Equal(2L, input.Position);
     }
 
     [Fact(DisplayName = "NativeMethods: IndexInput.Prefetch on empty file returns early safely")]
@@ -219,7 +221,7 @@ public sealed class NativeMethodsTests : IDisposable
         File.WriteAllBytes(path, []);
         using var input = new IndexInput(path);
         input.Prefetch();
-        input.Dispose();
+        Assert.Throws<EndOfStreamException>(() => input.ReadByte());
     }
 
     #endregion

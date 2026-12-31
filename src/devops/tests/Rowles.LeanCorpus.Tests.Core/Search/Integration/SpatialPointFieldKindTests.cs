@@ -1,4 +1,4 @@
-﻿using System.Buffers.Binary;
+using System.Buffers.Binary;
 using System.Text.Json.Nodes;
 using Rowles.LeanCorpus.Document;
 using Rowles.LeanCorpus.Document.Fields;
@@ -107,7 +107,7 @@ public sealed class SpatialPointFieldKindTests : IDisposable
     public void MixedPointKindsAreResolvedPerSegmentAcrossRepeatedKinds()
     {
         using (var directory = new MMapDirectory(_path))
-        using (var writer = new IndexWriter(directory, CreateConfig(maxBufferedDocs: 1)))
+        using (var writer = new IndexWriter(directory, CreateConfig(maxBufferedDocs: 1)) { AcceptsAnySpatialKindForTests = true })
         {
             AddGeo(writer, "location", 0, 0);
             AddXY(writer, "location", 0, 0);
@@ -145,7 +145,7 @@ public sealed class SpatialPointFieldKindTests : IDisposable
     public void LegacyGeoUsesOnlyThePairedNumericCompatibilityFields()
     {
         using (var directory = new MMapDirectory(_path))
-        using (var writer = new IndexWriter(directory, CreateConfig(maxBufferedDocs: 1)))
+        using (var writer = new IndexWriter(directory, CreateConfig(maxBufferedDocs: 1)) { AcceptsAnySpatialKindForTests = true })
         {
             AddLegacyGeo(writer, 0, 0);
             writer.AddDocument(CreateSearchDocument(eligible: false));
@@ -269,7 +269,7 @@ public sealed class SpatialPointFieldKindTests : IDisposable
     public void SpatialDistanceSortsKeepWrongKindDocumentsAsMissingAcrossExecutionRoutes()
     {
         using (var directory = new MMapDirectory(_path))
-        using (var writer = new IndexWriter(directory, CreateConfig(maxBufferedDocs: 1)))
+        using (var writer = new IndexWriter(directory, CreateConfig(maxBufferedDocs: 1)) { AcceptsAnySpatialKindForTests = true })
         {
             AddGeo(writer, "location", 0, 1, eligible: false);
             AddXY(writer, "location", 0, 0, eligible: true);
@@ -320,7 +320,7 @@ public sealed class SpatialPointFieldKindTests : IDisposable
     }
 
     [Fact]
-    public void CurrentWritersPersistPointKindsAndRejectOneDwptKindConflictBeforeMutation()
+    public void CurrentWritersPersistPointKindsAndRejectKindConflictsBeforeMutation()
     {
         using (var directory = new MMapDirectory(_path))
         using (var writer = new IndexWriter(directory, CreateConfig()))
@@ -342,7 +342,8 @@ public sealed class SpatialPointFieldKindTests : IDisposable
         using (var directory = new MMapDirectory(_path))
         using (var writer = new IndexWriter(directory, CreateConfig()))
         {
-            AddXY(writer, "location", 0, 0);
+            Assert.Throws<InvalidOperationException>(() => AddXY(writer, "location", 0, 0));
+            AddGeo(writer, "location", 0, 0);
             writer.Commit();
         }
 
@@ -351,15 +352,14 @@ public sealed class SpatialPointFieldKindTests : IDisposable
         Assert.Equal(2, searcher.Search(new MatchAllDocsQuery(), 10, TestContext.Current.CancellationToken).TotalHits);
         Assert.Equal(0, searcher.Search(new TermQuery("body", "rejected"), 10,
             TestContext.Current.CancellationToken).TotalHits);
-        Assert.Contains(searcher.GetSegmentReaders(), static reader =>
-            reader.Info.SpatialFields.Single().Kind == SpatialFieldKind.GeoPoint);
-        Assert.Contains(searcher.GetSegmentReaders(), static reader =>
-            reader.Info.SpatialFields.Single().Kind == SpatialFieldKind.XYPoint);
+        Assert.All(searcher.GetSegmentReaders(), static reader =>
+            Assert.Equal(SpatialFieldKind.GeoPoint, Assert.Single(reader.Info.SpatialFields).Kind));
     }
 
     private static IndexWriterConfig CreateConfig(int maxBufferedDocs = 10)
         => new()
         {
+            Schema = FieldUsageSchemas.SortAndFacet,
             MaxBufferedDocs = maxBufferedDocs,
             MergeThreshold = 100,
             MergePolicy = NoMergePolicy.Instance

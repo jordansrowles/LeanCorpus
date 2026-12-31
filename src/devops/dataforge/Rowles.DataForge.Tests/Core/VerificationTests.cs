@@ -5,6 +5,11 @@ namespace Rowles.DataForge.Tests.Core;
 public sealed class VerificationTests
 {
     [Theory]
+    [InlineData("empty", "Empty NDJSON record at line 1.")]
+    [InlineData("array", "NDJSON record 0 is not a JSON object.")]
+    [InlineData("invalid", "NDJSON record 0 is not one valid JSON object.")]
+    [InlineData("cr", "CR bytes are not permitted in canonical NDJSON near record 0.")]
+    [InlineData("missing-lf", "Canonical NDJSON must end with LF after its final record.")]
     [InlineData("tampered", "contentSha256 mismatch")]
     [InlineData("truncated", "logicalByteCount mismatch")]
     [InlineData("extra-record", "logicalByteCount mismatch")]
@@ -22,6 +27,26 @@ public sealed class VerificationTests
             _ = DataForgeVerifier.VerifyMaterialised(directory);
             switch (mutation)
             {
+                case "empty":
+                    bytes[0] = (byte)'\n';
+                    File.WriteAllBytes(path, bytes);
+                    break;
+                case "array":
+                    "[]\n"u8.CopyTo(bytes);
+                    File.WriteAllBytes(path, bytes);
+                    break;
+                case "invalid":
+                    bytes[0] = (byte)'!';
+                    File.WriteAllBytes(path, bytes);
+                    break;
+                case "cr":
+                    bytes[0] = (byte)'\r';
+                    File.WriteAllBytes(path, bytes);
+                    break;
+                case "missing-lf":
+                    bytes[^1] = (byte)' ';
+                    File.WriteAllBytes(path, bytes);
+                    break;
                 case "tampered":
                     // Swap one letter for another, so the file stays valid JSON of the same length.
                     int letter = bytes.AsSpan().IndexOf("record-"u8);

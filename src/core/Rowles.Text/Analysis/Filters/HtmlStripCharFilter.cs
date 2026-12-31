@@ -33,9 +33,11 @@ public sealed class HtmlStripCharFilter : ICharFilter
 
             position += next;
             string replacement = " ";
-            int length = input[position] == '&'
-                ? ReadEntity(input[position..], out replacement)
-                : position < lastTagEnd ? ReadTag(input[position..], position < lastCommentEnd, ref readQuotes) : 0;
+            int length = 0;
+            if (input[position] == '&')
+                length = ReadEntity(input[position..], out replacement);
+            else if (position < lastTagEnd)
+                length = ReadTag(input[position..], position < lastCommentEnd, ref readQuotes);
             if (length == 0)
             {
                 position++;

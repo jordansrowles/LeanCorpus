@@ -40,8 +40,8 @@ public sealed class MetadataClassificationTests
         Assert.Equal(["Unit", "Integration", "Chaos"], Enum.GetNames<TestCategory>());
         Assert.Equal(
             [
-                "Analysers", "CodecKit", "Diagnostics", "Dictionaries", "Document", "Filters", "Foundation", "Index", "Languages", "Linq",
-                "Mapping", "Search", "Serialisation", "Stemmers", "Store", "TextIntegration", "Tokenisers", "Util",
+                "Analysers", "CodecKit", "Diagnostics", "Dictionaries", "Document", "Filters", "Foundation", "Functional", "Index", "Languages", "Linq",
+                "Mapping", "Orchard", "Performance", "Search", "Serialisation", "Server", "Stemmers", "Store", "TextIntegration", "Tokenisers", "Util",
             ], Enum.GetNames<TestArea>().Order(StringComparer.Ordinal));
         Assert.Distinct(Enum.GetValues<TestCategory>());
         Assert.Distinct(Enum.GetValues<TestArea>());
@@ -125,6 +125,8 @@ public sealed class MetadataClassificationTests
                                   !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             .Where(path => File.ReadAllText(path).Contains($"namespace {type.Namespace}", StringComparison.Ordinal) &&
                            Regex.IsMatch(File.ReadAllText(path), $@"\bclass\s+{Regex.Escape(type.Name)}\b"))
+            // A class can be split over several files, but only in one folder.
+            .DistinctBy(Path.GetDirectoryName)
             .SingleOrDefault();
     }
 

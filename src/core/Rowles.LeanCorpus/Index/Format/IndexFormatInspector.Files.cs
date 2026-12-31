@@ -372,11 +372,13 @@ public static partial class IndexFormatInspector
             {
                 foreach (var file in familyFiles)
                 {
-                    if (!bodyInputs.TryAdd(file.FormatId!, OpenCodecBody(source, file.FileName, options.Catalog.GetFile(file.FormatId!))))
-                    {
-                        throw new InvalidDataException(
-                            $"Codec family '{family.FamilyId}' has multiple logical files for format '{file.FormatId}', which cannot be coordinated by format ID.");
-                    }
+                    var body = OpenCodecBody(source, file.FileName, options.Catalog.GetFile(file.FormatId!));
+                    if (bodyInputs.TryAdd(file.FormatId!, body))
+                        continue;
+
+                    body.Dispose();
+                    throw new InvalidDataException(
+                        $"Codec family '{family.FamilyId}' has multiple logical files for format '{file.FormatId}', which cannot be coordinated by format ID.");
                 }
 
                 family.ValidationCoordinator.Validate(bodyInputs);
@@ -658,6 +660,14 @@ public static partial class IndexFormatInspector
                 false));
         }
 
+        // Only a version above this build's says that a newer build wrote the file.
+        CodecFileErrorCode? errorCode = version switch
+        {
+            null => CodecFileErrorCode.InvalidMagic,
+            > CompoundFileWriter.Version => CodecFileErrorCode.UnsupportedFrameVersion,
+            CompoundFileWriter.Version => null,
+            _ => CodecFileErrorCode.UnsupportedFormatVersion,
+        };
         inventory = new CodecFileInventory
         {
             FileName = fileName,
@@ -682,7 +692,7 @@ public static partial class IndexFormatInspector
             PhysicalFileName = physicalFileName,
             CompoundFileName = null,
             IsKnownFormat = true,
-            ErrorCode = isSupported ? null : CodecFileErrorCode.UnsupportedFrameVersion
+            ErrorCode = errorCode
         };
         return true;
     }

@@ -103,7 +103,7 @@ internal sealed partial class QueryCompiler
         }
         catch (QueryParseException exception) when (NeedsSourceOffset(exception, syntax.SourceSpan))
         {
-            throw new QueryParseException(exception.Message, syntax.SourceSpan.Start);
+            throw exception.WithOffset(syntax.SourceSpan.Start);
         }
         catch (QueryParseLimitException exception) when (NeedsSourceOffset(exception, syntax.SourceSpan))
         {

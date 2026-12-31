@@ -1,4 +1,5 @@
 using Rowles.LeanCorpus.Analysis;
+using Rowles.LeanCorpus.Tests.Analysis;
 using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Analysis.Stemmers;
 using Xunit;
@@ -51,7 +52,9 @@ public sealed class ExtendedLanguageAnalyserTests
     public void Bcp47_RegionAndCaseAreNormalised(string requested, string expectedPrimary)
     {
         // Both the factory and the stop word lookup should resolve to the same primary subtag.
-        var analyser = AnalyserFactory.Create(requested);
+        var analyser = expectedPrimary == "zh"
+            ? AnalyserFactory.CreateWithLexicon(requested, LexiconFixtures.Fixture("zh"))
+            : AnalyserFactory.Create(requested);
         Assert.NotNull(analyser);
         // Each language does something of its own with one of these.
         const string sample = "Running häuser 中华人民 falando the und os";
@@ -201,7 +204,11 @@ public sealed class ExtendedLanguageAnalyserTests
     private static string[] Analyse(string language, string text)
     {
         var sink = new MaterialisingTokenSink();
-        AnalyserFactory.Create(language).Analyse(text, sink);
+        // Chinese has no built-in lexicon.
+        var analyser = language.StartsWith("zh", StringComparison.Ordinal)
+            ? AnalyserFactory.CreateWithLexicon(language, LexiconFixtures.Fixture("zh"))
+            : AnalyserFactory.Create(language);
+        analyser.Analyse(text, sink);
         return [.. sink.Tokens.Select(static token => token.Text)];
     }
 }
