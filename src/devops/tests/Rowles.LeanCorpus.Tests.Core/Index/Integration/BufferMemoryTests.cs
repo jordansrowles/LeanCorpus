@@ -213,10 +213,11 @@ public sealed class MeasuredBufferMemoryTests
     public void CountedBytes_AreTheMemoryHeld(string kind)
     {
         Fill(kind, 10); // Loads and compiles what the measurement needs.
-        // Memory of earlier tests can be freed while one is measured, so the middle one of three counts.
-        double[] parts = [Measure(kind), Measure(kind), Measure(kind)];
+        // Memory of earlier tests can be freed while one is measured. That only makes the result smaller, so the
+        // largest ones are right, and the second largest of five leaves room for one that is too large.
+        double[] parts = [Measure(kind), Measure(kind), Measure(kind), Measure(kind), Measure(kind)];
         Array.Sort(parts);
-        Assert.InRange(parts[1], 0.9, 1.1);
+        Assert.InRange(parts[3], 0.9, 1.1);
     }
 
     private static double Measure(string kind)
