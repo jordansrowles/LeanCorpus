@@ -132,8 +132,9 @@ public static class LevenshteinDistance
 
     /// <summary>
     /// Computes Levenshtein edit distance on raw byte spans. Only valid for ASCII text
-    /// where each byte is one character. Returns -1 if either span contains multi-byte
-    /// UTF-8 sequences (high bit set).
+    /// where each byte is one character.
+    /// Returns -1 when it meets a byte that is not ASCII. It does not look at every byte: when one span is empty, the
+    /// result is the length of the other.
     /// </summary>
     public static int ComputeAscii(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b)
     {
@@ -182,7 +183,8 @@ public static class LevenshteinDistance
 
     /// <summary>
     /// Bounded ASCII Levenshtein: returns the edit distance if ≤ maxEdits, otherwise returns maxEdits + 1.
-    /// Returns -1 if either span contains non-ASCII bytes.
+    /// Returns -1 when it meets a byte that is not ASCII. It does not look at every byte: it can stop earlier when one span
+    /// is empty, or the distance is already over <paramref name="maxEdits"/>.
     /// </summary>
     public static int ComputeAsciiBounded(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, int maxEdits)
     {

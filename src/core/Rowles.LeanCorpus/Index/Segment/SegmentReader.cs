@@ -197,6 +197,22 @@ internal sealed partial class SegmentReaderState : IDisposable
         }
     }
 
+    private StoredFieldsReader OpenStoredFields()
+    {
+        var values = _files.OpenInput(".fdt");
+        IndexInput index;
+        try
+        {
+            index = _files.OpenInput(".fdx");
+        }
+        catch
+        {
+            values.Dispose();
+            throw;
+        }
+        return StoredFieldsReader.Open(values, index, _codecCatalog);
+    }
+
     private StoredFieldsReader? StoredReader
     {
         get
@@ -207,10 +223,7 @@ internal sealed partial class SegmentReaderState : IDisposable
             {
                 if (_storedReaderLoaded) return _storedReader;
                 if (_files.Exists(".fdt") && _files.Exists(".fdx"))
-                    _storedReader = StoredFieldsReader.Open(
-                        _files.OpenInput(".fdt"),
-                        _files.OpenInput(".fdx"),
-                        _codecCatalog);
+                    _storedReader = OpenStoredFields();
                 Volatile.Write(ref _storedReaderLoaded, true);
                 return _storedReader;
             }

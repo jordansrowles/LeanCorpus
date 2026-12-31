@@ -26,9 +26,9 @@ public sealed class IndexOpenGuardTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
-    private static void WriteCodecFile(string filePath, ICodec<byte[]> format, byte version, byte[] body)
+    private static void WriteCodecFile(string filePath, byte version, byte[] body)
     {
-        // Write a raw codec file directly: [version][VarInt64 bodyLen][body]
+        // The framing from before the common codec frame: [version][VarInt64 bodyLen][body]
         using var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
         fs.WriteByte(version);
         WriteVarInt64(fs, body.Length);
@@ -51,7 +51,7 @@ public sealed class IndexOpenGuardTests : IClassFixture<TestDirectoryFixture>
     {
         var dir = new MMapDirectory(SubDir(nameof(EnsureCanOpenSegments_CurrentVersionLegacyFrame_ForWriting_Throws)));
         var segPath = Path.Combine(dir.DirectoryPath, "seg_0.dic");
-        WriteCodecFile(segPath, CodecFormats.TermDictionary, CodecConstants.TermDictionaryVersion, [0x01]);
+        WriteCodecFile(segPath, CodecConstants.TermDictionaryVersion, [0x01]);
 
         var exception = Assert.Throws<InvalidDataException>(() =>
             IndexOpenGuard.EnsureCanOpenSegments(dir, ["seg_0"], IndexOpenCompatibilityMode.Strict, forWriting: true));
@@ -74,7 +74,7 @@ public sealed class IndexOpenGuardTests : IClassFixture<TestDirectoryFixture>
     {
         var dir = new MMapDirectory(SubDir(nameof(EnsureCanOpenSegments_FutureVersion_ForWriting_Throws)));
         var segPath = Path.Combine(dir.DirectoryPath, "seg_0.dic");
-        WriteCodecFile(segPath, CodecFormats.TermDictionary, (byte)(CodecConstants.TermDictionaryVersion + 10), [0x01]);
+        WriteCodecFile(segPath, (byte)(CodecConstants.TermDictionaryVersion + 10), [0x01]);
 
         var ex = Assert.Throws<InvalidDataException>(() =>
             IndexOpenGuard.EnsureCanOpenSegments(dir, ["seg_0"], IndexOpenCompatibilityMode.Strict, forWriting: true));
@@ -86,7 +86,7 @@ public sealed class IndexOpenGuardTests : IClassFixture<TestDirectoryFixture>
     {
         var dir = new MMapDirectory(SubDir(nameof(EnsureCanOpenSegments_OlderVersion_ForWriting_Throws)));
         var segPath = Path.Combine(dir.DirectoryPath, "seg_0.fdt");
-        WriteCodecFile(segPath, CodecFormats.TermDictionary, 1, [0x01]); // current is higher
+        WriteCodecFile(segPath, 1, [0x01]); // current is higher
 
         var ex = Assert.Throws<InvalidDataException>(() =>
             IndexOpenGuard.EnsureCanOpenSegments(dir, ["seg_0"], IndexOpenCompatibilityMode.Strict, forWriting: true));
@@ -98,7 +98,7 @@ public sealed class IndexOpenGuardTests : IClassFixture<TestDirectoryFixture>
     {
         var dir = new MMapDirectory(SubDir(nameof(EnsureCanOpenSegments_OlderVersion_ReadOnly_Succeeds)));
         var segPath = Path.Combine(dir.DirectoryPath, "seg_0.fdt");
-        WriteCodecFile(segPath, CodecFormats.TermDictionary, 1, [0x01]); // current is higher
+        WriteCodecFile(segPath, 1, [0x01]); // current is higher
 
         // Should not throw for read-only open.
         IndexOpenGuard.EnsureCanOpenSegments(dir, ["seg_0"], IndexOpenCompatibilityMode.Strict, forWriting: false);
@@ -149,7 +149,7 @@ public sealed class IndexOpenGuardTests : IClassFixture<TestDirectoryFixture>
         var dir = new MMapDirectory(SubDir(nameof(EnsureCanOpenSegments_UnsafeMode_SkipsChecks)));
         var segPath = Path.Combine(dir.DirectoryPath, "seg_0.dic");
         // Write a future-version file that would normally throw.
-        WriteCodecFile(segPath, CodecFormats.TermDictionary, (byte)(CodecConstants.TermDictionaryVersion + 50), [0x01]);
+        WriteCodecFile(segPath, (byte)(CodecConstants.TermDictionaryVersion + 50), [0x01]);
 
         Assert.Throws<InvalidDataException>(() =>
             IndexOpenGuard.EnsureCanOpenSegments(dir, ["seg_0"], IndexOpenCompatibilityMode.Strict, forWriting: true));

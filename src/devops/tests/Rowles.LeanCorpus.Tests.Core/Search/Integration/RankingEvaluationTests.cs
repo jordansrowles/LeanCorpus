@@ -44,6 +44,20 @@ public sealed class RankingEvaluationTests
         Assert.Equal(ignored with { PrecisionAtK = counted.PrecisionAtK }, counted);
     }
 
+    [Fact(DisplayName = "Ranking metrics: A document that is ranked twice counts as relevant once")]
+    public void Metrics_CountARepeatedDocumentOnce()
+    {
+        RelevanceJudgement[] judgements = [new("q", "a", 1), new("q", "b", 1)];
+
+        var metrics = RankingMetrics.Calculate(["a", "a", "a", "b"], judgements, 4);
+        Assert.Equal(2d / 4d, metrics.PrecisionAtK, 10);
+        Assert.Equal(1d, metrics.RecallAtK, 10);
+        Assert.Equal((1d + 2d / 4d) / 2d, metrics.AveragePrecision, 10);
+        Assert.Equal(1d + 1d / Math.Log2(5), metrics.Dcg, 10);
+        Assert.InRange(metrics.Ndcg, 0d, 1d);
+        Assert.Equal(4, metrics.JudgedResults);
+    }
+
     [Fact]
     public void Mmr_ZeroNoveltyPreservesRelevanceOrder()
     {
@@ -62,6 +76,27 @@ public sealed class RankingEvaluationTests
         Assert.Equal([10, 12], selected.Select(static s => s.Document.DocId));
         Assert.Equal(0f, selected[0].MaximumSimilarity);
         Assert.Equal(0f, selected[1].MaximumSimilarity);
+    }
+
+    [Fact(DisplayName = "MMR: Of two equal values, the lower document number comes first")]
+    public void Mmr_EqualValuesGoByDocument()
+    {
+        // After document 9, document 5 has 0.5 * 2 - 0.5 * 1 and document 1 has 0.5 * 1.
+        var selected = MaximumMarginalRelevance.Select([
+            new ScoreDoc(9, 4), new ScoreDoc(5, 2), new ScoreDoc(1, 1)], 2, .5f,
+            static (left, right) => left == 5 || right == 5 ? 1f : 0f);
+        Assert.Equal([9, 1], selected.Select(static s => s.Document.DocId));
+        Assert.Equal(.5f, selected[1].SelectionValue);
+    }
+
+    [Fact(DisplayName = "MMR: A score of negative infinity ranks last, and a score that is not a number is left out")]
+    public void Mmr_ScoresThatAreNotFinite()
+    {
+        var selected = MaximumMarginalRelevance.Select([
+            new ScoreDoc(1, float.NegativeInfinity), new ScoreDoc(2, float.NaN), new ScoreDoc(3, 1), new ScoreDoc(0, float.NegativeInfinity)], 4, .5f,
+            static (_, _) => 0f);
+        Assert.Equal([3, 0, 1], selected.Select(static s => s.Document.DocId));
+        Assert.Equal([1, 2, 3], selected.Select(static s => s.Position));
     }
 
     [Fact]
