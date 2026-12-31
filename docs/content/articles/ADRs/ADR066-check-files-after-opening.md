@@ -31,7 +31,7 @@ Backup has the opposite problem. It works out a checksum of the file it copies, 
 
 - Opening a **writer** keeps the full check. A writer deletes files that the selected commit does not reference, so it must not select a commit on less evidence.
 - Opening a **searcher** checks the commit, the segment metadata, the required files, every file that the segment metadata records, and each file's header, footer and lengths. Files of up to 64 KB are read in full. Missing, empty and cut-off files still fail at once, with the fallback and the rejection reasons of ADR054.
-- A directory also remembers which segments passed this check. When a searcher is refreshed, or another one is opened, the files of such a segment are not opened again as long as its metadata and the length and last write time of each file are the same. A missing, replaced or shortened file is still found at once. Deletions change without the segment, so they are always checked.
+- A directory also remembers which segments passed this check. When a searcher is refreshed, or another one is opened, the files of such a segment are not opened again as long as its metadata and the length and last write time of each file are the same. A missing, replaced or shortened file is still found at once. A file that was written less than 0.1 second before its check is checked again next time, because systems round the time of a write and a second change could go unnoticed. Deletions change without the segment, so they are always checked.
 - Files without a canonical frame have no checksum. They are validated at opening, as now.
 - The contents of the remaining files are checked in the background.
 

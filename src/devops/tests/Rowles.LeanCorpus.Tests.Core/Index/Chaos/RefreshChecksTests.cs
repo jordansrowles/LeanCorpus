@@ -46,6 +46,7 @@ public sealed class RefreshChecksTests(ChaosDirectoryFixture fixture) : IClassFi
             writer.Commit();
             AddSegment(writer, 1);
         }
+        MakeOlder(original);
 
         string[] files = Directory.GetFiles(original).Select(static path => Path.GetFileName(path)!)
             .Where(static name => name.StartsWith("seg_", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
@@ -83,6 +84,7 @@ public sealed class RefreshChecksTests(ChaosDirectoryFixture fixture) : IClassFi
         string path = NewPath();
         using (var writer = NewWriter(path, compound: false))
             AddSegment(writer, 0);
+        MakeOlder(path);
         using var directory = new MMapDirectory(path);
         string healthy = Outcome(path);
         string file = Directory.GetFiles(path, "*.pos").Single();
@@ -95,12 +97,34 @@ public sealed class RefreshChecksTests(ChaosDirectoryFixture fixture) : IClassFi
         Assert.Equal(healthy, Outcome(path));
     }
 
+    [Theory(DisplayName = "Refresh: A file that was only just written is checked again, because its time cannot show another change")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NewFile_IsCheckedAgain(bool compound)
+    {
+        string path = NewPath();
+        using (var writer = NewWriter(path, compound))
+            AddSegment(writer, 0);
+        using var directory = new MMapDirectory(path);
+        string file = Assert.Single(Directory.GetFiles(path, compound ? "*.cfs" : "*.pos"));
+        // Later than any check in this test, however slowly it runs.
+        DateTime written = DateTime.UtcNow.AddHours(1);
+        File.SetLastWriteTimeUtc(file, written);
+        string healthy = Outcome(path);
+        Assert.StartsWith("commit", healthy, StringComparison.Ordinal);
+
+        ChangeFirstByte(file);
+        File.SetLastWriteTimeUtc(file, written);
+        Assert.NotEqual(healthy, Outcome(path));
+    }
+
     [Fact(DisplayName = "Refresh: The same files with other metadata, or a file that is written again, count as changed")]
     public void OtherMetadataOrRewrittenFile_CountsAsChanged()
     {
         string path = NewPath();
         using (var writer = NewWriter(path, compound: false))
             AddSegment(writer, 0);
+        MakeOlder(path);
         using var directory = new MMapDirectory(path);
         Outcome(path);
         var segment = Assert.Single(IndexRecovery.RecoverForSearch(path, CodecCatalog.Default, FileCheckMode.Off)!.SegmentInfos);
@@ -125,10 +149,12 @@ public sealed class RefreshChecksTests(ChaosDirectoryFixture fixture) : IClassFi
         {
             for (int segment = 0; segment < 4; segment++)
                 AddSegment(writer, round * 4 + segment);
+            MakeOlder(path);
             Outcome(path);
             Assert.True(directory.CheckedFiles.SegmentCount >= 4);
             writer.ForceMerge(1);
             writer.Commit();
+            MakeOlder(path);
             Outcome(path);
         }
 
@@ -143,6 +169,7 @@ public sealed class RefreshChecksTests(ChaosDirectoryFixture fixture) : IClassFi
         using var writer = NewWriter(path, compound);
         for (int segment = 0; segment < oldSegments; segment++)
             AddSegment(writer, segment);
+        MakeOlder(path);
 
         using var searchers = new SearcherManager(directory, new SearcherManagerConfig
         {
@@ -206,6 +233,13 @@ public sealed class RefreshChecksTests(ChaosDirectoryFixture fixture) : IClassFi
         foreach (string file in Directory.GetFiles(source).Where(static file => !file.EndsWith(".lock", StringComparison.Ordinal)))
             File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
         return target;
+    }
+
+    // Files that were written a moment ago are never remembered.
+    private static void MakeOlder(string path)
+    {
+        foreach (string file in Directory.GetFiles(path, "seg_*"))
+            File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddMinutes(-1));
     }
 
     private static void Empty(string path) => File.WriteAllBytes(path, []);

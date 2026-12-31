@@ -23,6 +23,10 @@ internal sealed class CheckedFileRecord(StringComparer comparer)
 
     // The files whose structure passed the check of a searcher that opened the index, and which of them make up a segment.
     private readonly ConcurrentDictionary<string, FileStamp> _structures = new(comparer);
+
+    // Systems round the time of a write, Windows to 16 milliseconds. A file that was written just before its check could
+    // change again after it and keep the same time, so it is not remembered until a later check finds it older than this.
+    private static readonly TimeSpan SettlingTime = TimeSpan.FromMilliseconds(100);
     private readonly ConcurrentDictionary<string, (uint MetadataChecksum, string[] FileNames)> _segments = new(StringComparer.Ordinal);
 
     /// <summary>Held while files are read, so only one background check reads a directory at a time.</summary>
@@ -47,10 +51,16 @@ internal sealed class CheckedFileRecord(StringComparer comparer)
     /// <param name="segmentId">The segment.</param>
     /// <param name="metadataChecksum">The checksum of its metadata, which the files were compared with.</param>
     /// <param name="files">Its files, with the stamps they had before they were checked.</param>
-    internal void RecordSegment(string segmentId, uint metadataChecksum, List<(string FileName, FileStamp Stamp)> files)
+    /// <param name="startedUtc">When the check started.</param>
+    internal void RecordSegment(string segmentId, uint metadataChecksum, List<(string FileName, FileStamp Stamp)> files, DateTime startedUtc)
     {
         foreach (var (fileName, stamp) in files)
-            _structures[fileName] = stamp;
+        {
+            if (startedUtc - stamp.LastWriteTimeUtc >= SettlingTime)
+                _structures[fileName] = stamp;
+            else
+                _structures.TryRemove(fileName, out _);
+        }
         _segments[segmentId] = (metadataChecksum, files.ConvertAll(static file => file.FileName).ToArray());
     }
 
@@ -64,7 +74,7 @@ internal sealed class CheckedFileRecord(StringComparer comparer)
         {
             foreach (string fileName in segment.FileNames)
             {
-                if (!_structures.TryGetValue(fileName, out var stamp) || stamp != FileStamp.Of(Path.Combine(directoryPath, fileName)))
+                if (!IsFileUnchanged(directoryPath, fileName))
                     return false;
             }
         }
@@ -75,6 +85,10 @@ internal sealed class CheckedFileRecord(StringComparer comparer)
         }
         return true;
     }
+
+    /// <summary>Returns whether a file passed the check at opening before, and still has the same size and time.</summary>
+    internal bool IsFileUnchanged(string directoryPath, string fileName)
+        => _structures.TryGetValue(fileName, out var stamp) && stamp == FileStamp.Of(Path.Combine(directoryPath, fileName));
 
     internal void Forget(string fileName)
     {

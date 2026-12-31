@@ -30,6 +30,7 @@ public static partial class IndexRecovery
                     currentFile, "deletion state is invalid", deletions.Exception);
 
             // A refresh finds most segments as they were. ApplyTo has compared the metadata with the commit's record of it.
+            DateTime startedUtc = DateTime.UtcNow;
             uint? metadataChecksum = structureOnly ? segInfo.MetadataChecksum : null;
             if (metadataChecksum is { } unchanged && directory.CheckedFiles.IsSegmentUnchanged(directoryPath, segId, unchanged))
                 return null;
@@ -95,7 +96,7 @@ public static partial class IndexRecovery
             if (containerChecked)
                 directory.CheckedFiles.RecordValid(container!, containerStamp);
             if (metadataChecksum is { } checksum)
-                directory.CheckedFiles.RecordSegment(segId, checksum, passed);
+                directory.CheckedFiles.RecordSegment(segId, checksum, passed, startedUtc);
 
             return null;
         }
