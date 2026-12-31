@@ -25,7 +25,7 @@
 - `SearchStreaming`, `SearchAsync` and `Search` with `SearchOptions` check their arguments and the query when they are called. Before, a mistake only showed when the first result was read. ([82b8892a8](https://github.com/jordansrowles/LeanCorpus/commit/82b8892a86d6110c1b8c459ce4642b31b255fa05))
 - `Create("ja")` and `new JapaneseTokeniser()` without a dictionary say which package to install. ([7919e1246](https://github.com/jordansrowles/LeanCorpus/commit/7919e1246d5674f2ce3ca514476c4c3d55907726))
 - Stemming is much faster, with the same stems, so an index stays usable. The `en`, `de`, `fr`, `es` and `ru` analysers take 35% to 53% less time per word on Wikipedia abstracts. A thread that stems more than 256 words keeps the stems of recent words, in 256 KB for each language it uses. ([06a00aea0](https://github.com/jordansrowles/LeanCorpus/commit/06a00aea016179478b5e74b1420412a983fe2337))
-- Searches spend much less time on each segment, because keeping its files open takes fewer locks. With 50 small segments, one thread runs 1.8 times as many one-word searches per second as 4.4.0, and four threads run 2.4 times as many. ((LINK))
+- Searches spend much less time on each segment, because keeping its files open takes fewer locks. With 50 small segments, one thread runs 1.8 times as many one-word searches per second as 4.4.0, and four threads run 2.4 times as many. ([3378ec011](https://github.com/jordansrowles/LeanCorpus/commit/3378ec01157c255603d4b957fa6e62b6280e3ecf))
 
 ### Deprecated
 
