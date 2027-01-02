@@ -45,7 +45,7 @@ public static partial class IndexBackup
         var succeeded = false;
         try
         {
-            // Retry on transient file-not-found — a concurrent background merge
+            // Retry if a file disappears. A background merge
             // may delete segment files between commit selection and file enumeration.
             const int maxAttempts = 3;
             int attempt = 1;
@@ -122,27 +122,7 @@ public static partial class IndexBackup
             if (checkedDirectory is not null)
                 FileContentChecker.EnsureUndamaged(checkedDirectory, new SegmentDescriptor(segmentInfo), CodecCatalog.Default, cancellationToken);
 
-            var requiredExtensions = segmentInfo.IsCompoundFile
-                ? new[] { ".seg", ".cfs" }
-                : RequiredSegmentExtensions;
-            foreach (var extension in requiredExtensions)
-                AddEntry(entries, sourceDirectory, segmentId + extension, segmentId, ClassifySegmentFile(segmentId + extension, selectedCommit.Generation), isRequired: true, isCommitFile: false);
-
-            if (DeletionStateValidator.RequiresFile(segmentInfo))
-            {
-                string deletionFileName = DeletionStateValidator.GetFileName(segmentInfo);
-                AddEntry(entries, sourceDirectory, deletionFileName, segmentId,
-                    ClassifySegmentFile(deletionFileName, selectedCommit.Generation), isRequired: true, isCommitFile: false);
-            }
-
-            foreach (var fileName in EnumerateSegmentFileNames(sourceDirectory, segmentId))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (entries.ContainsKey(fileName))
-                    continue;
-
-                AddEntry(entries, sourceDirectory, fileName, segmentId, ClassifySegmentFile(fileName, selectedCommit.Generation), isRequired: false, isCommitFile: false);
-            }
+            AddSegmentFiles(entries, sourceDirectory, segmentInfo, selectedCommit.Generation, cancellationToken);
         }
 
         if (options.IncludeCommitStats)
@@ -205,6 +185,37 @@ public static partial class IndexBackup
             CommitFileName = Path.GetFileName(selectedCommit.FilePath),
             Files = files
         };
+    }
+
+    private static void AddSegmentFiles(
+        Dictionary<string, IndexBackupFileEntry> entries,
+        string sourceDirectory,
+        SegmentInfo segmentInfo,
+        int generation,
+        CancellationToken cancellationToken)
+    {
+        string segmentId = segmentInfo.SegmentId;
+        var requiredExtensions = segmentInfo.IsCompoundFile
+            ? new[] { ".seg", ".cfs" }
+            : RequiredSegmentExtensions;
+        foreach (var extension in requiredExtensions)
+            AddEntry(entries, sourceDirectory, segmentId + extension, segmentId, ClassifySegmentFile(segmentId + extension, generation), isRequired: true, isCommitFile: false);
+
+        if (DeletionStateValidator.RequiresFile(segmentInfo))
+        {
+            string deletionFileName = DeletionStateValidator.GetFileName(segmentInfo);
+            AddEntry(entries, sourceDirectory, deletionFileName, segmentId,
+                ClassifySegmentFile(deletionFileName, generation), isRequired: true, isCommitFile: false);
+        }
+
+        foreach (var fileName in EnumerateSegmentFileNames(sourceDirectory, segmentId))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (entries.ContainsKey(fileName))
+                continue;
+
+            AddEntry(entries, sourceDirectory, fileName, segmentId, ClassifySegmentFile(fileName, generation), isRequired: false, isCommitFile: false);
+        }
     }
 
     /// <summary>
@@ -291,28 +302,7 @@ public static partial class IndexBackup
                         writtenDirectory = stagingDirectory ?? backupDirectory;
                     }
 
-                    copiedFiles = new List<string>(manifest.Files.Count);
-                    foreach (var entry in OrderForPublication(manifest.Files.Where(static entry => entry.PresentInBackup)))
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        ValidateManifestFileName(entry.FileName);
-                        var sourcePath = Path.Combine(sourceDirectory, entry.FileName);
-                        var targetPath = Path.Combine(writtenDirectory, entry.FileName);
-                        CopyFileAtomically(
-                            sourcePath, targetPath, entry.Length, entry.Crc32,
-                            $"Source file '{entry.FileName}' changed while the backup was being copied.",
-                            syncDirectory: false,
-                            cancellationToken);
-                        copiedFiles.Add(entry.FileName);
-                    }
-
-                    var manifestJson = JsonSerializer.Serialize(manifest, LeanCorpusJsonContext.Default.IndexBackupManifest);
-                    IndexAtomicFileWriter.WriteText(
-                        Path.Combine(writtenDirectory, ManifestFileName),
-                        manifestJson,
-                        durable: true,
-                        syncDirectory: false);
-                    DirectoryFsync.Sync(writtenDirectory, strict: true);
+                    copiedFiles = WriteBackupFiles(sourceDirectory, writtenDirectory, manifest, cancellationToken);
                     break;
                 }
                 catch (Exception ex) when (ex is FileNotFoundException
@@ -353,6 +343,37 @@ public static partial class IndexBackup
             activity?.SetTag("index.backup.overwrite", options.OverwriteBackupDirectory);
             LeanCorpusMaintenanceMetrics.RecordBackupCopy(sw.Elapsed, succeeded, options.OverwriteBackupDirectory);
         }
+    }
+
+    private static List<string> WriteBackupFiles(
+        string sourceDirectory,
+        string writtenDirectory,
+        IndexBackupManifest manifest,
+        CancellationToken cancellationToken)
+    {
+        var copiedFiles = new List<string>(manifest.Files.Count);
+        foreach (var entry in OrderForPublication(manifest.Files.Where(static entry => entry.PresentInBackup)))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ValidateManifestFileName(entry.FileName);
+            var sourcePath = Path.Combine(sourceDirectory, entry.FileName);
+            var targetPath = Path.Combine(writtenDirectory, entry.FileName);
+            CopyFileAtomically(
+                sourcePath, targetPath, entry.Length, entry.Crc32,
+                $"Source file '{entry.FileName}' changed while the backup was being copied.",
+                syncDirectory: false,
+                cancellationToken);
+            copiedFiles.Add(entry.FileName);
+        }
+
+        var manifestJson = JsonSerializer.Serialize(manifest, LeanCorpusJsonContext.Default.IndexBackupManifest);
+        IndexAtomicFileWriter.WriteText(
+            Path.Combine(writtenDirectory, ManifestFileName),
+            manifestJson,
+            durable: true,
+            syncDirectory: false);
+        DirectoryFsync.Sync(writtenDirectory, strict: true);
+        return copiedFiles;
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
 using Rowles.LeanCorpus.Diagnostics;
@@ -30,8 +31,7 @@ internal sealed partial class SegmentReaderState : IDisposable
     private readonly Dictionary<string, VectorQuantisation> _vectorQuantisation = new(StringComparer.Ordinal);
     private readonly Dictionary<string, VectorFieldState> _vectorFieldStates = new(StringComparer.Ordinal);
     private readonly List<IndexInput> _docValuesInputs = [];
-    private readonly Dictionary<string, long> _fileLengthCache = new(StringComparer.Ordinal);
-    private readonly Lock _fileLengthCacheLock = new();
+    private readonly ConcurrentDictionary<string, long> _fileLengthCache = new(StringComparer.Ordinal);
 
     private const int MaxTermOffsetCacheSize = 1024;
     private readonly TermOffsetCache _termOffsetCache = new(MaxTermOffsetCacheSize);
@@ -55,12 +55,9 @@ internal sealed partial class SegmentReaderState : IDisposable
     private Dictionary<string, Int64SortedNumericDocValuesColumn>? _int64SortedDocValueColumns;
     private Dictionary<string, BinaryDocValuesColumn>? _binaryDocValueColumns;
     private Dictionary<string, double[]>? _numericDocValues;
-    private Dictionary<string, Util.RoaringBitmap?>? _numericDocValuesPresence;
     private Dictionary<string, long[]>? _int64DocValues;
-    private Dictionary<string, Util.RoaringBitmap?>? _int64DocValuesPresence;
     private Dictionary<string, string[]>? _sortedDocValues;
     private Dictionary<string, string[]>? _sortedDocValueTerms;
-    private Dictionary<string, Util.RoaringBitmap?>? _sortedDocValuesPresence;
     private Dictionary<string, string[][]>? _sortedSetDocValues;
     private Dictionary<string, string[]>? _sortedSetDocValueTerms;
     private Dictionary<string, double[][]>? _sortedNumericDocValues;
@@ -120,17 +117,6 @@ internal sealed partial class SegmentReaderState : IDisposable
         _codecCatalog = codecCatalog ?? CodecCatalog.Default;
         _basePath = Path.Combine(directory.DirectoryPath, info.SegmentId);
         _files = SegmentFileAccess.Open(directory, info);
-
-        try
-        {
-            if (_files.Exists(".fln"))
-                FieldLengthReader.Validate(_files.OpenInput(".fln"), info.DocCount);
-        }
-        catch
-        {
-            _files.Dispose();
-            throw;
-        }
 
         // Vector fields: record paths only. Opening the mmap-backed readers is deferred
         // until a VectorQuery or explicit vector read actually needs them.
@@ -211,6 +197,22 @@ internal sealed partial class SegmentReaderState : IDisposable
         }
     }
 
+    private StoredFieldsReader OpenStoredFields()
+    {
+        var values = _files.OpenInput(".fdt");
+        IndexInput index;
+        try
+        {
+            index = _files.OpenInput(".fdx");
+        }
+        catch
+        {
+            values.Dispose();
+            throw;
+        }
+        return StoredFieldsReader.Open(values, index, _codecCatalog);
+    }
+
     private StoredFieldsReader? StoredReader
     {
         get
@@ -221,10 +223,7 @@ internal sealed partial class SegmentReaderState : IDisposable
             {
                 if (_storedReaderLoaded) return _storedReader;
                 if (_files.Exists(".fdt") && _files.Exists(".fdx"))
-                    _storedReader = StoredFieldsReader.Open(
-                        _files.OpenInput(".fdt"),
-                        _files.OpenInput(".fdx"),
-                        _codecCatalog);
+                    _storedReader = OpenStoredFields();
                 Volatile.Write(ref _storedReaderLoaded, true);
                 return _storedReader;
             }
@@ -310,6 +309,32 @@ internal sealed partial class SegmentReaderState : IDisposable
         return 1.0f;
     }
 
+    /// <summary>Copies the norms and boosts of a field to the places that the documents have after merging.</summary>
+    /// <param name="field">The field.</param>
+    /// <param name="docIdMap">The new number of each document, or a negative one for a document that is left out.</param>
+    /// <param name="norms">Takes the norms. A document without one keeps what is there.</param>
+    /// <param name="boosts">Takes the boosts. A document without one keeps what is there.</param>
+    internal void CopyNorms(string field, ReadOnlySpan<int> docIdMap, Span<float> norms, Span<float> boosts)
+    {
+        if (FieldNorms.TryGetValue(field, out var fieldNorms))
+        {
+            for (int docId = 0; docId < Math.Min(fieldNorms.Length, docIdMap.Length); docId++)
+            {
+                if (docIdMap[docId] >= 0)
+                    norms[docIdMap[docId]] = fieldNorms[docId] / 255f;
+            }
+        }
+
+        if (FieldBoosts.TryGetValue(field, out var fieldBoosts))
+        {
+            for (int docId = 0; docId < Math.Min(fieldBoosts.Length, docIdMap.Length); docId++)
+            {
+                if (docIdMap[docId] >= 0)
+                    boosts[docIdMap[docId]] = fieldBoosts[docId];
+            }
+        }
+    }
+
     /// <summary>Resolves the sparse boost array for a field when it has non-default boosts.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TryGetFieldBoosts(string field, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out float[]? boosts)
@@ -368,7 +393,7 @@ internal sealed partial class SegmentReaderState : IDisposable
     /// <summary>
     /// Gets or creates a cached qualified term string (field\0term).
     /// </summary>
-    private string GetQualifiedTerm(string field, string term)
+    private static string GetQualifiedTerm(string field, string term)
     {
         int length = QualifiedTermHelpers.QualifiedTermLength(field, term);
         Span<char> buffer = length <= 256
@@ -517,8 +542,7 @@ internal sealed partial class SegmentReaderState : IDisposable
         for (int inputIndex = _docValuesInputs.Count - 1; inputIndex >= 0; inputIndex--)
             _docValuesInputs[inputIndex].Dispose();
         _docValuesInputs.Clear();
-        lock (_fileLengthCacheLock)
-            _fileLengthCache.Clear();
+        _fileLengthCache.Clear();
         foreach (VectorFieldState fieldState in _vectorFieldStates.Values)
             fieldState.Dispose();
         _vectorFieldStates.Clear();
@@ -588,7 +612,14 @@ internal sealed partial class SegmentReaderState : IDisposable
     private sealed record NormState(
         FrozenDictionary<string, byte[]> Norms,
         FrozenDictionary<string, float[]> Boosts,
-        FrozenDictionary<string, int[]> FieldLengths);
+        FrozenDictionary<string, int[]> FieldLengths)
+    {
+        /// <summary>The memory of the arrays, which never change.</summary>
+        internal long HeldBytes { get; } =
+            Norms.Values.Sum(static values => RetainedSize.OfArray(values.LongLength, sizeof(byte)))
+            + Boosts.Values.Sum(static values => RetainedSize.OfArray(values.LongLength, sizeof(float)))
+            + FieldLengths.Values.Sum(static values => RetainedSize.OfArray(values.LongLength, sizeof(int)));
+    }
 
     private sealed class TermOffsetCache
     {
@@ -641,6 +672,7 @@ internal sealed partial class SegmentReaderState : IDisposable
         private readonly LinkedList<(string Key, (long Offset, bool Found) Value)> _lru = new();
         private readonly Lock _lock = new();
         internal long _hits;
+        private int _count;
 
         internal TermOffsetShard(int capacity)
         {
@@ -648,7 +680,8 @@ internal sealed partial class SegmentReaderState : IDisposable
             _entries = new Dictionary<string, LinkedListNode<(string, (long, bool))>>(capacity, StringComparer.Ordinal);
         }
 
-        internal int Count { get { lock (_lock) return _entries.Count; } }
+        // Read for every search, so without the lock.
+        internal int Count => Volatile.Read(ref _count);
 
         internal bool TryGet(string key, out (long Offset, bool Found) value)
         {
@@ -682,12 +715,14 @@ internal sealed partial class SegmentReaderState : IDisposable
                 var node = new LinkedListNode<(string, (long, bool))>((key, value));
                 _lru.AddFirst(node);
                 _entries[key] = node;
+                if (_entries.Count > _capacity)
+                {
+                    var last = _lru.Last!;
+                    _lru.RemoveLast();
+                    _entries.Remove(last.Value.Key);
+                }
 
-                if (_entries.Count <= _capacity) return;
-
-                var last = _lru.Last!;
-                _lru.RemoveLast();
-                _entries.Remove(last.Value.Key);
+                Volatile.Write(ref _count, _entries.Count);
             }
         }
     }

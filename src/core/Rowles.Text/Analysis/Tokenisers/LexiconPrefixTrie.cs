@@ -35,33 +35,8 @@ internal sealed class LexiconPrefixTrie
             terminalNodes[node] = true;
         }
 
-        var buildEdges = new BuildEdge[transitions.Count];
-        int buildEdgeIndex = 0;
-        foreach ((ulong key, int target) in transitions)
-        {
-            buildEdges[buildEdgeIndex++] = new BuildEdge(
-                (int)(key >> 16),
-                (char)(key & 0xFFFF),
-                target);
-        }
-
-        Array.Sort(buildEdges, static (left, right) =>
-        {
-            int parentOrder = left.Parent.CompareTo(right.Parent);
-            return parentOrder != 0 ? parentOrder : left.Character.CompareTo(right.Character);
-        });
-
-        var edgeCounts = new int[terminalNodes.Count];
-        foreach (BuildEdge edge in buildEdges)
-            edgeCounts[edge.Parent]++;
-
-        var expandedNodes = new Node[terminalNodes.Count];
-        int firstEdge = 0;
-        for (int node = 0; node < expandedNodes.Length; node++)
-        {
-            expandedNodes[node] = new Node(firstEdge, edgeCounts[node], terminalNodes[node]);
-            firstEdge += edgeCounts[node];
-        }
+        var buildEdges = BuildSortedEdges(transitions);
+        var expandedNodes = BuildNodes(buildEdges, terminalNodes);
 
         var compactNodes = new List<Node> { default };
         var compactEdges = new List<Edge>(buildEdges.Length);
@@ -105,6 +80,44 @@ internal sealed class LexiconPrefixTrie
         _nodes = compactNodes.ToArray();
         _edges = compactEdges.ToArray();
         _labels = compactLabels.ToArray();
+    }
+
+    private static BuildEdge[] BuildSortedEdges(Dictionary<ulong, int> transitions)
+    {
+        var buildEdges = new BuildEdge[transitions.Count];
+        int buildEdgeIndex = 0;
+        foreach ((ulong key, int target) in transitions)
+        {
+            buildEdges[buildEdgeIndex++] = new BuildEdge(
+                (int)(key >> 16),
+                (char)(key & 0xFFFF),
+                target);
+        }
+
+        Array.Sort(buildEdges, static (left, right) =>
+        {
+            int parentOrder = left.Parent.CompareTo(right.Parent);
+            return parentOrder != 0 ? parentOrder : left.Character.CompareTo(right.Character);
+        });
+
+        return buildEdges;
+    }
+
+    private static Node[] BuildNodes(BuildEdge[] buildEdges, List<bool> terminalNodes)
+    {
+        var edgeCounts = new int[terminalNodes.Count];
+        foreach (BuildEdge edge in buildEdges)
+            edgeCounts[edge.Parent]++;
+
+        var expandedNodes = new Node[terminalNodes.Count];
+        int firstEdge = 0;
+        for (int node = 0; node < expandedNodes.Length; node++)
+        {
+            expandedNodes[node] = new Node(firstEdge, edgeCounts[node], terminalNodes[node]);
+            firstEdge += edgeCounts[node];
+        }
+
+        return expandedNodes;
     }
 
     /// <summary>

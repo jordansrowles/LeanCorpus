@@ -82,7 +82,6 @@ public sealed class SegmentMerger
     /// <summary>Initialises a merger bound to the given directory.</summary>
     /// <param name="directory">The directory holding segment files.</param>
     /// <param name="mergePolicy">The merge policy used to select segments for merging.</param>
-    /// <param name="skipInterval">Has no effect, and will be removed in 5.0. Postings are written in fixed blocks of 128 documents.</param>
     /// <param name="softDeleteRetentionSeconds">Minimum seconds to retain soft-deleted documents during merge.</param>
     /// <param name="hnswBuildConfig">Vector graph build parameters, used when merged graphs are enabled (ADR052).</param>
     /// <param name="metrics">Optional metrics collector. Defaults to <see cref="Diagnostics.NullMetricsCollector.Instance"/>.</param>
@@ -90,7 +89,29 @@ public sealed class SegmentMerger
     public SegmentMerger(
         MMapDirectory directory,
         IMergePolicy mergePolicy,
-        int skipInterval = 128,
+        double softDeleteRetentionSeconds = DefaultSoftDeleteRetentionSeconds,
+        HnswBuildConfig? hnswBuildConfig = null,
+        Diagnostics.IMetricsCollector? metrics = null,
+        bool useCompoundFile = false)
+        : this(directory, mergePolicy, softDeleteRetentionSeconds, hnswBuildConfig,
+            metrics, useCompoundFile, VectorQuantisation.None)
+    {
+    }
+
+    /// <summary>Initialises a merger bound to the given directory.</summary>
+    /// <param name="directory">The directory holding segment files.</param>
+    /// <param name="mergePolicy">The merge policy used to select segments for merging.</param>
+    /// <param name="skipInterval">Has no effect. Postings are written in fixed blocks of 128 documents.</param>
+    /// <param name="softDeleteRetentionSeconds">Minimum seconds to retain soft-deleted documents during merge.</param>
+    /// <param name="hnswBuildConfig">Vector graph build parameters, used when merged graphs are enabled (ADR052).</param>
+    /// <param name="metrics">Optional metrics collector. Defaults to <see cref="Diagnostics.NullMetricsCollector.Instance"/>.</param>
+    /// <param name="useCompoundFile">Whether merged immutable codec files should be packed into a compound file.</param>
+    [RemoveIn("5.0.0")]
+    [Obsolete("Postings are written in fixed blocks of 128 documents, so skipInterval has no effect. Use the constructor without it. This one will be removed in 5.0.")]
+    public SegmentMerger(
+        MMapDirectory directory,
+        IMergePolicy mergePolicy,
+        int skipInterval,
         double softDeleteRetentionSeconds = DefaultSoftDeleteRetentionSeconds,
         HnswBuildConfig? hnswBuildConfig = null,
         Diagnostics.IMetricsCollector? metrics = null,
@@ -139,14 +160,33 @@ public sealed class SegmentMerger
     /// <summary>Initialises a merger bound to the given directory with the default tiered policy.</summary>
     /// <param name="directory">The directory holding segment files.</param>
     /// <param name="mergeThreshold">Number of segments at one tier before a merge is triggered.</param>
-    /// <param name="skipInterval">Has no effect, and will be removed in 5.0. Postings are written in fixed blocks of 128 documents.</param>
     /// <param name="softDeleteRetentionSeconds">Minimum seconds to retain soft-deleted documents during merge.</param>
     /// <param name="hnswBuildConfig">Vector graph build parameters, used when merged graphs are enabled (ADR052).</param>
     /// <param name="metrics">Optional metrics collector. Defaults to <see cref="Diagnostics.NullMetricsCollector.Instance"/>.</param>
     public SegmentMerger(
         MMapDirectory directory,
         int mergeThreshold,
-        int skipInterval = 128,
+        double softDeleteRetentionSeconds = DefaultSoftDeleteRetentionSeconds,
+        HnswBuildConfig? hnswBuildConfig = null,
+        Diagnostics.IMetricsCollector? metrics = null)
+        : this(directory, new TieredMergePolicy(mergeThreshold), softDeleteRetentionSeconds, hnswBuildConfig, metrics,
+            useCompoundFile: false, VectorQuantisation.None)
+    {
+    }
+
+    /// <summary>Initialises a merger bound to the given directory with the default tiered policy.</summary>
+    /// <param name="directory">The directory holding segment files.</param>
+    /// <param name="mergeThreshold">Number of segments at one tier before a merge is triggered.</param>
+    /// <param name="skipInterval">Has no effect. Postings are written in fixed blocks of 128 documents.</param>
+    /// <param name="softDeleteRetentionSeconds">Minimum seconds to retain soft-deleted documents during merge.</param>
+    /// <param name="hnswBuildConfig">Vector graph build parameters, used when merged graphs are enabled (ADR052).</param>
+    /// <param name="metrics">Optional metrics collector. Defaults to <see cref="Diagnostics.NullMetricsCollector.Instance"/>.</param>
+    [RemoveIn("5.0.0")]
+    [Obsolete("Postings are written in fixed blocks of 128 documents, so skipInterval has no effect. Use the constructor without it. This one will be removed in 5.0.")]
+    public SegmentMerger(
+        MMapDirectory directory,
+        int mergeThreshold,
+        int skipInterval,
         double softDeleteRetentionSeconds = DefaultSoftDeleteRetentionSeconds,
         HnswBuildConfig? hnswBuildConfig = null,
         Diagnostics.IMetricsCollector? metrics = null)

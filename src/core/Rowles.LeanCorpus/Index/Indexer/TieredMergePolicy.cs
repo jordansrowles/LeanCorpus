@@ -79,18 +79,7 @@ public sealed class TieredMergePolicy : IMergePolicy, ISoftDeleteAwareMergePolic
     // maximum size are left out: merging them would soon pass the maximum.
     private SegmentInfo[]? FindSizeMerge(List<SegmentInfo> sortedCandidates, double floorBytes, double maxMergedBytes)
     {
-        var tiers = new SortedDictionary<int, List<SegmentInfo>>();
-        foreach (var segment in sortedCandidates)
-        {
-            long bytes = EffectiveBytes(segment);
-            if (bytes >= maxMergedBytes / 2)
-                continue;
-            int tier = Tier(bytes, floorBytes);
-            if (!tiers.TryGetValue(tier, out var members))
-                tiers.Add(tier, members = []);
-            members.Add(segment);
-        }
-
+        var tiers = GroupSegmentsByTier(sortedCandidates, floorBytes, maxMergedBytes);
         foreach (var members in tiers.Values)
         {
             if (members.Count < SegmentsPerTier)
@@ -114,6 +103,26 @@ public sealed class TieredMergePolicy : IMergePolicy, ISoftDeleteAwareMergePolic
         }
 
         return null;
+    }
+
+    private SortedDictionary<int, List<SegmentInfo>> GroupSegmentsByTier(
+        List<SegmentInfo> sortedCandidates, double floorBytes, double maxMergedBytes)
+    {
+        var tiers = new SortedDictionary<int, List<SegmentInfo>>();
+        foreach (var segment in sortedCandidates)
+        {
+            long bytes = EffectiveBytes(segment);
+            if (bytes >= maxMergedBytes / 2)
+                continue;
+            int tier = Tier(bytes, floorBytes);
+            if (!tiers.TryGetValue(tier, out var members))
+            {
+                members = [];
+                tiers.Add(tier, members);
+            }
+            members.Add(segment);
+        }
+        return tiers;
     }
 
     // Rewrites the segment with the most reclaimable deletes, together with the smallest other segment
@@ -167,6 +176,7 @@ public sealed class TieredMergePolicy : IMergePolicy, ISoftDeleteAwareMergePolic
         long bytes = segment.TotalBytes > 0 ? segment.TotalBytes : (long)segment.DocCount * 256;
         if (segment.DocCount == 0)
             return bytes;
-        return Math.Max(1, bytes * segment.LiveDocCount / segment.DocCount);
+        // Bytes times documents does not fit in 64 bits for a very large segment.
+        return Math.Max(1, (long)((Int128)bytes * segment.LiveDocCount / segment.DocCount));
     }
 }

@@ -340,16 +340,21 @@ public sealed class PorterStemmerFilter : ISpanTokenFilter, IReusableAnalysisFil
         ReadOnlySpan<char> suffix = s[len - 2] switch
         {
             'a' => EndsWith(s, len, "al") ? "al" : default,
-            'c' => EndsWith(s, len, "ance") ? "ance" : EndsWith(s, len, "ence") ? "ence" : default,
+            'c' when EndsWith(s, len, "ance") => "ance",
+            'c' when EndsWith(s, len, "ence") => "ence",
             'e' => EndsWith(s, len, "er") ? "er" : default,
             'i' => EndsWith(s, len, "ic") ? "ic" : default,
-            'l' => EndsWith(s, len, "able") ? "able" : EndsWith(s, len, "ible") ? "ible" : default,
-            'n' => EndsWith(s, len, "ant") ? "ant" : EndsWith(s, len, "ement") ? "ement" :
-                   EndsWith(s, len, "ment") ? "ment" : EndsWith(s, len, "ent") ? "ent" : default,
-            'o' => EndsWith(s, len, "ion") && len >= 4 && s[len - 4] is 's' or 't' ? "ion" :
-                   EndsWith(s, len, "ou") ? "ou" : default,
+            'l' when EndsWith(s, len, "able") => "able",
+            'l' when EndsWith(s, len, "ible") => "ible",
+            'n' when EndsWith(s, len, "ant") => "ant",
+            'n' when EndsWith(s, len, "ement") => "ement",
+            'n' when EndsWith(s, len, "ment") => "ment",
+            'n' when EndsWith(s, len, "ent") => "ent",
+            'o' when EndsWith(s, len, "ion") && len >= 4 && s[len - 4] is 's' or 't' => "ion",
+            'o' when EndsWith(s, len, "ou") => "ou",
             's' => EndsWith(s, len, "ism") ? "ism" : default,
-            't' => EndsWith(s, len, "ate") ? "ate" : EndsWith(s, len, "iti") ? "iti" : default,
+            't' when EndsWith(s, len, "ate") => "ate",
+            't' when EndsWith(s, len, "iti") => "iti",
             'u' => EndsWith(s, len, "ous") ? "ous" : default,
             'v' => EndsWith(s, len, "ive") ? "ive" : default,
             'z' => EndsWith(s, len, "ize") ? "ize" : default,

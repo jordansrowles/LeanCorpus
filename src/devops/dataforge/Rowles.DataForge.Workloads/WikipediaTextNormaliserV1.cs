@@ -112,31 +112,27 @@ public static class WikipediaTextNormaliserV1
                 continue;
             }
 
-            index = tag.EndExclusive;
-            if (tag.IsSelfClosing)
-                continue;
-
-            var closeStart = -1;
-            var cursor = index;
-            while (cursor < text.Length)
-            {
-                var next = text.IndexOf('<', cursor);
-                if (next < 0 || !TryReadTag(text, next, out var nestedTag))
-                    break;
-                if (nestedTag.Name.Equals("ref", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!nestedTag.IsClosing)
-                        throw new InvalidDataException("Nested Wikipedia ref elements are not supported.");
-                    closeStart = next;
-                    index = nestedTag.EndExclusive;
-                    break;
-                }
-                cursor = nestedTag.EndExclusive;
-            }
-            if (closeStart < 0)
-                throw new InvalidDataException("Unclosed Wikipedia ref element.");
+            index = tag.IsSelfClosing ? tag.EndExclusive : SkipReferenceBody(text, tag.EndExclusive);
         }
         return result.ToString();
+    }
+
+    private static int SkipReferenceBody(string text, int cursor)
+    {
+        while (cursor < text.Length)
+        {
+            var next = text.IndexOf('<', cursor);
+            if (next < 0 || !TryReadTag(text, next, out var tag))
+                break;
+            if (tag.Name.Equals("ref", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!tag.IsClosing)
+                    throw new InvalidDataException("Nested Wikipedia ref elements are not supported.");
+                return tag.EndExclusive;
+            }
+            cursor = tag.EndExclusive;
+        }
+        throw new InvalidDataException("Unclosed Wikipedia ref element.");
     }
 
     private static string ConvertInternalLinks(string text)
@@ -248,32 +244,36 @@ public static class WikipediaTextNormaliserV1
             var end = text.IndexOf('\n', start);
             if (end < 0)
                 end = text.Length;
-            var line = text.AsSpan(start, end - start);
-            var left = 0;
-            while (left < line.Length && char.IsWhiteSpace(line[left]) && line[left] != '\n') left++;
-            var right = line.Length;
-            while (right > left && char.IsWhiteSpace(line[right - 1]) && line[right - 1] != '\n') right--;
-            var trimmed = line[left..right];
-            var opening = 0;
-            while (opening < trimmed.Length && trimmed[opening] == '=') opening++;
-            var closing = 0;
-            while (closing < trimmed.Length - opening && trimmed[trimmed.Length - closing - 1] == '=') closing++;
-            if (opening >= 2 && opening == closing)
-            {
-                result.Append(line[..left]);
-                result.Append(trimmed[opening..^closing]);
-                result.Append(line[right..]);
-            }
-            else
-            {
-                result.Append(line);
-            }
+            AppendHeadingText(result, text.AsSpan(start, end - start));
             if (end == text.Length)
                 break;
             result.Append('\n');
             start = end + 1;
         }
         return result.ToString();
+    }
+
+    private static void AppendHeadingText(StringBuilder result, ReadOnlySpan<char> line)
+    {
+        var left = 0;
+        while (left < line.Length && char.IsWhiteSpace(line[left])) left++;
+        var right = line.Length;
+        while (right > left && char.IsWhiteSpace(line[right - 1])) right--;
+        var trimmed = line[left..right];
+        var opening = 0;
+        while (opening < trimmed.Length && trimmed[opening] == '=') opening++;
+        var closing = 0;
+        while (closing < trimmed.Length - opening && trimmed[trimmed.Length - closing - 1] == '=') closing++;
+        if (opening >= 2 && opening == closing)
+        {
+            result.Append(line[..left]);
+            result.Append(trimmed[opening..^closing]);
+            result.Append(line[right..]);
+        }
+        else
+        {
+            result.Append(line);
+        }
     }
 
     private static string NormaliseWhitespace(string text)
@@ -304,6 +304,11 @@ public static class WikipediaTextNormaliserV1
             horizontalSpace = false;
         }
 
+        return TrimLines(cleaned);
+    }
+
+    private static string TrimLines(StringBuilder cleaned)
+    {
         var output = new StringBuilder(cleaned.Length);
         var start = 0;
         while (start <= cleaned.Length)
@@ -334,6 +339,18 @@ public static class WikipediaTextNormaliserV1
         var nameStart = cursor++;
         while (cursor < text.Length && IsTagNameCharacter(text[cursor])) cursor++;
         var name = text[nameStart..cursor];
+        var end = FindTagEnd(text, cursor);
+        if (end < 0)
+            return false;
+
+        var beforeEnd = end - 1;
+        while (beforeEnd >= nameStart && char.IsWhiteSpace(text[beforeEnd])) beforeEnd--;
+        tag = new ParsedTag(name, closing, beforeEnd >= 0 && text[beforeEnd] == '/', end + 1);
+        return true;
+    }
+
+    private static int FindTagEnd(string text, int cursor)
+    {
         char quote = '\0';
         for (; cursor < text.Length; cursor++)
         {
@@ -348,13 +365,10 @@ public static class WikipediaTextNormaliserV1
             }
             else if (current == '>')
             {
-                var beforeEnd = cursor - 1;
-                while (beforeEnd >= nameStart && char.IsWhiteSpace(text[beforeEnd])) beforeEnd--;
-                tag = new ParsedTag(name, closing, beforeEnd >= 0 && text[beforeEnd] == '/', cursor + 1);
-                return true;
+                return cursor;
             }
         }
-        return false;
+        return -1;
     }
 
     private static bool IsTagNameStart(char value) => char.IsAsciiLetter(value);

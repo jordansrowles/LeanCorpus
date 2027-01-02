@@ -11,7 +11,10 @@ public sealed record MmrSelection(ScoreDoc Document, float Relevance, float Maxi
 /// <summary>Bounded Maximum Marginal Relevance final selection.</summary>
 public static class MaximumMarginalRelevance
 {
-    /// <summary>Selects documents by relevance and novelty. Similarity must be finite and symmetric.</summary>
+    /// <summary>
+    /// Selects documents by relevance and novelty. Similarity must be finite and symmetric, and a negative one counts as
+    /// zero. A candidate whose score is not a number is left out.
+    /// </summary>
     public static IReadOnlyList<MmrSelection> Select(IReadOnlyList<ScoreDoc> candidates, int topN,
         float relevanceWeight, Func<int, int, float?> similarity, MissingSimilarityPolicy missingSimilarityPolicy = MissingSimilarityPolicy.TreatAsZero)
     {
@@ -35,7 +38,7 @@ public static class MaximumMarginalRelevance
                 }
                 if (missing && missingSimilarityPolicy == MissingSimilarityPolicy.ExcludeCandidate) continue;
                 float selection = relevanceWeight * remaining[i].Score - (1 - relevanceWeight) * max;
-                if (selection > bestValue || (selection == bestValue && remaining[i].DocId < remaining[best].DocId)) { best = i; bestValue = selection; bestSimilarity = max; }
+                if (selection > bestValue || (selection == bestValue && (best < 0 || remaining[i].DocId < remaining[best].DocId))) { best = i; bestValue = selection; bestSimilarity = max; }
             }
             if (best < 0) break;
             var chosen = remaining[best]; remaining.RemoveAt(best);

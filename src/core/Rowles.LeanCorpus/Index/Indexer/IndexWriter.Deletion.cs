@@ -205,38 +205,57 @@ public sealed partial class IndexWriter
     /// <summary>
     /// Applies the whole queue to every segment and releases it. Caller holds
     /// <see cref="WriteLock"/> and has flushed and published every buffered document, so no
-    /// document admitted before a queued delete remains outside the segment set.
+    /// document admitted before a queued delete remains outside the segment set. After
+    /// <see cref="BeginCut"/> the same holds for the documents and deletes before the cut, and only those are applied.
     /// </summary>
     internal void ApplyAllPendingDeletes()
     {
         Debug.Assert(_writeLock.IsHeldByCurrentThread, "ApplyAllPendingDeletes requires the caller to hold the write lock.");
-        if (_deleteQueue.Count > 0)
+        var deletes = _deletesBeforeCut ?? _deleteQueue;
+        if (deletes.Count > 0)
         {
             DeletionApplier.ApplyPendingDeletions(
-                _deleteQueue, _committedSegments, _segmentDeleteFilters,
+                deletes, _committedSegments, _segmentDeleteFilters,
                 _directory, _commitGeneration, _config.Metrics,
                 _config.CodecCatalog, _config.CompatibilityMode);
-            _deleteQueue.Clear();
+            deletes.Clear();
         }
 
-        // With no delete left to apply, every later one follows every segment document.
-        if (!HasOrderedDeletes)
+        if (_deletesBeforeCut is not null)
+        {
+            _deletesBeforeCut = null;
+            _flushCoordinator.ReleaseLater();
+        }
+
+        // Every delete that is still queued, and every later one, follows every segment document.
+        if (_deletesSincePrepare is not { Count: > 0 })
             _segmentDeleteFilters.Clear();
     }
+
+    /// <summary>The number of queued deletes that <see cref="ApplyAllPendingDeletes"/> would apply.</summary>
+    internal int DeletesToApply => (_deletesBeforeCut ?? _deleteQueue).Count;
+
+    /// <summary>
+    /// Whether deletes were queued after the cut whose deletes <see cref="ApplyAllPendingDeletes"/> has applied. They are
+    /// changes that the commit being written does not have.
+    /// </summary>
+    internal bool HasDeletesAfterCut => _deleteQueue.Count > 0;
 
     /// <summary>
     /// Whether a delete is queued, or was made since a commit was prepared and must be applied again if that commit is
     /// rolled back.
     /// </summary>
-    private bool HasOrderedDeletes => _deleteQueue.Count > 0 || _deletesSincePrepare is { Count: > 0 };
+    private bool HasOrderedDeletes => _deleteQueue.Count > 0 || _deletesBeforeCut is { Count: > 0 }
+        || _deletesSincePrepare is { Count: > 0 };
 
     /// <summary>
-    /// Starts keeping the deletes made after a commit was prepared. Every earlier one has been applied to it.
-    /// Caller holds <see cref="WriteLock"/>.
+    /// Starts keeping the deletes made after a commit was prepared, which are the ones still queued and every later one.
+    /// Every earlier one has been applied to it. Caller holds <see cref="WriteLock"/>.
     /// </summary>
     internal void KeepDeletesSincePrepare()
     {
         _deletesSincePrepare = new PendingDeleteQueue();
+        _deletesSincePrepare.Append(_deleteQueue);
         _segmentDeleteFilters.Clear();
     }
 
@@ -292,7 +311,7 @@ public sealed partial class IndexWriter
 
         foreach (var source in sources)
             _segmentDeleteFilters.Remove(source.SegmentId);
-        if (merged is not null && carried is not null && _deleteQueue.Count > 0)
+        if (merged is not null && carried is not null && HasOrderedDeletes)
             _segmentDeleteFilters.Retain(merged.SegmentId, carried);
     }
 

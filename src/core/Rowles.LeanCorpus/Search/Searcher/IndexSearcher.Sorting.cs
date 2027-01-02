@@ -422,11 +422,9 @@ public sealed partial class IndexSearcher
         SortValueSelector selector)
     {
         int readerOrdinal = FindReaderOrdinal(globalId);
-        if (readerOrdinal >= 0)
-        {
-            if (_readers[readerOrdinal].TryGetInt64SortValue(fieldName, globalId - _docBases[readerOrdinal], selector, out long value))
-                return value;
-        }
+        if (readerOrdinal >= 0
+            && _readers[readerOrdinal].TryGetInt64SortValue(fieldName, globalId - _docBases[readerOrdinal], selector, out long value))
+            return value;
         if (FindStoredSortValue(readerOrdinal, globalId, fieldName) is { } stored
             && long.TryParse(stored, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
             return parsed;

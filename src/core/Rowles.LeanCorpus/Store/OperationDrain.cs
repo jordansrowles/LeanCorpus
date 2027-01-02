@@ -85,7 +85,6 @@ internal sealed class OperationDrain : ILifetimeLeaseOwner
 
         RequestDispose();
         BeforeDisposalAttemptSelectionTestHook?.Invoke();
-        bool waited = false;
         DisposalAttempt? joinedAttempt;
 
         lock (_waitLock)
@@ -96,18 +95,7 @@ internal sealed class OperationDrain : ILifetimeLeaseOwner
             }
             else
             {
-                long waitStartedAt = 0;
-                while (Volatile.Read(ref _state) != DisposeRequested)
-                {
-                    ThrowIfBrowserWaitRequired();
-                    if (!waited)
-                        waitStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
-                    waited = true;
-                    Monitor.Wait(_waitLock);
-                }
-                if (waited)
-                    Diagnostics.StoreTelemetry.RecordDrainWait(waitStartedAt);
-
+                bool waited = WaitForOperationsUnderLock();
                 if (_disposalSucceeded)
                     return null;
 
@@ -131,6 +119,23 @@ internal sealed class OperationDrain : ILifetimeLeaseOwner
         BeforeDisposalAttemptWaitTestHook?.Invoke();
         joinedAttempt.WaitForCompletion();
         return null;
+    }
+
+    private bool WaitForOperationsUnderLock()
+    {
+        bool waited = false;
+        long waitStartedAt = 0;
+        while (Volatile.Read(ref _state) != DisposeRequested)
+        {
+            ThrowIfBrowserWaitRequired();
+            if (!waited)
+                waitStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+            waited = true;
+            Monitor.Wait(_waitLock);
+        }
+        if (waited)
+            Diagnostics.StoreTelemetry.RecordDrainWait(waitStartedAt);
+        return waited;
     }
 
     internal void CompleteDisposalSuccessfully(DisposalAttempt attempt)

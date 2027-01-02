@@ -52,55 +52,7 @@ internal sealed class LeanCorpusDocumentMapper(ILogger<LeanCorpusDocumentMapper>
 
             foreach (var group in documentIndex.Entries.GroupBy(entry => entry.Name, StringComparer.Ordinal))
             {
-                ValidateFieldName(group.Key);
-                var entries = group.ToArray();
-                var first = entries[0];
-                bool keyword = first.Type == DocumentIndex.Types.Text && first.Options.HasFlag(DocumentIndexOptions.Keyword);
-                bool stored = first.Options.HasFlag(DocumentIndexOptions.Store);
-                if (entries.Any(entry => entry.Type != first.Type
-                    || (first.Type == DocumentIndex.Types.Text && entry.Options.HasFlag(DocumentIndexOptions.Keyword) != keyword)
-                    || entry.Options.HasFlag(DocumentIndexOptions.Store) != stored))
-                {
-                    throw new InvalidDataException($"Orchard field '{group.Key}' has conflicting type or options within one document.");
-                }
-
-                var values = entries.SelectMany(ExpandValues).ToArray();
-                int? dimensions = first.Type == DocumentIndex.Types.Vector
-                    ? GetVectorDimensions(values, first.Dimensions, group.Key, nextFields.GetValueOrDefault(group.Key)?.Dimensions)
-                    : null;
-                var candidate = CreateSchema(group.Key, first.Type, keyword, stored, values.Length > 1, dimensions,
-                    current.Metadata.DefaultAnalyser);
-                if (nextFields.TryGetValue(group.Key, out var established))
-                {
-                    if (!Compatible(established, candidate))
-                        throw new InvalidDataException($"Orchard field '{group.Key}' conflicts with its persisted LeanCorpus schema.");
-                    if (established.Dimensions is null && candidate.Dimensions is not null)
-                        nextFields[group.Key] = established with { Dimensions = candidate.Dimensions };
-                    if (!established.MultiValued && candidate.MultiValued)
-                        nextFields[group.Key] = nextFields[group.Key] with { MultiValued = true };
-                }
-                else
-                {
-                    nextFields.Add(group.Key, candidate);
-                }
-
-                if (first.Type == DocumentIndex.Types.Complex)
-                {
-                    logger.LogDebug("LeanCorpus does not index Orchard Complex field {FieldName}.", group.Key);
-                    continue;
-                }
-
-                foreach (object? value in values)
-                {
-                    if (value is null)
-                    {
-                        document.Add(new StringField(group.Key + NullSuffix, "true", stored: false, boost: 1, storeDocValues: false,
-                            indexOptions: FieldIndexOptions.DocsOnly));
-                        continue;
-                    }
-
-                    document.Add(MapValue(group.Key, value, first, keyword, stored));
-                }
+                MapField(document, group, current, nextFields);
             }
 
             mapped.Add(document);
@@ -111,6 +63,66 @@ internal sealed class LeanCorpusDocumentMapper(ILogger<LeanCorpusDocumentMapper>
             Fields = nextFields,
             Metadata = current.Metadata,
         });
+    }
+
+    private void MapField(LeanDocument document, IGrouping<string, DocumentIndex.DocumentIndexEntry> group,
+        LeanCorpusSchemaManifest current, Dictionary<string, LeanCorpusFieldSchema> nextFields)
+    {
+        ValidateFieldName(group.Key);
+        var entries = group.ToArray();
+        var first = entries[0];
+        bool keyword = first.Type == DocumentIndex.Types.Text && first.Options.HasFlag(DocumentIndexOptions.Keyword);
+        bool stored = first.Options.HasFlag(DocumentIndexOptions.Store);
+        if (entries.Any(entry => entry.Type != first.Type
+            || (first.Type == DocumentIndex.Types.Text && entry.Options.HasFlag(DocumentIndexOptions.Keyword) != keyword)
+            || entry.Options.HasFlag(DocumentIndexOptions.Store) != stored))
+        {
+            throw new InvalidDataException($"Orchard field '{group.Key}' has conflicting type or options within one document.");
+        }
+
+        var values = entries.SelectMany(ExpandValues).ToArray();
+        int? dimensions = first.Type == DocumentIndex.Types.Vector
+            ? GetVectorDimensions(values, first.Dimensions, group.Key, nextFields.GetValueOrDefault(group.Key)?.Dimensions)
+            : null;
+        var candidate = CreateSchema(group.Key, first.Type, keyword, stored, values.Length > 1, dimensions,
+            current.Metadata.DefaultAnalyser);
+        MergeSchema(nextFields, group.Key, candidate);
+
+        if (first.Type == DocumentIndex.Types.Complex)
+        {
+            logger.LogDebug("LeanCorpus does not index Orchard Complex field {FieldName}.", group.Key);
+            return;
+        }
+
+        foreach (object? value in values)
+        {
+            if (value is null)
+            {
+                document.Add(new StringField(group.Key + NullSuffix, "true", stored: false, boost: 1, storeDocValues: false,
+                    indexOptions: FieldIndexOptions.DocsOnly));
+                continue;
+            }
+
+            document.Add(MapValue(group.Key, value, first, keyword, stored));
+        }
+    }
+
+    private static void MergeSchema(Dictionary<string, LeanCorpusFieldSchema> nextFields, string name,
+        LeanCorpusFieldSchema candidate)
+    {
+        if (nextFields.TryGetValue(name, out var established))
+        {
+            if (!Compatible(established, candidate))
+                throw new InvalidDataException($"Orchard field '{name}' conflicts with its persisted LeanCorpus schema.");
+            if (established.Dimensions is null && candidate.Dimensions is not null)
+                nextFields[name] = established with { Dimensions = candidate.Dimensions };
+            if (!established.MultiValued && candidate.MultiValued)
+                nextFields[name] = nextFields[name] with { MultiValued = true };
+        }
+        else
+        {
+            nextFields.Add(name, candidate);
+        }
     }
 
     private static void ValidateFieldName(string name)

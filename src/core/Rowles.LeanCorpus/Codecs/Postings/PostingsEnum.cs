@@ -33,6 +33,9 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
     // Where the positions of the first document begin, or 0 without positions. The positions of a document are found
     // by skipping those of the documents before it, and only when a caller asks for them.
     private readonly long _positionsStart;
+
+    /// <summary>Whether the term was written with positions, and they can be read here.</summary>
+    internal readonly bool HasPositions => _positionsStart != 0;
     private readonly byte* _posBasePtr;
 
     // Prevents the IndexInput from being disposed/GC'd while this PostingsEnum holds a raw pointer
@@ -105,8 +108,9 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
                 return -1;
             try
             {
-                return _lazyMode ? _blockEnum.DocId
-                    : (_index >= 0 && _index < _count ? _docIds![_index] : -1);
+                if (_lazyMode)
+                    return _blockEnum.DocId;
+                return _index >= 0 && _index < _count ? _docIds![_index] : -1;
             }
             finally
             {
@@ -123,8 +127,9 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
                 return 1;
             try
             {
-                return _lazyMode ? (_blockEnum.IsExhausted ? 1 : _blockEnum.Freq)
-                    : (_index >= 0 && _index < _count && _freqs is not null ? _freqs[_index] : 1);
+                if (_lazyMode)
+                    return _blockEnum.IsExhausted ? 1 : _blockEnum.Freq;
+                return _index >= 0 && _index < _count && _freqs is not null ? _freqs[_index] : 1;
             }
             finally
             {
@@ -354,13 +359,54 @@ public unsafe partial struct PostingsEnum : IDisposable // NOSONAR: S6640, reads
         return false;
     }
 
+    /// <summary>
+    /// The documents that can be read at once, from the current one on. There must be a current document.
+    /// The same rules hold as for <see cref="MoveNextUnchecked"/>.
+    /// </summary>
+    /// <param name="docIds">The documents, in rising order.</param>
+    /// <param name="frequencies">Their frequencies, or empty if every one is 1.</param>
+    /// <param name="frequencyOffset">What to add to each frequency.</param>
+    internal readonly void GetRunUnchecked(out ReadOnlySpan<int> docIds, out ReadOnlySpan<int> frequencies, out int frequencyOffset)
+    {
+        if (_lazyMode)
+        {
+            _blockEnum.GetRun(out docIds, out frequencies);
+            frequencyOffset = 1;
+            return;
+        }
+
+        docIds = _docIds.AsSpan(_index, _count - _index);
+        frequencies = _freqs is null ? default : _freqs.AsSpan(_index, _count - _index);
+        frequencyOffset = 0;
+    }
+
+    /// <summary>Moves on by fewer documents than <see cref="GetRunUnchecked"/> gave. Positions cannot be read afterwards.</summary>
+    internal void SkipInRunUnchecked(int count)
+    {
+        if (_lazyMode)
+            _blockEnum.SkipInRun(count);
+        else
+            _index += count;
+    }
+
+    /// <summary>Moves to the first document after those that <see cref="GetRunUnchecked"/> gave. Returns false if there is none.</summary>
+    internal bool MoveToNextRunUnchecked()
+    {
+        if (_lazyMode)
+            return _blockEnum.MoveToNextRun();
+        _index = _count;
+        return false;
+    }
+
     public void Reset()
     {
         if (!TryEnterLease())
             return;
         try
         {
-            if (_lazyMode) _blockEnum.Reset(); _index = -1;
+            if (_lazyMode)
+                _blockEnum.Reset();
+            _index = -1;
         }
         finally
         {

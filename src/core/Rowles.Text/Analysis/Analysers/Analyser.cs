@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Rowles.LeanCorpus.Analysis.Filters;
 using Rowles.LeanCorpus.Analysis.Tokenisers;
 
 namespace Rowles.LeanCorpus.Analysis.Analysers;
@@ -17,8 +18,13 @@ namespace Rowles.LeanCorpus.Analysis.Analysers;
 /// analyser per worker with <see cref="IThreadLocalAnalyser.CreateThreadLocalAnalyser"/>.
 /// Tokenisers without an ownership marker remain usable by a single caller but do
 /// not provide a concurrent-use guarantee.
+/// <para>
+/// <see cref="TryNormalise"/> prepares the typed part of a wildcard or range. It changes letters as the
+/// built-in filters do and never stems or removes the word. A custom filter or stemmer takes part by
+/// implementing <see cref="ITermNormaliser"/>. A filter that does not makes the pipeline refuse.
+/// </para>
 /// </remarks>
-public sealed class Analyser : IThreadLocalAnalyser
+public sealed class Analyser : IThreadLocalAnalyser, ITermNormaliser
 {
     [ThreadStatic]
     private static ConditionalWeakTable<Analyser, AnalysisContext>? t_threadContexts;
@@ -123,6 +129,75 @@ public sealed class Analyser : IThreadLocalAnalyser
                 if (reusedContext)
                     t_threadContexts?.Remove(this);
             }
+        }
+    }
+
+    /// <inheritdoc/>
+    public bool TryNormalise(ReadOnlySpan<char> input, out string normalised)
+    {
+        var sink = new SingleTokenSink();
+        _tokeniser.Tokenise(input, sink);
+        bool prepared = sink.IsWholeInput(input.Length);
+        for (int i = 0; prepared && i < _filters.Length; i++)
+            prepared = TryPrepare(_filters[i], sink);
+
+        normalised = prepared && sink.Text.Length > 0 ? sink.Text : string.Empty;
+        return normalised.Length > 0;
+    }
+
+    /// <summary>Applies the part of a filter that changes letters. Returns false when the filter has no such part to offer.</summary>
+    private static bool TryPrepare(ISpanTokenFilter filter, SingleTokenSink sink)
+    {
+        switch (filter)
+        {
+            case ITermNormaliser custom:
+                return sink.TryReplace(custom);
+#pragma warning disable CS0618 // The obsolete accent filter keeps working until it is removed.
+            case LowercaseFilter or AccentFoldingFilter or DecimalDigitFilter or ElisionFilter:
+#pragma warning restore CS0618
+                string text = sink.Text;
+                sink.Reset();
+                filter.Apply(text, 0, text.Length, Token.DefaultType, 1, null, sink);
+                return sink.Count == 1;
+            case StemTokenFilter stem:
+                return stem.Stemmer is not ITermNormaliser letters || sink.TryReplace(letters);
+            case StopWordFilter or KeywordMarkerFilter or KeepWordFilter or LengthFilter or TypeTokenFilter
+                or UniqueTokenFilter or LimitTokenCountFilter or PorterStemmerFilter or HunspellStemFilter:
+                // These remove words or endings and keep the letters.
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Holds one token, and notices when there was more than one.</summary>
+    private sealed class SingleTokenSink : ISpanTokenSink
+    {
+        private int _start;
+        private int _end;
+
+        public int Count { get; private set; }
+
+        public string Text { get; private set; } = string.Empty;
+
+        public bool IsWholeInput(int length) => Count == 1 && _start == 0 && _end == length;
+
+        public void Reset() => Count = 0;
+
+        public bool TryReplace(ITermNormaliser normaliser)
+        {
+            bool replaced = normaliser.TryNormalise(Text, out string text);
+            Text = text;
+            return replaced;
+        }
+
+        public void Add(ReadOnlySpan<char> text, int startOffset, int endOffset, string type = Token.DefaultType, int positionIncrement = 1, byte[]? payload = null)
+        {
+            if (++Count > 1)
+                return;
+            Text = text.ToString();
+            _start = startOffset;
+            _end = endOffset;
         }
     }
 

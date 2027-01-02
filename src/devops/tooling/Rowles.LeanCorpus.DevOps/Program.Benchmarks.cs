@@ -7,22 +7,22 @@ internal static partial class Program
 {
     private static Command BuildBenchmarkCommand(ICommandHandler handler, Option<string?> repository)
     {
-        var suite = new Option<string>("--suite", ["-Suite"])
+        var suite = new Option<string>("--suite", "-Suite")
         {
             Description = "Benchmark suite (default: all).",
             DefaultValueFactory = _ => "all"
         };
-        var strategy = new Option<string>("--strat", ["-Strat"])
+        var strategy = new Option<string>("--strat", "-Strat")
         {
             Description = "Benchmark strategy (default: default).",
             DefaultValueFactory = _ => "default"
         };
-        var framework = new Option<string>("--framework", ["-Framework"])
+        var framework = new Option<string>("--framework", "-Framework")
         {
             Description = "Benchmark target framework (default: net11.0).",
             DefaultValueFactory = _ => "net11.0"
         };
-        var documentCount = new Option<int>("--doc-count", ["-DocCount"])
+        var documentCount = new Option<int>("--doc-count", "-DocCount")
         {
             Description = "Override the strategy document count."
         };
@@ -30,17 +30,17 @@ internal static partial class Program
         {
             Description = "Override the configured aggregate benchmark timeout in minutes."
         };
-        var dataset = new Option<string>("--dataset", ["-Dataset"])
+        var dataset = new Option<string>("--dataset", "-Dataset")
         {
             Description = "Benchmark dataset ID (default: configured in benchmark-datasets.json).",
             DefaultValueFactory = _ => string.Empty
         };
-        var referencePath = new Option<string?>("--reference-path", ["-ReferencePath"])
+        var referencePath = new Option<string?>("--reference-path", "-ReferencePath")
         {
             Description = "Frozen Wikipedia reference directory."
         };
-        var area = new Option<string?>("--area", ["-Area"]);
-        var group = new Option<string?>("--group", ["-Group"]);
+        var area = new Option<string?>("--area", "-Area");
+        var group = new Option<string?>("--group", "-Group");
         var profile = new Option<string?>("--profile") { Description = "Comma-separated DataForge dataset profiles from the semantic case manifest." };
         var selectedCase = new Option<string?>("--case") { Description = "Comma-separated semantic case-family IDs from benchmark-cases.json." };
         var engine = new Option<string?>("--engine") { Description = "Comma-separated engine IDs from the semantic case manifest." };
@@ -50,20 +50,20 @@ internal static partial class Program
             Description = "Maximum number of manifest cases in a bounded selection (default: 16, maximum: 64).",
             DefaultValueFactory = _ => 16
         };
-        var sourceCommit = new Option<string?>("--source-commit", ["-SourceCommit"]);
-        var sourceRef = new Option<string?>("--source-ref", ["-SourceRef"]);
-        var sourceManifest = new Option<string?>("--source-manifest", ["-SourceManifest"]);
-        var controlled = new Option<bool>("--controlled", ["-Controlled"]);
-        var corpusOnly = new Option<bool>("--corpus-only", ["-CorpusOnly"]);
-        var gcDump = new Option<bool>("--gc-dump", ["-GcDump"]);
-        var prepareData = new Option<bool>("--prepare-data", ["-PrepareData"]);
-        var bookCount = new Option<int>("--book-count", ["-BookCount"])
+        var sourceCommit = new Option<string?>("--source-commit", "-SourceCommit");
+        var sourceRef = new Option<string?>("--source-ref", "-SourceRef");
+        var sourceManifest = new Option<string?>("--source-manifest", "-SourceManifest");
+        var controlled = new Option<bool>("--controlled", "-Controlled");
+        var corpusOnly = new Option<bool>("--corpus-only", "-CorpusOnly");
+        var gcDump = new Option<bool>("--gc-dump", "-GcDump");
+        var prepareData = new Option<bool>("--prepare-data", "-PrepareData");
+        var bookCount = new Option<int>("--book-count", "-BookCount")
         {
             Description = "Gutenberg book count for data preparation (default: 200).",
             DefaultValueFactory = _ => 200
         };
-        var dry = new Option<bool>("--dry", ["-Dry"]);
-        var list = new Option<bool>("--list", ["-List"]);
+        var dry = new Option<bool>("--dry", "-Dry");
+        var list = new Option<bool>("--list", "-List");
         var arguments = new Argument<string[]>("arguments")
         {
             Description = "BenchmarkDotNet arguments following --.",

@@ -153,27 +153,7 @@ internal static class BenchmarkVectorQuality
             throw new InvalidOperationException($"{context} requires four distinct, named held-out queries.");
 
         foreach (VectorQueryQualityResult result in results)
-        {
-            if (result.Measurements is null)
-                throw new InvalidOperationException($"{context} query {result.QueryId} has no quality measurements.");
-            int[] topKs = result.Measurements.Select(static measurement => measurement.TopK)
-                .Order().ToArray();
-            if (!topKs.SequenceEqual([1, 10, 100]))
-                throw new InvalidOperationException(
-                    $"{context} query {result.QueryId} must contain exactly recall@1, recall@10 and recall@100 measurements.");
-            foreach (VectorQualityMeasurement measurement in result.Measurements)
-            {
-                if (!double.IsFinite(measurement.RecallAtK)
-                    || measurement.RecallAtK < 0d || measurement.RecallAtK > 1d
-                    || measurement.ReturnedCount != measurement.TopK
-                    || measurement.RecallHits < 0 || measurement.RecallHits > measurement.TopK
-                    || Math.Abs(measurement.RecallAtK - (double)measurement.RecallHits / measurement.TopK) > 1e-12)
-                {
-                    throw new InvalidOperationException(
-                        $"{context} query {result.QueryId} has an invalid recall@{measurement.TopK} measurement.");
-                }
-            }
-        }
+            ValidateHeldOutMeasurements(result, context);
 
         double meanRecallAt1 = MeanRecall(results, 1);
         double meanRecallAt10 = MeanRecall(results, 10);
@@ -198,6 +178,29 @@ internal static class BenchmarkVectorQuality
             if (recall + 1e-12 < floor)
                 failedChecks.Add($"{check}={recall.ToString("F6", System.Globalization.CultureInfo.InvariantCulture)} "
                     + $"is below the predeclared {floor.ToString("F6", System.Globalization.CultureInfo.InvariantCulture)} floor");
+        }
+    }
+
+    private static void ValidateHeldOutMeasurements(VectorQueryQualityResult result, string context)
+    {
+        if (result.Measurements is null)
+            throw new InvalidOperationException($"{context} query {result.QueryId} has no quality measurements.");
+        int[] topKs = result.Measurements.Select(static measurement => measurement.TopK)
+            .Order().ToArray();
+        if (!topKs.SequenceEqual([1, 10, 100]))
+            throw new InvalidOperationException(
+                $"{context} query {result.QueryId} must contain exactly recall@1, recall@10 and recall@100 measurements.");
+        foreach (VectorQualityMeasurement measurement in result.Measurements)
+        {
+            if (!double.IsFinite(measurement.RecallAtK)
+                || measurement.RecallAtK < 0d || measurement.RecallAtK > 1d
+                || measurement.ReturnedCount != measurement.TopK
+                || measurement.RecallHits < 0 || measurement.RecallHits > measurement.TopK
+                || Math.Abs(measurement.RecallAtK - (double)measurement.RecallHits / measurement.TopK) > 1e-12)
+            {
+                throw new InvalidOperationException(
+                    $"{context} query {result.QueryId} has an invalid recall@{measurement.TopK} measurement.");
+            }
         }
     }
 

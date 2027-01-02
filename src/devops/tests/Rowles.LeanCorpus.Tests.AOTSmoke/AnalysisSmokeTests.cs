@@ -1,4 +1,5 @@
-﻿using Rowles.LeanCorpus.Linq;
+﻿#pragma warning disable CS0618 // The obsolete accent filter is tested until it is removed.
+using Rowles.LeanCorpus.Linq;
 using System.Linq;
 using Xunit;
 using Rowles.LeanCorpus.Analysis;
@@ -572,6 +573,19 @@ public class AnalysisSmokeTests
     }
 
     [Fact]
+    public void TextFolding_UsesItsOwnTables()
+    {
+        Assert.Equal("Cafe λογοσ Strasse", TextFolding.General.Fold("Café λόγος Straße"));
+        Assert.Equal("cafe", TextFolding.General.Fold("cafe\u0301"));
+        Assert.Equal("ガス कुल", TextFolding.General.Fold("ｶﾞｽ कुल"));
+        Assert.Equal("Muller", TextFolding.German.Fold("Mueller"));
+        Assert.Equal("ano año", TextFolding.General.Fold("año") + " " + TextFolding.Spanish.Fold("año"));
+        var sink = new CapturingTokenSink();
+        new TextFoldingFilter().Apply("İstanbul", 0, 8, Token.DefaultType, 1, null, sink);
+        Assert.Equal("Istanbul", sink.Words);
+    }
+
+    [Fact]
     public void AccentFoldingFilter()
     {
         var af = new AccentFoldingFilter();
@@ -607,6 +621,15 @@ public class AnalysisSmokeTests
             (new DutchStemmer(), "lichamelijke", "lichamelijk"),
             (new RussianStemmer(), "вселенная", "вселен"),
             (new ArabicStemmer(), "الكتاب", "كتاب"),
+            (new GreekStemmer(), "άνθρωποι", "ανθρωπ"),
+            (new CzechStemmer(), "knihami", "knih"),
+            (new PolishStemmer(), "domów", "dom"),
+            (new HungarianStemmer(), "könyveket", "könyv"),
+            (new RomanianStemmer(), "oraşului", "oraș"),
+            (new SwedishStemmer(), "flickorna", "flick"),
+            (new DanishStemmer(), "drengene", "dreng"),
+            (new NorwegianStemmer(), "guttene", "gutt"),
+            (new FinnishStemmer(), "talossa", "talo"),
         ];
         var buffer = new char[64];
         foreach (var (stemmer, word, stem) in cases)
@@ -708,7 +731,7 @@ public class AnalysisSmokeTests
     [Fact]
     public void AnalyserFactory_CreatesAllSupportedLanguages()
     {
-        Assert.Equal("ar de en es fr it ja km ko lo my nl pt ru sk th zh", string.Join(' ', AnalyserFactory.SupportedLanguages.Order(StringComparer.Ordinal)));
+        Assert.Equal("ar cs da de el en es fi fr hu it ja km ko lo my nl no pl pt ro ru sk sv th zh", string.Join(' ', AnalyserFactory.SupportedLanguages.Order(StringComparer.Ordinal)));
         foreach (var lang in AnalyserFactory.SupportedLanguages)
         {
             try

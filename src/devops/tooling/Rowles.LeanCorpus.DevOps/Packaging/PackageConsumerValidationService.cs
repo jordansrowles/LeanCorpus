@@ -217,9 +217,12 @@ internal sealed class PackageConsumerValidationService(
         }
 
         var outcome = status == "passed" ? OutcomeKind.Success : failureOutcome ?? OutcomeKind.CommandFailure;
-        var message = status == "passed"
-            ? $"Package consumer acceptance evidence: {acceptancePath}"
-            : status == "cancelled" ? "Package consumer validation was cancelled." : "Package consumer validation failed.";
+        var message = status switch
+        {
+            "passed" => $"Package consumer acceptance evidence: {acceptancePath}",
+            "cancelled" => "Package consumer validation was cancelled.",
+            _ => "Package consumer validation failed."
+        };
         return new PackageConsumerValidationResult(new CommandResult(outcome, message, Details: failure), manifest.RunId, runDirectory, acceptancePath, manifest);
     }
 

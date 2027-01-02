@@ -246,8 +246,15 @@ public sealed class IndexFormatInspectorTests : IClassFixture<TestDirectoryFixtu
 
     [Fact]
     public void Inspect_Deep_InvokesFamilyValidationCoordinator()
+        => CheckFamilyValidation(duplicate: false);
+
+    [Fact]
+    public void Inspect_Deep_ReleasesBothInputsWhenFormatIsDuplicated()
+        => CheckFamilyValidation(duplicate: true);
+
+    private void CheckFamilyValidation(bool duplicate)
     {
-        using var directory = CreateIndex("format_family_validation");
+        using var directory = CreateIndex($"format_family_validation_{duplicate}");
         string segmentId = IndexFormatInspector.Inspect(directory).SegmentIds.Single();
         const string familyId = "example.family-validation";
         const string formatId = "example.family-validation.data";
@@ -275,11 +282,16 @@ public sealed class IndexFormatInspectorTests : IClassFixture<TestDirectoryFixtu
             .AddBuiltIns()
             .Add(new CodecFamilyDescriptor(familyId, "Family validation", [descriptor], validationCoordinator: coordinator))
             .Build();
+        string original = Path.Combine(directory.DirectoryPath, segmentId + ".family-custom");
         CodecFileWriter.WriteAtomically(
-            Path.Combine(directory.DirectoryPath, segmentId + ".family-custom"),
+            original,
             descriptor,
             durable: false,
             body => body.WriteByte(7));
+
+        string copy = Path.Combine(directory.DirectoryPath, segmentId + ".second.family-custom");
+        if (duplicate)
+            File.Copy(original, copy);
 
         var inventory = IndexFormatInspector.Inspect(directory, new IndexFormatInspectionOptions
         {
@@ -287,9 +299,11 @@ public sealed class IndexFormatInspectorTests : IClassFixture<TestDirectoryFixtu
             IncludeChecksums = true,
         });
 
-        Assert.Equal(1, coordinator.InvocationCount);
+        Assert.Equal(duplicate ? 0 : 1, coordinator.InvocationCount);
         Assert.Contains(inventory.Issues, issue =>
             issue.Code == IndexCheckIssueCodes.CodecSemanticValidationFailure && issue.SegmentId == segmentId);
+        using var first = File.Open(original, FileMode.Open, FileAccess.Read, FileShare.None);
+        using var second = duplicate ? File.Open(copy, FileMode.Open, FileAccess.Read, FileShare.None) : null;
     }
 
     [Fact]

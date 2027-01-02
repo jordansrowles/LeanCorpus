@@ -30,7 +30,6 @@ public class BKDTreeBenchmarks
     public double RangeWidth { get; set; } = 0.1;
 
     private string _indexPath = string.Empty;
-    private MMapDirectory? _directory;
     private LeanIndexSearcher? _searcher;
 
     [GlobalSetup]
@@ -38,9 +37,9 @@ public class BKDTreeBenchmarks
     {
         _indexPath = Path.Combine(BenchmarkHelpers.TempRoot, $"lc-bkd-bench-{Guid.NewGuid():N}");
         IODirectory.CreateDirectory(_indexPath);
-        _directory = new MMapDirectory(_indexPath);
+        var directory = new MMapDirectory(_indexPath);
 
-        using var writer = new IndexWriter(_directory, new IndexWriterConfig
+        using var writer = new IndexWriter(directory, new IndexWriterConfig
         {
             MaxBufferedDocs = PointCount,
             RamBufferSizeMB = 256
@@ -55,7 +54,7 @@ public class BKDTreeBenchmarks
             writer.AddDocument(doc);
         }
         writer.Commit();
-        _searcher = new LeanIndexSearcher(_directory);
+        _searcher = new LeanIndexSearcher(directory);
     }
 
     [GlobalCleanup]

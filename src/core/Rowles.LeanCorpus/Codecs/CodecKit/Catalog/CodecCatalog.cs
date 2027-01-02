@@ -20,6 +20,9 @@ public sealed class CodecCatalog
     private readonly ReadOnlyCollection<CodecFileDescriptor> _files;
     private readonly ReadOnlyCollection<IFieldCompressionCodec> _compressionCodecs;
 
+    // What the names of temporary files end with. There are only a few, and hardly any other file has one of them.
+    private readonly string[] _temporaryEndings;
+
     internal CodecCatalog(
         CodecFamilyDescriptor[] families,
         CodecFileDescriptor[] files,
@@ -28,6 +31,10 @@ public sealed class CodecCatalog
         _families = Array.AsReadOnly(families);
         _files = Array.AsReadOnly(files);
         _compressionCodecs = Array.AsReadOnly(compressionCodecs);
+        _temporaryEndings = files.SelectMany(static file => file.TemporaryFileMatchers)
+            .Select(static matcher => matcher.Ending)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
         _familiesById = families.ToDictionary(static family => family.FamilyId, StringComparer.Ordinal);
         _filesById = files.ToDictionary(static file => file.FormatId, StringComparer.Ordinal);
         _compressionCodecsByPolicy = compressionCodecs.ToDictionary(static codec => codec.PolicyByte);
@@ -148,6 +155,10 @@ public sealed class CodecCatalog
     public bool TryMatchTemporaryFile(string fileName, out CodecFileDescriptor? file)
     {
         ArgumentNullException.ThrowIfNull(fileName);
+        file = null;
+        if (!HasTemporaryEnding(fileName))
+            return false;
+
         foreach (var candidate in _files)
         {
             foreach (var matcher in candidate.TemporaryFileMatchers)
@@ -160,7 +171,16 @@ public sealed class CodecCatalog
             }
         }
 
-        file = null;
+        return false;
+    }
+
+    private bool HasTemporaryEnding(string fileName)
+    {
+        foreach (string ending in _temporaryEndings)
+        {
+            if (fileName.EndsWith(ending, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
         return false;
     }
 }

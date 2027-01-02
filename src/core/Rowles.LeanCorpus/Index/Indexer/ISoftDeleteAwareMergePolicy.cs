@@ -100,9 +100,33 @@ internal static class MergePolicySelection
         double softDeleteRetentionSeconds)
     {
         if (policy is not ISoftDeleteAwareMergePolicy aware)
-            return policy.FindMerges(segments, protectedSegmentIds);
+            return Usable(policy.FindMerges(segments, protectedSegmentIds), segments, protectedSegmentIds);
 
         long cutoff = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - (long)(softDeleteRetentionSeconds * 1000);
         return aware.FindMerges(segments, protectedSegmentIds, cutoff);
+    }
+
+    /// <summary>
+    /// Returns the caller's own segments that an application's policy selected. Segments that are repeated, unknown or
+    /// protected are left out: with them, a merge could rewrite a single segment for ever, or keep its sources.
+    /// </summary>
+    private static List<SegmentInfo> Usable(
+        IReadOnlyList<SegmentInfo> selected,
+        IReadOnlyList<SegmentInfo> segments,
+        IReadOnlySet<string> protectedSegmentIds)
+    {
+        var usable = new List<SegmentInfo>(selected.Count);
+        if (selected.Count == 0)
+            return usable;
+
+        var waiting = segments
+            .Where(segment => !protectedSegmentIds.Contains(segment.SegmentId))
+            .ToDictionary(static segment => segment.SegmentId, StringComparer.Ordinal);
+        foreach (var segment in selected)
+        {
+            if (waiting.Remove(segment.SegmentId, out var own))
+                usable.Add(own);
+        }
+        return usable;
     }
 }

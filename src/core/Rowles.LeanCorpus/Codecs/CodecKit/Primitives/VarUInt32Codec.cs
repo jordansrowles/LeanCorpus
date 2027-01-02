@@ -18,8 +18,6 @@ internal sealed class VarUInt32Codec : ICodec<uint>
         uint result = 0;
         int shift = 0;
         int bytesRead = 0;
-        // Track the last byte for non-canonical detection
-        int lastSignificantByteIndex = -1;
 
         while (true)
         {
@@ -31,35 +29,21 @@ internal sealed class VarUInt32Codec : ICodec<uint>
 
             bytesRead++;
 
-            if (bytesRead == MaxBytes)
+            // 5th byte: only lower 4 bits are valid for uint32
+            if (bytesRead == MaxBytes && b > 0x0F)
             {
-                // 5th byte: only lower 4 bits are valid for uint32
-                if (b > 0x0F)
-                {
-                    context.Rewind(ref reader, checkpoint);
-                    throw new CodecValidationException(
-                        CodecErrorCode.Overflow, offset, context.CurrentPath,
-                        $"VarUInt32 overflow at offset {offset}: 5th byte 0x{b:X2} exceeds 4-bit limit.");
-                }
+                context.Rewind(ref reader, checkpoint);
+                throw new CodecValidationException(
+                    CodecErrorCode.Overflow, offset, context.CurrentPath,
+                    $"VarUInt32 overflow at offset {offset}: 5th byte 0x{b:X2} exceeds 4-bit limit.");
             }
 
             result |= (uint)(b & 0x7F) << shift;
-
-            if ((b & 0x7F) != 0)
-                lastSignificantByteIndex = bytesRead;
 
             if ((b & 0x80) == 0)
                 break;
 
             shift += 7;
-
-            if (bytesRead >= MaxBytes)
-            {
-                context.Rewind(ref reader, checkpoint);
-                throw new CodecValidationException(
-                    CodecErrorCode.Overflow, offset, context.CurrentPath,
-                    $"VarUInt32 overflow at offset {offset}: exceeded {MaxBytes} bytes.");
-            }
         }
 
         if (bytesRead > 1 && context.Options.RejectNonCanonicalVarInts)

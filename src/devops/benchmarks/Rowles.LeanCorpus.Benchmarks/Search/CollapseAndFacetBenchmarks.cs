@@ -60,12 +60,10 @@ public class CollapseAndFacetBenchmarks
     public int DocumentCount { get; set; }
 
     private string _leanIndexPath = string.Empty;
-    private LeanMMapDirectory? _leanDirectory;
     private LeanIndexSearcher? _leanSearcher;
     private TermQuery? _leanQuery;
     private LeanMatchAllDocsQuery? _leanMatchAllQuery;
     private CollapseField? _leanCollapse;
-    private FacetRequest? _leanLowCardinalityFacet;
     private FacetRequest? _leanHighCardinalityFacet;
     private FacetRequest? _leanHighCardinalityOffsetFacet;
     private FacetRequest? _leanMissingFacet;
@@ -91,13 +89,13 @@ public class CollapseAndFacetBenchmarks
         _leanQuery = new TermQuery(FieldBody, QueryTerm);
         _leanMatchAllQuery = new LeanMatchAllDocsQuery();
         _leanCollapse = new CollapseField(FieldCategory);
-        _leanLowCardinalityFacet = new FacetRequest(FieldCategory, limit: FacetPageSize);
+        var leanLowCardinalityFacet = new FacetRequest(FieldCategory, limit: FacetPageSize);
         _leanHighCardinalityFacet = new FacetRequest(FieldHighCardinality, limit: FacetPageSize);
         _leanHighCardinalityOffsetFacet = new FacetRequest(FieldHighCardinality, offset: FacetOffset, limit: FacetPageSize);
         _leanMissingFacet = new FacetRequest(FieldHighCardinality, limit: FacetPageSize, includeMissing: true);
         _leanMultiDimensionFacets =
         [
-            _leanLowCardinalityFacet,
+            leanLowCardinalityFacet,
             new FacetRequest(FieldRegion, limit: FacetPageSize),
             new FacetRequest(FieldTopic, limit: FacetPageSize)
         ];
@@ -351,9 +349,9 @@ public class CollapseAndFacetBenchmarks
     {
         _leanIndexPath = Path.Combine(BenchmarkHelpers.TempRoot, $"leancorpus-bench-collapse-{Guid.NewGuid():N}");
         IODirectory.CreateDirectory(_leanIndexPath);
-        _leanDirectory = new LeanMMapDirectory(_leanIndexPath);
+        var leanDirectory = new LeanMMapDirectory(_leanIndexPath);
         using var writer = new Rowles.LeanCorpus.Index.Indexer.IndexWriter(
-            _leanDirectory,
+            leanDirectory,
             new Rowles.LeanCorpus.Index.Indexer.IndexWriterConfig { MaxBufferedDocs = 10_000, RamBufferSizeMB = 256 });
         foreach (var (i, id, category, body) in EnumerateDocuments(documents))
         {
@@ -369,8 +367,8 @@ public class CollapseAndFacetBenchmarks
             writer.AddDocument(doc);
         }
         writer.Commit();
-        _leanSearcher = new LeanIndexSearcher(_leanDirectory);
-        BenchmarkFixtureEvidence.RecordLeanCorpus(TopologyFixture, _leanDirectory!, _leanSearcher);
+        _leanSearcher = new LeanIndexSearcher(leanDirectory);
+        BenchmarkFixtureEvidence.RecordLeanCorpus(TopologyFixture, leanDirectory, _leanSearcher);
     }
 
     private static IEnumerable<(int Index, string Id, string Category, string Body)> EnumerateDocuments(string[] documents)

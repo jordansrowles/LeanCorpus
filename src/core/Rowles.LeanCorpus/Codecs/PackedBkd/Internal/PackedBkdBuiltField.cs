@@ -11,7 +11,6 @@ internal sealed class PackedBkdBuiltField : IDisposable
     private readonly long[]? _leafOffsets;
     private readonly long _metadataBytes;
     private readonly long _leafCapacityBytes;
-    private readonly long _boundsBytes;
     private int _nextLeaf;
     private int _disposed;
 
@@ -37,12 +36,12 @@ internal sealed class PackedBkdBuiltField : IDisposable
         WorkMax = AllocateBytes(config.IndexedBytesLength);
         BoundsMinimum = AllocateBytes(checked((maximumTreeDepth + 1) * config.IndexedBytesLength));
         BoundsMaximum = AllocateBytes(checked((maximumTreeDepth + 1) * config.IndexedBytesLength));
-        _boundsBytes = checked((long)BoundsMinimum.LongLength + BoundsMaximum.LongLength);
+        long boundsBytes = checked(BoundsMinimum.LongLength + BoundsMaximum.LongLength);
         _metadataBytes = checked(
-            (long)RootMin.LongLength + RootMax.LongLength
+            RootMin.LongLength + RootMax.LongLength
             + SplitDimensions.LongLength + SplitValues.LongLength
             + WorkMin.LongLength + WorkMax.LongLength
-            + _boundsBytes);
+            + boundsBytes);
 
         if (useLeafFile)
         {
@@ -57,7 +56,7 @@ internal sealed class PackedBkdBuiltField : IDisposable
             tracker.Reserve(capacity);
             _leafData = new MemoryStream(capacity);
             _leafOffsets = AllocateLongs(checked(leafCount + 1));
-            _metadataBytes = checked(_metadataBytes + (long)_leafOffsets.LongLength * sizeof(long));
+            _metadataBytes = checked(_metadataBytes + _leafOffsets.LongLength * sizeof(long));
         }
     }
 

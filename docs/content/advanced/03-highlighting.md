@@ -6,7 +6,7 @@ Extract a snippet from stored text with matching terms wrapped in tags.
 
 | Highlighter | Method | When |
 |---|---|---|
-| `Highlighter` | Looks for the query terms in the stored text, as whole words | General purpose; no term vectors needed |
+| `Highlighter` | Looks for the query terms in the stored text, or analyses the text when you pass an analyser | General purpose; no term vectors needed |
 | `PostingsHighlighter` | Uses term vector character offsets | Fast; needs term vectors with offsets |
 | `TermVectorHighlighter` | Uses term vector offsets with phrase position constraints | Phrase-aware; needs term vectors with positions and offsets |
 | `HybridHighlighter` | Cascading: tries `TermVectorHighlighter` first, falls back to `Highlighter` | Best of both; automatic selection |
@@ -28,7 +28,24 @@ string snippet = hl.GetBestFragment(
     maxSnippetLength: 200);
 ```
 
-It compares text, ignoring case, and does not analyse it. For a prefix, wildcard or fuzzy query it marks every whole word that the query finds. A stemmed term such as `run` is not found in `running`: use term vectors for such fields.
+Without an analyser it compares text, ignoring case. For a prefix, wildcard or fuzzy query it marks every whole word that the query finds.
+
+### Fields with a stemmer
+
+On such a field the query holds a stem, such as `run`, and the text has `running`. Pass the analyser of the field, and the highlighter marks each word whose analysed form the query finds:
+
+```csharp
+IAnalyser analyser = AnalyserFactory.Create("en");
+var hl = new Highlighter("<mark>", "</mark>", analyser);
+
+Query q = new QueryParser("body", analyser).Parse("running");
+string snippet = hl.GetBestFragment("She was running late for the run", q);
+// She was <mark>running</mark> late for the <mark>run</mark>
+```
+
+Languages without spaces between words, such as Chinese and Thai, need the analyser too.
+
+The whole text is analysed for every snippet, which takes longer: for 3,000 characters of English, roughly 0.4 ms instead of 0.05 ms on one computer. For long texts, term vectors with offsets are faster. One highlighter can be used by several threads: it copies the analyser when it needs to, and an analyser that cannot be copied is used by one thread at a time.
 
 ## HybridHighlighter (automatic)
 
@@ -59,7 +76,7 @@ document.Add(new TextField("body", text, stored: true, boost: 1,
     indexOptions: FieldIndexOptions.DocsAndFreqsAndPositionsAndOffsets));
 ```
 
-Without offsets it does the same as `Highlighter`.
+Without offsets it does the same as `Highlighter`. Pass the analyser of the field as the third argument, here or to `HybridHighlighter`, so that stemmed words are marked then too.
 
 A word of a phrase is marked only where the whole phrase matches, with the phrase's slop. A search for
 `"red apple"` marks neither `apple red` nor a `red` elsewhere in the text. A term that the query also

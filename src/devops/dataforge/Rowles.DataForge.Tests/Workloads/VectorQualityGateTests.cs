@@ -87,6 +87,19 @@ public sealed class VectorQualityGateTests
         ];
 
         BenchmarkVectorQuality.RequireHeldOutGroup(results, "held-out test");
+
+        var first = results[0];
+        foreach (var invalid in new[]
+        {
+            first with { QueryId = results[1].QueryId },
+            first with { Measurements = null! },
+            first with { Measurements = first.Measurements[..2] },
+            first with { Measurements = [CreateMeasurement(1, 2), .. first.Measurements[1..]] }
+        })
+        {
+            results[0] = invalid;
+            Assert.Throws<InvalidOperationException>(() => BenchmarkVectorQuality.EvaluateHeldOutGroup(results, "held-out test"));
+        }
     }
 
     private static VectorQueryQualityResult CreateQueryResult(int queryIndex, int topOneHits, int topTenHits, int topHundredHits)

@@ -85,9 +85,13 @@ public sealed class DataForgeQualificationPlanTests
         steps[testIndex] = steps[testIndex] with { Framework = "net9.0" };
         steps[benchmarkIndex] = steps[benchmarkIndex] with { Suite = "query-misspelled" };
 
+        var wikipediaIndex = Array.FindIndex(steps, static step => step.Group == "wikipedia-benchmarks");
+        steps[wikipediaIndex] = steps[wikipediaIndex] with { Strategy = "missing-strategy", Arguments = [] };
         var failures = new DataForgeQualificationPlan(steps).Validate(configuration, checkout.RepositoryRoot);
 
         Assert.Contains(failures, failure => failure.Contains("net9.0", StringComparison.Ordinal));
+        Assert.Contains(failures, failure => failure.Contains("unknown strategy 'missing-strategy'", StringComparison.Ordinal));
+        Assert.Contains(failures, failure => failure.Contains("missing its frozen Wikipedia reference path", StringComparison.Ordinal));
         Assert.Contains(failures, failure => failure.Contains("query-misspelled", StringComparison.Ordinal));
     }
 }

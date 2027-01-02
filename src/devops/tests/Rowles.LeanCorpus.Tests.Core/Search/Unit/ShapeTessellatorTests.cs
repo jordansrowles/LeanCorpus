@@ -111,6 +111,14 @@ public sealed class ShapeTessellatorTests
             [[new XYPoint(0, 2), new XYPoint(2, 2), new XYPoint(2, 4), new XYPoint(0, 4)]]));
     }
 
+    [Fact(DisplayName = "A rectangle below the ring area threshold is rejected as a shell")]
+    public void PrepareXY_RejectsTinyRectangleShell()
+    {
+        var rectangle = new XYRectangle(0, 0, 0.0000001f, 0.0000001f);
+
+        Assert.Throws<ArgumentException>("shell", () => ShapeTessellator.PrepareXY(rectangle, 0));
+    }
+
     [Fact(DisplayName = "Shape tessellation removes quantised collinear vertices deterministically")]
     public void PrepareXY_CollinearShellVerticesProduceStablePrimitives()
     {

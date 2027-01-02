@@ -25,7 +25,7 @@ public static class NumericAggregator
     /// <param name="requests">Aggregation requests to compute.</param>
     /// <param name="readers">Segment readers.</param>
     /// <param name="docBases">Per-segment document base offsets.</param>
-    /// <param name="totalDocCount">Total number of documents across all segments.</param>
+    /// <param name="totalDocCount">Not used.</param>
     public static AggregationResult[] Aggregate(
         ReadOnlySpan<int> matchingDocs,
         AggregationRequest[] requests,
@@ -33,7 +33,7 @@ public static class NumericAggregator
         int[] docBases,
         int totalDocCount)
     {
-        return AggregateCore(matchingDocs, requests, readers, docBases, totalDocCount);
+        return AggregateCore(matchingDocs, requests, readers, docBases);
     }
 
     /// <summary>
@@ -41,11 +41,11 @@ public static class NumericAggregator
     /// Avoids the intermediate <see cref="HashSet{T}"/> and <c>int[]</c> allocation
     /// that the <c>ReadOnlySpan&lt;int&gt;</c> overload requires callers to build.
     /// </summary>
-    /// <param name="matchingDocs">ScoreDocs from the search — doc IDs are extracted in-place.</param>
+    /// <param name="matchingDocs">ScoreDocs from the search. Doc IDs are extracted in place.</param>
     /// <param name="requests">Aggregation requests to compute.</param>
     /// <param name="readers">Segment readers.</param>
     /// <param name="docBases">Per-segment document base offsets.</param>
-    /// <param name="totalDocCount">Total number of documents across all segments.</param>
+    /// <param name="totalDocCount">Not used.</param>
     public static AggregationResult[] Aggregate(
         ReadOnlySpan<ScoreDoc> matchingDocs,
         AggregationRequest[] requests,
@@ -59,15 +59,20 @@ public static class NumericAggregator
         {
             // Fall back to heap allocation only for very large result sets.
             var rented = System.Buffers.ArrayPool<int>.Shared.Rent(matchingDocs.Length);
-            var heapSpan = rented.AsSpan(0, matchingDocs.Length);
-            ExtractDocIds(matchingDocs, heapSpan);
-            var result = AggregateCore(heapSpan, requests, readers, docBases, totalDocCount);
-            System.Buffers.ArrayPool<int>.Shared.Return(rented);
-            return result;
+            try
+            {
+                var heapSpan = rented.AsSpan(0, matchingDocs.Length);
+                ExtractDocIds(matchingDocs, heapSpan);
+                return AggregateCore(heapSpan, requests, readers, docBases);
+            }
+            finally
+            {
+                System.Buffers.ArrayPool<int>.Shared.Return(rented);
+            }
         }
 
         ExtractDocIds(matchingDocs, docIds);
-        return AggregateCore(docIds, requests, readers, docBases, totalDocCount);
+        return AggregateCore(docIds, requests, readers, docBases);
     }
 
     private static void ExtractDocIds(ReadOnlySpan<ScoreDoc> scoreDocs, Span<int> docIds)
@@ -80,8 +85,7 @@ public static class NumericAggregator
         ReadOnlySpan<int> matchingDocs,
         AggregationRequest[] requests,
         IReadOnlyList<Index.Segment.SegmentReader> readers,
-        int[] docBases,
-        int totalDocCount)
+        int[] docBases)
     {
         var states = new INumericAggregationState[requests.Length];
 

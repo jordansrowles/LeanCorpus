@@ -62,6 +62,11 @@ public sealed class ManifestTests
             Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest() with { ArtefactSha256 = hash }));
         }
 
+        Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest() with { Seed = null }));
+        Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest() with { ProfileId = new string('é', 65) }));
+        Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest(dependencies: [new DataForgeDependencyVersion("name", " ")])));
+        Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest(parameters: [new DataForgeParameter("key", new string('é', 513))])));
+
         const long largestRecord = 4_194_305;
         foreach (long bytes in new[] { 0, -1, 2 * largestRecord + 1 })
             Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.Validate(CreateManifest() with { RecordCount = 2, LogicalByteCount = bytes }));
@@ -144,6 +149,13 @@ public sealed class ManifestTests
             if (File.Exists(path))
                 File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void A_source_kind_that_does_not_exist_is_refused()
+    {
+        var manifest = CreateImportedManifest() with { SourceKind = (DataForgeSourceKind)7 };
+        Assert.Contains("source kind 7", Assert.Throws<InvalidDataException>(() => DataForgeManifestCodec.ToCanonicalBytes(manifest)).Message);
     }
 
     [Fact]

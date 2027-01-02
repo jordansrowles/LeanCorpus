@@ -10,6 +10,63 @@ Read the release changelog before upgrading a deployed index.
 
 Use [CodecKit migrations](../contributors/codeckit/03-migrations.md) for binary-format work and [Changelog](../changelog/index.md) for release notes: [LeanCorpus 4.0.0](<../changelog/engine/4.0.0 - 2026-11-26.md>) and, for standalone analysis, [Rowles.Text 2.0.0](<../changelog/text/2.0.0 - 2026-11-26.md>).
 
+## Upgrading from 4.4 to 4.5
+
+LeanCorpus 4.5 reads and writes indexes from 4.0 to 4.4 without a migration.
+
+Index these fields again:
+
+- Korean text that uses the default `ko` analyser. It now splits Chinese
+  characters that directly follow another word. The writer refuses to add
+  documents to an index with the earlier version, because the same text would
+  give other words. `AcceptAnalysisIdentityChanges` keeps the old words instead.
+  The `LeanCorpus.Korean` pack has not changed.
+- Fields with an analyser of your own that uses `CJKBigramTokeniser`, if the
+  text has Chinese characters directly after a Korean or Latin word. The writer
+  cannot warn about this one.
+- Fields that you want to move to one of the new analysers: Greek, Czech,
+  Polish, Hungarian, Romanian, Swedish, Danish, Norwegian and Finnish.
+
+Some calls behave differently:
+
+- `Highlighter` and `HybridHighlighter` use the analyser that you pass. Before,
+  they ignored it. They mark the words that match, also on a field with a
+  stemmer, and take longer. Pass no analyser to keep the old snippets.
+- `SearchStreaming`, `SearchAsync` and `Search` with `SearchOptions` throw for a
+  wrong argument when they are called, not when the first result is read.
+- When the operating system cannot force a commit to disk, the writer stops and
+  refuses more changes. Open a new writer, which starts from the last commit.
+- `SlowQueryLog` and `SearchAnalytics` record only the type of a
+  `BlockJoinQuery` or of a query class of your own. Set `IncludeQueryText` to
+  record what was searched for. That text can hold personal data.
+
+`LeanCorpus.OrchardCore.Search` works only with the LeanCorpus version it names.
+Stay on 4.4.0 until there is a preview for 4.5.
+
+### Preparing for 5.0
+
+The compiler warns about everything below, with the replacement in the message:
+
+| Removed in 5.0 | Use instead |
+|---|---|
+| `AccentFoldingFilter` | `new TextFoldingFilter(TextFolding.AccentsOnly)`, which gives the same terms |
+| `Uax29UrlEmailTokeniser` | `UrlEmailTokeniser` |
+| `ChineseLexicon` | `AnalyserFactory.UseLexicon` with the `LeanCorpus.Chinese` package |
+| `new BooleanQuery()` and `BooleanQuery.Add` | `BooleanQuery.Builder` |
+| `IndexWriter.AddDocumentLockFree` | `AddDocument` |
+| `IndexWriter.InitialiseDwptPool` | `IndexWriterConfig.IndexingConcurrency` |
+| `SegmentMerger` constructors with `skipInterval`, and `DefaultSkipInterval` | The constructors without it |
+| `PostingsSkipInterval`, `AnalyserInternCacheSize` and `TrackSequenceNumbers` | Nothing. Remove the setting |
+| `NextSequenceNumber`, and the sequence numbers of a segment | Nothing |
+
+Two changes have no warning, because their replacements exist only in 5.0:
+
+- `StringDocValues`, and the `docValues` and `storeDocValues` arguments of the
+  field constructors. In 5.0 the schema decides which fields can be sorted and
+  counted.
+- Overrides of `QueryParser.AnalyseMultiTerm` and `AnalyseRangeBound`. In 5.0
+  they also take the name of the field.
+
 ## Upgrading from 4.3 to 4.4
 
 LeanCorpus 4.4 reads and writes indexes from 4.0 to 4.3 without a migration.

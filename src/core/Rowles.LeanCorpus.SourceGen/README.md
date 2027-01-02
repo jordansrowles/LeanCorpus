@@ -12,7 +12,7 @@
 Install the core package and generator:
 
 ```bash
-dotnet add package LeanCorpus --version 4.4.0
+dotnet add package LeanCorpus --version 4.5.0
 dotnet add package LeanCorpus.SourceGen --version 1.2.0
 ```
 

@@ -116,7 +116,6 @@ internal static class HnswReader
         catch
         {
             body?.Dispose();
-            input.Dispose();
             throw;
         }
     }

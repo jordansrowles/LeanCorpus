@@ -62,15 +62,28 @@ public sealed class PathTreeTokeniser : IShareableSpanTokeniser
         if (rented is not null) System.Buffers.ArrayPool<char>.Shared.Return(rented);
     }
 
-    static bool HasUpper(ReadOnlySpan<char> t) { for (int i = 0; i < t.Length; i++) if (t[i] is >= 'A' and <= 'Z') return true; return false; }
+    static bool HasUpper(ReadOnlySpan<char> text)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] is >= 'A' and <= 'Z')
+                return true;
+        }
+        return false;
+    }
 
     static int ConsumeRoot(ReadOnlySpan<char> input, out ReadOnlySpan<char> root)
     {
         // UNC: \\server\share
         if (input.Length >= 2 && IsSep(input[0]) && IsSep(input[1]))
         {
-            int i = 2; while (i < input.Length && !IsSep(input[i])) i++; if (i < input.Length) i++;
-            while (i < input.Length && !IsSep(input[i])) i++;
+            int i = 2;
+            while (i < input.Length && !IsSep(input[i]))
+                i++;
+            if (i < input.Length)
+                i++;
+            while (i < input.Length && !IsSep(input[i]))
+                i++;
             root = input[..i]; return i;
         }
         // Scheme URI

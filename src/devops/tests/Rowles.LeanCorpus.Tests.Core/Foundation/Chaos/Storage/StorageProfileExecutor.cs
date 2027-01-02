@@ -49,7 +49,7 @@ internal static class StorageProfileExecutor
             if (profile == StorageProfile.LowDisk)
                 Assert.Equal(scenario.Budget, new FileInfo(path).Length);
             else if (profile == StorageProfile.Durability)
-                Assert.Throws<IOException>(() => PlatformFileSystem.SyncFile(path));
+                Assert.Throws<DiskSyncException>(() => PlatformFileSystem.SyncFile(path));
             else if (profile == StorageProfile.Hostile)
             {
                 Assert.Equal(1, File.ReadAllBytes(path).Sum(value => value));

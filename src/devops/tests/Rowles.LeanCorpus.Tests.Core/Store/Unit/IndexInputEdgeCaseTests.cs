@@ -413,7 +413,8 @@ public sealed class IndexInputEdgeCaseTests : IDisposable
     {
         var path = WriteBytes([]);
         using var input = new IndexInput(path);
-        input.Prefetch(); // length == 0 → early return
+        input.Prefetch();
+        Assert.Throws<EndOfStreamException>(() => input.ReadByte());
     }
 
     [Fact(DisplayName = "IndexInput: Prefetch On Non-Empty File Does Not Throw")]
@@ -421,7 +422,9 @@ public sealed class IndexInputEdgeCaseTests : IDisposable
     {
         var path = WriteBytes([0x01, 0x02, 0x03, 0x04]);
         using var input = new IndexInput(path);
-        input.Prefetch(); // exercises the OS-specific path
+        input.Seek(2);
+        input.Prefetch();
+        Assert.Equal(3, input.ReadByte());
     }
 
     private static byte[] EncodeVarInt(int value)

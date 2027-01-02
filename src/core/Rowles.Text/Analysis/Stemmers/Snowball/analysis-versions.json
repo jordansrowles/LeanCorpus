@@ -8,10 +8,10 @@
       "stemmer": "Snowball english (Porter2)",
       "algorithm": "english",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "ca0c544ceb891e26f01fdee62e0cc6206d079e2573bf721fad6e38c29a337efa",
+      "codeSha256": "21a31068e51b1ab9621c43a69dafe88a492c52312b58fdb8e3ce2d9ccc626b95",
       "fingerprint": "d375109ed10eb029534f694fdaf8e01fa5297443c47af48887bc1fcd4ee0cee1",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
     },
     {
       "code": "fr",
@@ -20,10 +20,10 @@
       "stemmer": "Snowball french",
       "algorithm": "french",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "8b489d946c1eb417fed2e445d82392ed7212e50c027ee5d498783bf9ee4e0e55",
+      "codeSha256": "c057b471955bcc9e3f1a32181040e7fef28a64ac448610e7fe9de95d9f2346ce",
       "fingerprint": "f39ab85e7bfeae71de9ef0be5da6c0aad468a8d64280a749b79325b625a5a835",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
     },
     {
       "code": "de",
@@ -32,10 +32,10 @@
       "stemmer": "Snowball german",
       "algorithm": "german",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "599a251224f25e5641b3eab0f746887e882257a861039ad967a1d767f08481a5",
+      "codeSha256": "ba2265cbfc5b9e16b97c4c13905b6ff6817c79ed1c3b64df4863dbd176605ff6",
       "fingerprint": "ea231b8c5c89744cc50a73473718bab4e8f1d317064087ba177248762a51035c",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
     },
     {
       "code": "es",
@@ -44,10 +44,10 @@
       "stemmer": "Snowball spanish",
       "algorithm": "spanish",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "5a799bee0c156381b4dd413edc1c1a2848c49ed434226e00482910388606c3a9",
+      "codeSha256": "f8e1dd4a4ac7aa9ca2832a5aa0c52aebe858fb16236649ee2e6b64abf4da0160",
       "fingerprint": "46d48bf53bf8a9097694d8d6b2b328d7e1dc11a2b6da404efb7f159d026bd7f9",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
     },
     {
       "code": "it",
@@ -56,10 +56,10 @@
       "stemmer": "Snowball italian",
       "algorithm": "italian",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "ef32048a081a6762fac0005d8ab14f08230fd310ea7e22b7389c9d9941a4d4ce",
+      "codeSha256": "558df8007616198c8fb67f59fb4cb2733173326724fe3c525ce93c34d9fe1bb1",
       "fingerprint": "4abd8bca5c8c4dc355e276275196da522a63c96aff1788ee416bba266c62db9d",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
     },
     {
       "code": "pt",
@@ -68,10 +68,10 @@
       "stemmer": "Snowball portuguese",
       "algorithm": "portuguese",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "2144f5a1156e79f373f0c649470b90e44942239c29b9f14f7b8942604afbb03c",
+      "codeSha256": "a6059ce155fc5b7666f78b0280ef1a8332f49a65059470d45db396eff3cb39e5",
       "fingerprint": "76f31ad42c62e98ceb71071cb2f3ab803a20559a2a2c2eabb2a9e79f4aa62bd8",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
     },
     {
       "code": "nl",
@@ -80,10 +80,10 @@
       "stemmer": "Snowball dutch (Kraaij-Pohlmann)",
       "algorithm": "dutch",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "ad2b8164c62f327ffa1410c10f74b09198a5d0c6fb031f876a21e331546da9d7",
+      "codeSha256": "c5175139e28d4070594a6ca9905afc07345a44584a04d497edf48069ed90bc8f",
       "fingerprint": "ac7e6efa42fac87402409e1481efab41043d549d3a044241213712e4444786db",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
     },
     {
       "code": "ru",
@@ -92,10 +92,10 @@
       "stemmer": "Snowball russian",
       "algorithm": "russian",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "bb51149330b0edbbe5575a7c73c5600652b2a9400c3cb92b6f10c1b6ce3ceace",
+      "codeSha256": "0d5b02e33bdc906fa266c3a756bb4ba308d0841429d6b23ee5cc14108aafcecb",
       "fingerprint": "505f6d848c3d056ad316699ccbbc2c34a22f53e0df68d112453b4bdbc36677e9",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
     },
     {
       "code": "ar",
@@ -104,10 +104,118 @@
       "stemmer": "Snowball arabic",
       "algorithm": "arabic",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "825e2e049208d7f521161b10919c75218ed79f9b4098675297c6a1ccb5ff4820",
+      "codeSha256": "b2faa784517579e9655b08667ad6fde586892f230a49acfa9f19325f571f2535",
       "fingerprint": "41e0121f893d2a2bae88de8255d05ef07589a5c0b9f0e66f8c57e39e7335d75f",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged"
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
+    },
+    {
+      "code": "el",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball greek, after general text folding; a word whose stem would be empty is kept",
+      "algorithm": "greek",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "b6e99b1d448fa30546401ec28f9f4dd20cf36f5467226455b3b200235eff4693",
+      "fingerprint": "690270dd3fba4ccbc016f9cb4d12bb22e4305c03094371cda67ec0c9ad2c38b1",
+      "fingerprintVersion": "3.2.0",
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
+    },
+    {
+      "code": "cs",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball czech, then general text folding",
+      "algorithm": "czech",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "452578305f9e327ea152ce1c85318c02e6a2971773f965010e5db2d08e0191b2",
+      "fingerprint": "70b40f7890f3835ccaa816d59d0a9886b9a26eb941199b6a21a43409afb08f4e",
+      "fingerprintVersion": "3.2.0",
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
+    },
+    {
+      "code": "pl",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball polish, then general text folding",
+      "algorithm": "polish",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "b50360ec5c9c73c2ca4cd85faed5f0ed421aaf5a752d660b1afef86b62cb595d",
+      "fingerprint": "25479bdc41feaed6c6eaee9de84a82309722a19e0a5c47d5a5d41f4cd9eb3159",
+      "fingerprintVersion": "3.2.0",
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
+    },
+    {
+      "code": "hu",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball hungarian, then general text folding",
+      "algorithm": "hungarian",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "e1c59542eceb3a631d78b3fa71e7d98fab05116b9cd42ce3617b9f49f917ba50",
+      "fingerprint": "cf75fe0070490ad374b4786ae4cd80fb9e9c41a7748a3e94e81b760081a11599",
+      "fingerprintVersion": "3.2.0",
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
+    },
+    {
+      "code": "ro",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball romanian, then general text folding",
+      "algorithm": "romanian",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "991eb2763381e6e5fe6cfb572e179d7b68f2288f2413ea4706ea84f968396efb",
+      "fingerprint": "e1d747e6d34d98924e04a83c97f5a8719585f4c9f1cb38c51b37a2cc013de0b1",
+      "fingerprintVersion": "3.2.0",
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
+    },
+    {
+      "code": "sv",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball swedish",
+      "algorithm": "swedish",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "0edaf83d6767374547ea77e3f960a40182016b208210fc7776b18696d412ea1e",
+      "fingerprint": "51ceaa43cde4ed70ba0e828219057dba0c66f5d9373601783eb7a08aae00077f",
+      "fingerprintVersion": "3.2.0",
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
+    },
+    {
+      "code": "da",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball danish",
+      "algorithm": "danish",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "8b2aa5d43da7fe249b80fde9c2cbc8f085709a5b19f96338c07dd10593a05ddf",
+      "fingerprint": "b6ca3a754c878a25302aaeca6a6f3f7638adbefbe6f3366cd1a303defaa51bb0",
+      "fingerprintVersion": "3.2.0",
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
+    },
+    {
+      "code": "no",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball norwegian",
+      "algorithm": "norwegian",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "c8dcaddacf5a71f316cd0e3df61e1539fedc575cf6a2164f688565b9f91e557d",
+      "fingerprint": "9c9b354314bd896ecf7b84d706c6f71b25ee3bf2c4d5a1f9952d4c69621b18a6",
+      "fingerprintVersion": "3.2.0",
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
+    },
+    {
+      "code": "fi",
+      "line": "snowball",
+      "version": "3.2.0",
+      "stemmer": "Snowball finnish",
+      "algorithm": "finnish",
+      "compiledSnowballVersion": "3.2.0",
+      "codeSha256": "e34294b9094509874cd71b4bdfd1081b8d215e03ccff93aad0b8f6700ff5df2f",
+      "fingerprint": "5816c7a9a711809cad936dc7977c046903c50e3921b45d56c557259cf9336331",
+      "fingerprintVersion": "3.2.0",
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged"
     },
     {
       "code": "sk",
@@ -136,10 +244,10 @@
     {
       "code": "ko",
       "line": "rowles",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "stemmer": "none (CJK bigram tokeniser)",
-      "fingerprint": "cfbdd0e58812c9de27e9c3e074f78f344131c9aefe511fdff98f86f5eb038c27",
-      "fingerprintVersion": "0.3.0"
+      "fingerprint": "e5c3d13e3847b6e6c6b7f37d5cd9ed911e8532d6192c8cd4279dbc565940ffc6",
+      "fingerprintVersion": "0.4.0"
     },
     {
       "code": "th",
@@ -196,7 +304,7 @@
       "line": "rowles",
       "version": "0.1.0",
       "stemmer": "none (lattice segmentation with decomposition over a registered mecab-ko-dic codec)",
-      "fingerprint": "e39717c15d00a53556d6923aeeadea04c8faafe44b0f8e4e79a71699811ef2f5",
+      "fingerprint": "f621267ae51b628329fa6c58b3209f52ec0eeae91e6c6245996b09dad1b75686",
       "fingerprintVersion": "0.1.0",
       "kind": "lexicon"
     },
@@ -252,12 +360,12 @@
       "stemmer": "Snowball english (Porter2) via StemmedAnalyser, without a keyword marker",
       "algorithm": "english",
       "compiledSnowballVersion": "3.2.0",
-      "codeSha256": "ca0c544ceb891e26f01fdee62e0cc6206d079e2573bf721fad6e38c29a337efa",
+      "codeSha256": "21a31068e51b1ab9621c43a69dafe88a492c52312b58fdb8e3ce2d9ccc626b95",
       "fingerprint": "d375109ed10eb029534f694fdaf8e01fa5297443c47af48887bc1fcd4ee0cee1",
       "fingerprintVersion": "3.2.0",
-      "equivalenceNote": "codeSha256 now also covers the shared Snowball runtime; the generated code and the output are unchanged",
+      "equivalenceNote": "Faster table and letter group lookups and remembered stems in the shared runtime; the generated code and the output are unchanged",
       "kind": "analyser"
     }
   ],
-  "fingerprintCorpusSha256": "99e576ae450a67f8cfc4cae299484e8f6725421a9549cae8231362c1504a1c03"
+  "fingerprintCorpusSha256": "1d29f5fa965d4394ab19c7090ea474f65596f8934bf8bfd6bb544ef498919e4c"
 }

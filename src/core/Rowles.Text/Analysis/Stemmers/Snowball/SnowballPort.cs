@@ -12,6 +12,15 @@ internal enum SnowballAlgorithm
     Dutch,
     Russian,
     Arabic,
+    Greek,
+    Czech,
+    Polish,
+    Hungarian,
+    Romanian,
+    Swedish,
+    Danish,
+    Norwegian,
+    Finnish,
 }
 
 /// <summary>
@@ -39,9 +48,7 @@ internal static class SnowballPort
         var runtime = Acquire(algorithm, out bool shared);
         try
         {
-            runtime.Load(word);
-            runtime.Run();
-            var result = runtime.Result;
+            var result = runtime.StemOf(word);
             if (result.Length > output.Length)
                 return -1;
             result.CopyTo(output);
@@ -62,9 +69,7 @@ internal static class SnowballPort
         var runtime = Acquire(algorithm, out bool shared);
         try
         {
-            runtime.Load(word);
-            runtime.Run();
-            var result = runtime.Result;
+            var result = runtime.StemOf(word);
             return result.SequenceEqual(word) ? word : new string(result);
         }
         finally
@@ -101,6 +106,15 @@ internal static class SnowballPort
         SnowballAlgorithm.Dutch => new DutchSnowballAlgorithm(),
         SnowballAlgorithm.Russian => new RussianSnowballAlgorithm(),
         SnowballAlgorithm.Arabic => new ArabicSnowballAlgorithm(),
+        SnowballAlgorithm.Greek => new GreekSnowballAlgorithm(),
+        SnowballAlgorithm.Czech => new CzechSnowballAlgorithm(),
+        SnowballAlgorithm.Polish => new PolishSnowballAlgorithm(),
+        SnowballAlgorithm.Hungarian => new HungarianSnowballAlgorithm(),
+        SnowballAlgorithm.Romanian => new RomanianSnowballAlgorithm(),
+        SnowballAlgorithm.Swedish => new SwedishSnowballAlgorithm(),
+        SnowballAlgorithm.Danish => new DanishSnowballAlgorithm(),
+        SnowballAlgorithm.Norwegian => new NorwegianSnowballAlgorithm(),
+        SnowballAlgorithm.Finnish => new FinnishSnowballAlgorithm(),
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm), algorithm, "Unknown Snowball algorithm."),
     };
 }

@@ -187,9 +187,9 @@ public sealed partial class RoaringBitmap
     {
         // Stored as alternating pairs: start0, length0, start1, length1, ...
         // Each run represents [start, start + length] inclusive
-        private ushort[] _runs;
-        private int _numRuns;
-        private int _cardinality;
+        private readonly ushort[] _runs;
+        private readonly int _numRuns;
+        private readonly int _cardinality;
 
         private RunContainer(ushort[] runs, int numRuns, int cardinality)
         {
@@ -284,7 +284,7 @@ public sealed partial class RoaringBitmap
                 }
             }
             runData[runIdx++] = start;
-            runData[runIdx++] = length;
+            runData[runIdx] = length;
 
             return new RunContainer(runData, runs, sorted.Length);
         }

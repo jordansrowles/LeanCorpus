@@ -39,7 +39,6 @@ public class RegexpQueryBenchmarks
     private static int s_singleSegmentDocCount;
     private static string s_singleSegmentLeanPath = string.Empty;
     private static string s_singleSegmentLucenePath = string.Empty;
-    private static LeanMMapDirectory? s_singleSegmentLeanDirectory;
     private static LeanIndexSearcher? s_singleSegmentLeanSearcher;
     private static LuceneMMapDirectory? s_singleSegmentLuceneDirectory;
     private static DirectoryReader? s_singleSegmentLuceneReader;
@@ -124,9 +123,9 @@ public class RegexpQueryBenchmarks
             var documents = BenchmarkData.BuildDocuments(documentCount);
 
             s_singleSegmentLeanPath = BenchmarkHelpers.CreateTempDirectory("leancorpus-bench-regexp-ss");
-            s_singleSegmentLeanDirectory = new LeanMMapDirectory(s_singleSegmentLeanPath);
+            var singleSegmentLeanDirectory = new LeanMMapDirectory(s_singleSegmentLeanPath);
             using (var writer = new Rowles.LeanCorpus.Index.Indexer.IndexWriter(
-                s_singleSegmentLeanDirectory,
+                singleSegmentLeanDirectory,
                 new Rowles.LeanCorpus.Index.Indexer.IndexWriterConfig { MaxBufferedDocs = 10_000, RamBufferSizeMB = 256 }))
             {
                 for (int i = 0; i < documents.Length; i++)
@@ -140,7 +139,7 @@ public class RegexpQueryBenchmarks
                 writer.ForceMerge(1);
                 writer.Commit();
             }
-            s_singleSegmentLeanSearcher = new LeanIndexSearcher(s_singleSegmentLeanDirectory);
+            s_singleSegmentLeanSearcher = new LeanIndexSearcher(singleSegmentLeanDirectory);
 
             s_singleSegmentLucenePath = BenchmarkHelpers.CreateTempDirectory("lucenenet-bench-regexp-ss");
             s_singleSegmentLuceneDirectory = new LuceneMMapDirectory(new DirectoryInfo(s_singleSegmentLucenePath));
@@ -167,7 +166,7 @@ public class RegexpQueryBenchmarks
             s_singleSegmentLuceneSearcher = new LuceneIndexSearcher(s_singleSegmentLuceneReader) { Similarity = similarity };
 
             string fixture = string.Concat("regexp-single-segment-", documentCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            var lean = BenchmarkFixtureEvidence.RecordLeanCorpus(fixture, s_singleSegmentLeanDirectory, s_singleSegmentLeanSearcher);
+            var lean = BenchmarkFixtureEvidence.RecordLeanCorpus(fixture, singleSegmentLeanDirectory, s_singleSegmentLeanSearcher);
             var lucene = BenchmarkFixtureEvidence.RecordLucene(fixture, s_singleSegmentLuceneDirectory, s_singleSegmentLuceneReader);
             if (lean.SegmentCount != 1 || lucene.SegmentCount != 1)
                 throw new InvalidOperationException(string.Create(System.Globalization.CultureInfo.InvariantCulture,

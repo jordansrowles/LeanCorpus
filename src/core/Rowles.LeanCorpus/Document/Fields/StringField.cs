@@ -35,6 +35,7 @@ public sealed class StringField : IField
     /// Whether to populate DocValues (sorted, sorted-set, binary) for this field.
     /// Defaults to <c>true</c>. Set to <c>false</c> to reduce indexing overhead when
     /// faceting, collapsing, or binary DocValues retrieval is not required.
+    /// In 5.0 the schema decides this, with the usage of the field mapping.
     /// </param>
     /// <param name="indexOptions">
     /// Controls which postings data is written to the inverted index.
@@ -61,7 +62,7 @@ public sealed class StringField : IField
     /// <param name="value">The exact string value to index. Must not be null.</param>
     /// <param name="stored">Whether the value should be persisted in stored fields.</param>
     /// <param name="boost">Index-time boost applied to scoring queries.</param>
-    /// <param name="docValues">The DocValues representations to write.</param>
+    /// <param name="docValues">The DocValues representations to write. In 5.0 the schema decides this, with the usage of the field mapping.</param>
     /// <param name="indexOptions">Controls which postings data is written.</param>
     public StringField(string name, string value, bool stored, float boost, StringDocValues docValues,
         FieldIndexOptions indexOptions = FieldIndexOptions.DocsAndFreqs)

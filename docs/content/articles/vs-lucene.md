@@ -66,7 +66,7 @@ matters.
 | Simple analyser | ✔   `SimpleAnalyser` | ✔ | ✔ | Lucene: `SimpleAnalyzer`; letter-only and lowercase |
 | Keyword analyser | ✔   `KeywordAnalyser` | ✔ | ✔ | Lucene: `KeywordAnalyzer`; single-token passthrough |
 | Stemmed analyser | ✔   `StemmerAnalyser` / `StemmedAnalyser` | ◐ | ◐ | `StemmerAnalyser` wraps any `ISpanStemmer`; `StemmedAnalyser` is the English Porter2 pipeline. Lucene composes an `Analyzer` with stemming filters. |
-| Language analyser (per-language pipelines) | ✔   `LanguageAnalyser` / `AnalyserFactory` | ✔ | ✔ | Lucene language-specific `Analyzer` implementations; EN, FR, DE, ES, IT, PT, NL, RU, AR, SK, ZH, JA, KO, TH, LO, MY, KM |
+| Language analyser (per-language pipelines) | ✔   `LanguageAnalyser` / `AnalyserFactory` | ✔ | ✔ | Lucene language-specific `Analyzer` implementations; EN, FR, DE, ES, IT, PT, NL, RU, AR, EL, CS, PL, HU, RO, SV, DA, NO, FI, SK, ZH, JA, KO, TH, LO, MY, KM |
 | Optional language packs | ✔   `LeanCorpus.Chinese`, `.Japanese`, `.Korean`, `.SouthEastAsian` / `AnalyserFactory.UseLexicon` | ◐ | ◐ | Data-only lexicon packages registered explicitly; the pack identity becomes part of the analysis identity. Lucene ships dictionaries inside its analysis modules. |
 | ICU analyser (ICU tokenisation) | ✔   `IcuAnalyser` / `IcuTokeniser` | ✔ | ✔ | Unicode segmenter-backed |
 | Custom analyser composition | ✔   `Analyser` / `AnalyserFactory` | ✔ | ✔ | |
@@ -112,7 +112,7 @@ matters.
 | LowercaseFilter | ✔   `LowercaseFilter` | ✔ | ✔ | |
 | StopFilter | ✔   `StopWordFilter` | ✔ | ✔ | |
 | PorterStemFilter | ✔   `PorterStemmerFilter` | ✔ | ✔ | |
-| AccentFoldingFilter (ASCIIFoldingFilter) | ✔   `AccentFoldingFilter` | ✔ | ✔ | Canonical decomposition and mark removal rather than ASCII transliteration; see [Unicode scalars and source offsets](#unicode-scalars-and-source-offsets). |
+| ASCIIFoldingFilter, ICUFoldingFilter | ✔   `TextFoldingFilter` | ✔ | ✔ | Latin, Greek, Cyrillic, Arabic and Hebrew in one filter, with presets that keep letters such as `ñ` and `å`. Symbols and circled numbers stay. See [Text folding](../analysis/03-token-filters.md#text-folding). |
 | SynonymGraphFilter | ✔   `SynonymGraphFilter` + `SynonymMap` | ✔ | ✔ | |
 | LengthFilter | ✔   `LengthFilter` | ✔ | ✔ | |
 | TruncateTokenFilter | ✔   `TruncateTokenFilter` | ✔ | ✔ | |
@@ -171,6 +171,15 @@ matters.
 | Dutch | ✔   `DutchStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
 | Russian | ✔   `RussianStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
 | Arabic | ✔   `ArabicStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Greek | ✔   `GreekStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm. Lucene uses its own Greek stemmer |
+| Czech | ✔   `CzechStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm. Lucene uses its own Czech stemmer |
+| Polish | ✔   `PolishStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm. Lucene uses Stempel |
+| Hungarian | ✔   `HungarianStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Romanian | ✔   `RomanianStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Swedish | ✔   `SwedishStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Danish | ✔   `DanishStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Norwegian | ✔   `NorwegianStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
+| Finnish | ✔   `FinnishStemmer` | ✔ | ✔ | Official Snowball 3.2.0 algorithm |
 | Slovak | ✔   `SlovakStemmer` | ❌ | ❌ | Lucene has no Slovak stemmer; its closest is the Czech stemmer. |
 | Chinese | ◐   `ChineseStemmer` | ✔ | ✔ | Identity no-op adapter; Chinese word segmentation is handled by `ChineseLexiconTokeniser` or `ChineseWordGraphTokeniser` |
 | Japanese | ◐   `JapaneseStemmer` | ✔ | ✔ | Identity no-op adapter; Japanese segmentation is handled by `JapaneseTokeniser` |
@@ -195,10 +204,9 @@ scalars, not grapheme clusters. Reversing valid text twice restores it exactly;
 reversing broken surrogate units can join them into a valid pair, so malformed text
 need not have that property.
 
-AccentFoldingFilter performs canonical decomposition, removes non-spacing-mark
-scalars, then performs canonical composition. It is not a general ASCII
-transliterator: for example, `ø` remains unchanged. Valid runs on either side of an
-isolated surrogate are normalised independently.
+TextFoldingFilter uses its own tables from Unicode 17, so the result does not depend
+on the operating system or the .NET version. Text on either side of an isolated
+surrogate is folded independently. The older AccentFoldingFilter is obsolete.
 
 Existing indexes are not automatically rewritten. An index built with an affected
 older analysis configuration may need reindexing to restore exact index/query

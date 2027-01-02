@@ -4,7 +4,7 @@ namespace Rowles.LeanCorpus.Analysis.Analysers;
 /// Default Unicode-aware analyser built on <see cref="Tokenisers.IcuTokeniser"/>, lowercase
 /// normalisation, and stop-word removal.
 /// </summary>
-public sealed class IcuAnalyser : IThreadLocalAnalyser
+public sealed class IcuAnalyser : IThreadLocalAnalyser, ITermNormaliser
 {
     private readonly Analyser _inner;
 
@@ -36,6 +36,9 @@ public sealed class IcuAnalyser : IThreadLocalAnalyser
     {
         _inner.Analyse(input, sink);
     }
+
+    /// <inheritdoc/>
+    public bool TryNormalise(ReadOnlySpan<char> input, out string normalised) => _inner.TryNormalise(input, out normalised);
 
     /// <inheritdoc/>
     public IAnalyser CreateThreadLocalAnalyser() => _inner.CreateThreadLocalAnalyser();

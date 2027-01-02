@@ -65,6 +65,9 @@ internal sealed class BoundedLruCache<TKey, TValue> : IDisposable, ILifetimeLeas
             {
                 entry.LeaseCount++;
                 Touch(entry);
+                // Nothing is loaded and nothing grows, so there is nothing to weigh or evict. Release does that.
+                if (entry.Ready is { } ready)
+                    return new Lease(this, entry, ready);
             }
             else
             {
@@ -80,7 +83,12 @@ internal sealed class BoundedLruCache<TKey, TValue> : IDisposable, ILifetimeLeas
             value = entry.GetValue();
             if (entry.MarkLoaded())
                 Interlocked.Increment(ref _loadCount);
-            RefreshResourceUsage(entry, value);
+            SegmentReaderCacheResourceUsage? resources = MeasureResources(entry, value);
+            lock (_lock)
+            {
+                UpdateResources(entry, resources);
+                entry.Ready = value;
+            }
         }
         catch
         {
@@ -123,7 +131,7 @@ internal sealed class BoundedLruCache<TKey, TValue> : IDisposable, ILifetimeLeas
             entry.Node = _lru.AddFirst(entry);
         }
 
-        entry.GetValue();
+        entry.Ready = entry.GetValue();
         entry.MarkLoaded();
         Release(entry);
     }
@@ -145,21 +153,21 @@ internal sealed class BoundedLruCache<TKey, TValue> : IDisposable, ILifetimeLeas
     private void Release(Entry entry)
     {
         Exception? accountingFailure = null;
-        if (_resourceUsageSelector is not null && IsTracked(entry) && entry.TryGetCreated(out var value))
+        SegmentReaderCacheResourceUsage? resources = null;
+        try
         {
-            try
-            {
-                RefreshResourceUsage(entry, value);
-            }
-            catch (Exception exception)
-            {
-                accountingFailure = exception;
-            }
+            if (entry.Ready is { } value)
+                resources = MeasureResources(entry, value);
+        }
+        catch (Exception exception)
+        {
+            accountingFailure = exception;
         }
 
         List<TValue>? toDispose = null;
         lock (_lock)
         {
+            UpdateResources(entry, resources);
             if (entry.LeaseCount > 0)
                 entry.LeaseCount--;
             if (accountingFailure is not null)
@@ -179,30 +187,19 @@ internal sealed class BoundedLruCache<TKey, TValue> : IDisposable, ILifetimeLeas
 
     void ILifetimeLeaseOwner.ReleaseLease(object token) => Release((Entry)token);
 
-    private bool IsTracked(Entry entry)
-    {
-        lock (_lock)
-            return _entries.TryGetValue(entry.Key, out var current) && ReferenceEquals(current, entry);
-    }
+    /// <summary>Weighs a value outside the lock. The caller holds a lease, so the value cannot be disposed meanwhile.</summary>
+    private SegmentReaderCacheResourceUsage? MeasureResources(Entry entry, TValue value)
+        => entry.Retired ? null : _resourceUsageSelector?.Invoke(value);
 
-    private void RefreshResourceUsage(Entry entry, TValue value)
+    /// <summary>Counts what was measured, in the lock. A retired entry is in no total any more.</summary>
+    private void UpdateResources(Entry entry, SegmentReaderCacheResourceUsage? measured)
     {
-        if (_resourceUsageSelector is null)
+        if (measured is not { } resources || entry.Retired)
             return;
 
-        if (!IsTracked(entry))
-            return;
-
-        SegmentReaderCacheResourceUsage resources = _resourceUsageSelector(value);
-        lock (_lock)
-        {
-            if (!_entries.TryGetValue(entry.Key, out var current) || !ReferenceEquals(current, entry))
-                return;
-
-            _retainedResources -= entry.Resources;
-            entry.Resources = resources;
-            _retainedResources += resources;
-        }
+        _retainedResources -= entry.Resources;
+        entry.Resources = resources;
+        _retainedResources += resources;
     }
 
     private void RetireEntry(Entry entry)
@@ -225,7 +222,7 @@ internal sealed class BoundedLruCache<TKey, TValue> : IDisposable, ILifetimeLeas
         }
     }
 
-    private TValue? TakeRetiredValue(Entry entry)
+    private static TValue? TakeRetiredValue(Entry entry)
     {
         if (!entry.Retired || entry.LeaseCount != 0 || entry.DisposalStarted)
             return null;
@@ -276,7 +273,7 @@ internal sealed class BoundedLruCache<TKey, TValue> : IDisposable, ILifetimeLeas
         _lru.AddFirst(entry.Node);
     }
 
-    private AggregateException? DisposeValues(List<TValue>? values)
+    private static AggregateException? DisposeValues(List<TValue>? values)
     {
         if (values is null)
             return null;
@@ -403,6 +400,8 @@ internal sealed class BoundedLruCache<TKey, TValue> : IDisposable, ILifetimeLeas
         private TValue? _value;
         private Exception? _loadException;
         private bool _loading;
+        private bool _retired;
+        private TValue? _ready;
 
         internal Entry(TKey key, Func<TValue> valueFactory)
         {
@@ -414,7 +413,11 @@ internal sealed class BoundedLruCache<TKey, TValue> : IDisposable, ILifetimeLeas
         internal int LeaseCount { get; set; }
         internal LinkedListNode<Entry>? Node { get; set; }
         internal SegmentReaderCacheResourceUsage Resources { get; set; }
-        internal bool Retired { get; set; }
+        internal bool Retired { get => Volatile.Read(ref _retired); set => Volatile.Write(ref _retired, value); }
+
+        /// <summary>The value, once it is loaded and weighed. From then on a lease needs no more than a count.</summary>
+        internal TValue? Ready { get => Volatile.Read(ref _ready); set => Volatile.Write(ref _ready, value); }
+
         internal bool DisposalStarted { get; set; }
 
         internal bool MarkLoaded() => Interlocked.Exchange(ref _loaded, 1) == 0;

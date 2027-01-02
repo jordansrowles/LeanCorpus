@@ -106,7 +106,7 @@ public sealed class BinaryDocValuesTests : IDisposable
         var output = new StopAfterOffsetTableBufferWriter(offsetTableEnd);
 
         Exception? exception = Record.Exception(() =>
-            BinaryDocValuesWriter.WriteFieldBlock(output, "x", documents, docCount: 1));
+            BinaryDocValuesWriter.WriteFieldBlock(output, "x", MultiValueColumn<ReadOnlyMemory<byte>>.From(documents, 1, static value => value)));
 
         if (exception is PayloadWriteReachedException)
         {

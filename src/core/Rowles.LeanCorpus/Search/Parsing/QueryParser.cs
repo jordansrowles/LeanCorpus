@@ -334,7 +334,7 @@ public class QueryParser
         if (!normaliser.TryNormalise(literal.AsSpan(), out string normalised) || string.IsNullOrEmpty(normalised))
         {
             throw new QueryParseException(
-                "A wildcard or range literal must normalise to exactly one non-empty term.",
+                "A wildcard or range literal must normalise to exactly one non-empty term. The analyser splits this text, or has a filter that cannot prepare part of a word.",
                 0);
         }
 
@@ -416,9 +416,11 @@ public class QueryParser
         GetCompiler().ResolveFieldContext(field);
 
     /// <summary>Normalises a wildcard or prefix term while preserving its operators.</summary>
+    /// <remarks>In 5.0 this method also takes the name of the field, so an override needs a new signature.</remarks>
     protected virtual string AnalyseMultiTerm(string term) => term;
 
     /// <summary>Normalises one bounded term in a text range query.</summary>
+    /// <remarks>In 5.0 this method also takes the name of the field, so an override needs a new signature.</remarks>
     protected virtual string AnalyseRangeBound(string term) => term;
 
     internal Func<string, QueryFieldCompilationContext>? FieldContextResolverForCompilation => _fieldContextResolver;

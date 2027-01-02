@@ -143,34 +143,7 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
             {
                 ThrowIfUnavailable();
                 if (_state is null)
-                {
-                    if (!SharedStates.TryGetValue(_stateKey, out var shared))
-                    {
-                        KeyValuePair<SharedStateKey, SharedState> conflictingRoot = SharedStates.FirstOrDefault(
-                            pair => TenantPathComparer.Equals(pair.Key.TenantDirectory, _tenantDirectory));
-                        if (conflictingRoot.Key is not null)
-                        {
-                            if (conflictingRoot.Value.IsClosing)
-                                closing = conflictingRoot.Value;
-                            else
-                                throw new InvalidOperationException("The tenant index path is already owned by another Orchard root host in this process.");
-                        }
-                        else
-                        {
-                            shared = new SharedState(_rootHostIdentity, _tenantDirectory);
-                            SharedStates.Add(_stateKey, shared);
-                        }
-                    }
-                    if (closing is null && shared!.IsClosing)
-                        closing = shared;
-                    else if (closing is null)
-                    {
-                        _state = shared;
-                        int previousOwners = shared.Owners.Count;
-                        shared.Owners.Add(_cacheId);
-                        TraceOwnership("acquire", shared, previousOwners);
-                    }
-                }
+                    closing = AcquireSharedState();
                 if (closing is null)
                     return _state!.Entries.GetOrAdd(paths.IndexDirectory, _ => new Entry(paths));
             }
@@ -190,6 +163,34 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
                 }
             }
         }
+    }
+
+    // Called under SharedStateLock. Return a closing owner to wait for outside the lock.
+    private SharedState? AcquireSharedState()
+    {
+        if (!SharedStates.TryGetValue(_stateKey, out var shared))
+        {
+            var conflictingRoot = SharedStates.FirstOrDefault(
+                pair => TenantPathComparer.Equals(pair.Key.TenantDirectory, _tenantDirectory));
+            if (conflictingRoot.Key is not null)
+            {
+                if (conflictingRoot.Value.IsClosing)
+                    return conflictingRoot.Value;
+                throw new InvalidOperationException("The tenant index path is already owned by another Orchard root host in this process.");
+            }
+
+            shared = new SharedState(_rootHostIdentity, _tenantDirectory);
+            SharedStates.Add(_stateKey, shared);
+        }
+
+        if (shared.IsClosing)
+            return shared;
+
+        _state = shared;
+        int previousOwners = shared.Owners.Count;
+        shared.Owners.Add(_cacheId);
+        TraceOwnership("acquire", shared, previousOwners);
+        return null;
     }
 
     private string? TenantName => Path.GetFileName(Path.GetDirectoryName(_tenantDirectory));
@@ -444,6 +445,11 @@ internal sealed class LeanCorpusIndexHandleCache : IDisposable, IAsyncDisposable
                 }
             }
 
+            return OpenRuntime(createIfMissing, manifest);
+        }
+
+        private LeanCorpusIndexHandle OpenRuntime(bool createIfMissing, LeanCorpusSchemaManifest? manifest)
+        {
             bool directoryExisted = Directory.Exists(paths.IndexDirectory);
             if (!directoryExisted && !createIfMissing)
                 throw new DirectoryNotFoundException($"LeanCorpus index '{paths.IndexFullName}' does not exist.");

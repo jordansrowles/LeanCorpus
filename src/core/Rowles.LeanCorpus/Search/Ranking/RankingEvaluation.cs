@@ -13,6 +13,17 @@ public sealed record RankingMetricResult(double PrecisionAtK, double RecallAtK, 
 /// <summary>Calculates deterministic, judgement-aware information-retrieval metrics.</summary>
 public static class RankingMetrics
 {
+    /// <summary>
+    /// Compares the first <paramref name="k"/> documents of one query's ranking with the judgements for that query. A
+    /// document that is ranked again counts as a judged result that is not relevant.
+    /// </summary>
+    /// <param name="rankedDocumentIds">The documents, best first.</param>
+    /// <param name="judgements">
+    /// The judgements of this query only: <see cref="RelevanceJudgement.QueryIdentity"/> is not compared. The highest grade
+    /// counts when a document has several.
+    /// </param>
+    /// <param name="k">How many documents to look at.</param>
+    /// <param name="unjudgedPolicy">Whether documents without a judgement count against precision.</param>
     public static RankingMetricResult Calculate(IEnumerable<string> rankedDocumentIds,
         IEnumerable<RelevanceJudgement> judgements, int k, UnjudgedDocumentPolicy unjudgedPolicy = UnjudgedDocumentPolicy.Ignore)
     {
@@ -23,10 +34,12 @@ public static class RankingMetrics
             .ToDictionary(static g => g.Key, static g => g.Max(static j => j.Grade), StringComparer.Ordinal);
         int relevant = grades.Values.Count(static g => g > 0), judged = 0, unjudged = 0, retrievedRelevant = 0;
         double reciprocal = 0, precisionSum = 0, dcg = 0;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < ranking.Length; i++)
         {
             bool has = grades.TryGetValue(ranking[i], out int grade);
             if (has) judged++; else unjudged++;
+            if (!seen.Add(ranking[i])) grade = 0;
             bool isRelevant = has && grade > 0;
             if (isRelevant)
             {

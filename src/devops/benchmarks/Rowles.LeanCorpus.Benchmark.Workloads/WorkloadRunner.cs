@@ -45,6 +45,7 @@ internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? eng
         long allocationBefore = 0;
         var pauseBefore = GC.GetTotalPauseDuration();
         using var process = Process.GetCurrentProcess();
+        var processLock = new Lock();
         var cpuBefore = TimeSpan.Zero;
         var cpuAvailable = true;
         try { cpuBefore = process.TotalProcessorTime; }
@@ -91,7 +92,7 @@ internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? eng
             if (limitStarted is { } started && _time.GetElapsedTime(started).TotalMilliseconds >= request.DurationMilliseconds)
                 deadline.Cancel();
             token.ThrowIfCancellationRequested();
-            lock (process)
+            lock (processLock)
             {
                 process.Refresh();
                 if (process.WorkingSet64 > (long)request.MemoryBudgetMiB * 1024 * 1024)
@@ -312,7 +313,7 @@ internal sealed class WorkloadRunner(Func<WorkloadRequest, IWorkloadEngine>? eng
 
 internal sealed class SampleRecorder(int operations, bool recordAll = false)
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly List<LatencySample> samples = [];
     private readonly int stride = recordAll ? 1 : Math.Max(1, (operations + 4095) / 4096);
     public void Add(string kind, int ordinal, long start, long end)

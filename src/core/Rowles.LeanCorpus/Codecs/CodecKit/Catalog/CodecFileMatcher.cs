@@ -100,6 +100,9 @@ public sealed class CodecFileMatcher
         };
     }
 
+    /// <summary>What every matching name ends with, in any case. Empty when that is not fixed.</summary>
+    internal string Ending => _kind == CodecFileMatcherKind.Exact ? _prefix : _suffix;
+
     internal string PhysicalClaim => string.Concat(
         ((int)_kind).ToString(System.Globalization.CultureInfo.InvariantCulture),
         ":",

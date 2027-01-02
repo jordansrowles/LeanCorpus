@@ -255,13 +255,15 @@ internal sealed class RemoteBenchmarkCommandService(
                 artifacts.Add("remote-run-state.json");
                 var finished = await runStore.FinishAsync(manifest, RunState.Succeeded, childExitCode: childExitCode,
                     artifacts: artifacts, cancellationToken: CancellationToken.None).ConfigureAwait(false);
-                var message = action == "cancel"
-                    ? target.RemoteTerminationConfirmed
-                        ? $"Remote benchmark {targetRunId:D} is {target.State}; termination is confirmed."
-                        : target.State == RemoteBenchmarkStateCatalog.GetName(RemoteBenchmarkState.CancelRequested)
-                            ? $"Cancellation was requested for remote benchmark {targetRunId:D}; remote termination is not confirmed."
-                            : $"Remote benchmark {targetRunId:D} is {target.State}; no terminal state is confirmed."
-                    : $"Remote benchmark {targetRunId:D} is {target.State}.";
+                string message;
+                if (action != "cancel")
+                    message = $"Remote benchmark {targetRunId:D} is {target.State}.";
+                else if (target.RemoteTerminationConfirmed)
+                    message = $"Remote benchmark {targetRunId:D} is {target.State}; termination is confirmed.";
+                else if (target.State == RemoteBenchmarkStateCatalog.GetName(RemoteBenchmarkState.CancelRequested))
+                    message = $"Cancellation was requested for remote benchmark {targetRunId:D}; remote termination is not confirmed.";
+                else
+                    message = $"Remote benchmark {targetRunId:D} is {target.State}; no terminal state is confirmed.";
                 return new RemoteBenchmarkCommandResult(new CommandResult(OutcomeKind.Success, message,
                     Details: runDirectory), finished.RunId, runDirectory);
             }

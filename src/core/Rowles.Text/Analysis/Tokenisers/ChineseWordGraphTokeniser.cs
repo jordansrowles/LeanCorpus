@@ -14,7 +14,7 @@ namespace Rowles.LeanCorpus.Analysis.Tokenisers;
 /// as in <see cref="ChineseLexiconTokeniser"/>.</para>
 /// <para>The lexicon format is jieba's <c>dict.txt</c>: UTF-8, one word per line, then a
 /// frequency and an optional part-of-speech tag, separated by spaces. A missing frequency counts as
-/// 1. Lines starting with <c>#</c> are ignored. Register the <c>Rowles.LeanCorpus.Chinese</c> pack
+/// 1. Lines starting with <c>#</c> are ignored. Register the <c>LeanCorpus.Chinese</c> pack
 /// with <see cref="Analysers.AnalyserFactory.UseLexicon(string, Func{Stream}, string)"/> to use
 /// this tokeniser for <c>zh</c>.</para>
 /// </remarks>

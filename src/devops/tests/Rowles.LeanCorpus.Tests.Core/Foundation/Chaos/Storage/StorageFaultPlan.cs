@@ -165,6 +165,8 @@ internal sealed class StorageFaultPlan : IFileOperationObserver, IDisposable
 
         switch (match?.Effect)
         {
+            case StorageEffect.Fail when operation is FileOperation.SyncFile or FileOperation.SyncDirectory:
+                throw new DiskSyncException("Injected storage failure.", 5);
             case StorageEffect.Fail: throw new IOException("Injected storage failure.");
             case StorageEffect.Deny: throw new UnauthorizedAccessException("Injected access denial.");
             case StorageEffect.Sharing: throw new IOException("Sharing violation.", unchecked((int)0x80070020));

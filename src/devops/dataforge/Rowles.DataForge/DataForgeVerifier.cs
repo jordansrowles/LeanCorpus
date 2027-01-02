@@ -103,20 +103,7 @@ public static class DataForgeVerifier
 
                 if (lineFeed < 0)
                     break;
-                if (line.Length == 0)
-                    throw new InvalidDataException($"Empty NDJSON record at line {recordCount + 1}.");
-
-                try
-                {
-                    using var document = JsonDocument.Parse(line.GetBuffer().AsMemory(0, checked((int)line.Length)));
-                    if (document.RootElement.ValueKind != JsonValueKind.Object)
-                        throw new InvalidDataException($"NDJSON record {recordCount} is not a JSON object.");
-                }
-                catch (JsonException exception)
-                {
-                    throw new InvalidDataException($"NDJSON record {recordCount} is not one valid JSON object.", exception);
-                }
-
+                VerifyRecord(line, recordCount);
                 recordCount++;
                 if (recordCount > manifest.RecordCount)
                     throw new InvalidDataException($"Records file contains more than the declared {manifest.RecordCount} records.");
@@ -133,6 +120,23 @@ public static class DataForgeVerifier
         var actualHash = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
         Compare("contentSha256", manifest.ContentSha256, actualHash);
         Compare("artefactSha256", manifest.ArtefactSha256, actualHash);
+    }
+
+    private static void VerifyRecord(MemoryStream line, int recordCount)
+    {
+        if (line.Length == 0)
+            throw new InvalidDataException($"Empty NDJSON record at line {recordCount + 1}.");
+
+        try
+        {
+            using var document = JsonDocument.Parse(line.GetBuffer().AsMemory(0, checked((int)line.Length)));
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException($"NDJSON record {recordCount} is not a JSON object.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException($"NDJSON record {recordCount} is not one valid JSON object.", exception);
+        }
     }
 
     private static void Compare(string name, string expected, string actual)

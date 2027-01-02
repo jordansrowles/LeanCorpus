@@ -75,6 +75,19 @@ internal static partial class ShapeTessellator
 
     private static void NormaliseRing(List<WorkVertex> ring, bool counterClockwise, string parameterName)
     {
+        RemoveConsecutiveDuplicates(ring);
+        RemoveCollinearVertices(ring);
+
+        if (ring.Count < 3 || Math.Abs(Area(ring)) <= 1e-12)
+            throw new ArgumentException("A polygon ring must retain at least three non-collinear quantised vertices.", parameterName);
+
+        bool isCounterClockwise = Area(ring) > 0;
+        if (isCounterClockwise != counterClockwise)
+            ReverseRing(ring);
+    }
+
+    private static void RemoveConsecutiveDuplicates(List<WorkVertex> ring)
+    {
         if (ring.Count > 1 && SamePosition(ring[0], ring[^1].X, ring[^1].Y))
             ring.RemoveAt(ring.Count - 1);
 
@@ -97,7 +110,10 @@ internal static partial class ShapeTessellator
             else
                 i++;
         }
+    }
 
+    private static void RemoveCollinearVertices(List<WorkVertex> ring)
+    {
         bool changed;
         do
         {
@@ -119,13 +135,6 @@ internal static partial class ShapeTessellator
                 break;
             }
         } while (changed);
-
-        if (ring.Count < 3 || Math.Abs(Area(ring)) <= 1e-12)
-            throw new ArgumentException("A polygon ring must retain at least three non-collinear quantised vertices.", parameterName);
-
-        bool isCounterClockwise = Area(ring) > 0;
-        if (isCounterClockwise != counterClockwise)
-            ReverseRing(ring);
     }
 
     private static void ReverseRing(List<WorkVertex> ring)
@@ -201,6 +210,12 @@ internal static partial class ShapeTessellator
         if (outerIndex < 0)
             throw new ArgumentException("A polygon hole has no visible bridge to the shell.");
 
+        return SpliceHoleIntoRing(outer, outerIndex, hole, holeIndex);
+    }
+
+    private static List<WorkVertex> SpliceHoleIntoRing(
+        List<WorkVertex> outer, int outerIndex, List<WorkVertex> hole, int holeIndex)
+    {
         var merged = new List<WorkVertex>(checked(outer.Count + hole.Count + 2));
         for (int i = 0; i <= outerIndex; i++)
         {

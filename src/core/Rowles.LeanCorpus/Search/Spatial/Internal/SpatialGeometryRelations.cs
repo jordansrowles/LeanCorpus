@@ -284,7 +284,6 @@ internal static partial class SpatialGeometryRelations
             if (currentInside)
                 output.Add(current);
             previous = current;
-            previousSide = currentSide;
             previousInside = currentInside;
         }
         return output;

@@ -217,6 +217,26 @@ public static class DataForgeManifestCodec
             throw new InvalidDataException("Manifest logical byte count is outside the supported range.");
         if (manifest.Parameters.Count > 64)
             throw new InvalidDataException("Manifest contains too many parameters.");
+        ValidateDependencies(manifest);
+        ValidateSha256(manifest.ContentSha256, "contentSha256");
+        ValidateSha256(manifest.ArtefactSha256, "artefactSha256");
+
+        switch (manifest.SourceKind)
+        {
+            case DataForgeSourceKind.Generated:
+                ValidateGeneratedSource(manifest);
+                break;
+            case DataForgeSourceKind.Imported:
+                ValidateImportedSource(manifest);
+                break;
+            default:
+                throw new InvalidDataException($"Unknown manifest source kind {(int)manifest.SourceKind}.");
+        }
+        ValidateParameters(manifest);
+    }
+
+    private static void ValidateDependencies(DataForgeManifest manifest)
+    {
         var dependencyNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var dependency in manifest.Dependencies)
         {
@@ -225,31 +245,33 @@ public static class DataForgeManifestCodec
             if (!dependencyNames.Add(dependency.Name))
                 throw new InvalidDataException($"Duplicate dependency name '{dependency.Name}'.");
         }
-        ValidateSha256(manifest.ContentSha256, "contentSha256");
-        ValidateSha256(manifest.ArtefactSha256, "artefactSha256");
+    }
 
-        if (manifest.SourceKind == DataForgeSourceKind.Generated)
-        {
-            if (manifest.ProfileId is null || manifest.ProfileVersion is null || manifest.ProfileVersion < 1 || manifest.Seed is null)
-                throw new InvalidDataException("Generated manifests require profile ID, profile version and seed.");
-            if (manifest.Source is not null)
-                throw new InvalidDataException("Generated manifests must not contain imported source metadata.");
-            var profileIdBytes = DataForgeSeedDerivation.GetStrictUtf8ByteCount(manifest.ProfileId);
-            if (profileIdBytes is < 1 or > 128)
-                throw new InvalidDataException("Generated manifest profile ID must contain 1 to 128 UTF-8 bytes.");
-        }
-        else
-        {
-            if (manifest.ProfileId is not null || manifest.ProfileVersion is not null || manifest.Seed is not null)
-                throw new InvalidDataException("Imported manifests must not invent generated profile or seed fields.");
-            if (manifest.Source is null || !manifest.Source.TryGetValue("datasetId", out var datasetId) || string.IsNullOrWhiteSpace(datasetId) ||
-                !manifest.Source.TryGetValue("datasetVersion", out var datasetVersion) ||
-                !int.TryParse(datasetVersion, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedDatasetVersion) || parsedDatasetVersion < 1)
-                throw new InvalidDataException("Imported manifests require source datasetId and positive datasetVersion fields.");
-            if (manifest.Parameters.Count != 0)
-                throw new InvalidDataException("Imported manifests do not use generated profile parameters.");
-        }
+    private static void ValidateGeneratedSource(DataForgeManifest manifest)
+    {
+        if (manifest.ProfileId is null || manifest.ProfileVersion is null || manifest.ProfileVersion < 1 || manifest.Seed is null)
+            throw new InvalidDataException("Generated manifests require profile ID, profile version and seed.");
+        if (manifest.Source is not null)
+            throw new InvalidDataException("Generated manifests must not contain imported source metadata.");
+        var profileIdBytes = DataForgeSeedDerivation.GetStrictUtf8ByteCount(manifest.ProfileId);
+        if (profileIdBytes is < 1 or > 128)
+            throw new InvalidDataException("Generated manifest profile ID must contain 1 to 128 UTF-8 bytes.");
+    }
 
+    private static void ValidateImportedSource(DataForgeManifest manifest)
+    {
+        if (manifest.ProfileId is not null || manifest.ProfileVersion is not null || manifest.Seed is not null)
+            throw new InvalidDataException("Imported manifests must not invent generated profile or seed fields.");
+        if (manifest.Source is null || !manifest.Source.TryGetValue("datasetId", out var datasetId) || string.IsNullOrWhiteSpace(datasetId) ||
+            !manifest.Source.TryGetValue("datasetVersion", out var datasetVersion) ||
+            !int.TryParse(datasetVersion, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedDatasetVersion) || parsedDatasetVersion < 1)
+            throw new InvalidDataException("Imported manifests require source datasetId and positive datasetVersion fields.");
+        if (manifest.Parameters.Count != 0)
+            throw new InvalidDataException("Imported manifests do not use generated profile parameters.");
+    }
+
+    private static void ValidateParameters(DataForgeManifest manifest)
+    {
         var parameterNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var parameter in manifest.Parameters)
         {

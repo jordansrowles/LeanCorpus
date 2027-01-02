@@ -12,6 +12,9 @@ public sealed class StemTokenFilter : ISpanTokenFilter, IReusableAnalysisFilter
     private readonly ISpanStemmer _stemmer;
     private readonly KeywordMarkerFilter? _keywordMarker;
 
+    /// <summary>The stemmer applied to each token.</summary>
+    internal ISpanStemmer Stemmer => _stemmer;
+
     /// <summary>
     /// Initialises a new <see cref="StemTokenFilter"/> that stems all tokens.
     /// </summary>
@@ -86,8 +89,11 @@ public sealed class StemTokenFilter : ISpanTokenFilter, IReusableAnalysisFilter
                     $"within {maxSize} characters. A stem may be at most 8 times the word length plus 64 characters (see ISpanStemmer.Stem).");
             }
 
+            // Snowball's Greek leaves nothing of a few words, and all of them would find each other.
+            bool nothingLeft = len == 0 && _stemmer is GreekStemmer;
+
             // A stem can be as long as its word and still be another one: "foot" for "feet".
-            if (len == text.Length && buf[..len].SequenceEqual(text))
+            if (nothingLeft || (len == text.Length && buf[..len].SequenceEqual(text)))
             {
                 sink.Add(text, startOffset, endOffset, type, positionIncrement, payload);
             }

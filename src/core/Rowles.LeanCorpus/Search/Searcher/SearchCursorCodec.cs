@@ -118,7 +118,12 @@ internal sealed class SearchCursorCodec
     }
 
     private static CursorSortValue ReadNumeric(BinaryReader reader, SortFieldType type)
-    { double value = BitConverter.Int64BitsToDouble(reader.ReadInt64()); if (!double.IsFinite(value)) throw Invalid("Non-finite cursor sort values are unsupported."); return CursorSortValue.FromNumeric(type, value); }
+    {
+        double value = BitConverter.Int64BitsToDouble(reader.ReadInt64());
+        if (!double.IsFinite(value))
+            throw Invalid("Non-finite cursor sort values are unsupported.");
+        return CursorSortValue.FromNumeric(type, value);
+    }
     private static CursorSortValue ReadSpatialNumeric(BinaryReader reader, SortFieldType type)
     {
         double value = BitConverter.Int64BitsToDouble(reader.ReadInt64());
@@ -126,8 +131,19 @@ internal sealed class SearchCursorCodec
         if (!double.IsFinite(value)) throw Invalid("Non-finite cursor sort values are unsupported.");
         return CursorSortValue.FromNumeric(type, value, isMissing);
     }
-    private static void WriteString(BinaryWriter writer, string value) { if (Encoding.UTF8.GetByteCount(value) > 2048) throw Invalid("Cursor string value is oversized."); writer.Write(value); }
-    private static string ReadString(BinaryReader reader) { string value = reader.ReadString(); if (Encoding.UTF8.GetByteCount(value) > 2048) throw Invalid("Cursor string value is oversized."); return value; }
+    private static void WriteString(BinaryWriter writer, string value)
+    {
+        if (Encoding.UTF8.GetByteCount(value) > 2048)
+            throw Invalid("Cursor string value is oversized.");
+        writer.Write(value);
+    }
+    private static string ReadString(BinaryReader reader)
+    {
+        string value = reader.ReadString();
+        if (Encoding.UTF8.GetByteCount(value) > 2048)
+            throw Invalid("Cursor string value is oversized.");
+        return value;
+    }
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     private static byte[] FromBase64Url(string value) { string padded = value.Replace('-', '+').Replace('_', '/'); padded += new string('=', (4 - padded.Length % 4) % 4); return Convert.FromBase64String(padded); }
     private static SearchSessionException Invalid(string message) => new(SearchSessionFailureReason.InvalidCursor, message);

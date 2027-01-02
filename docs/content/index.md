@@ -18,7 +18,7 @@ LeanCorpus is a full-text search library for .NET. It runs inside your applicati
 <h2 class="lc-install-label">.NET CLI</h2>
 
 ```bash
-dotnet add package LeanCorpus --version 4.4.0
+dotnet add package LeanCorpus --version 4.5.0
 ```
 
 </section>
@@ -28,7 +28,7 @@ dotnet add package LeanCorpus --version 4.4.0
 <h2 class="lc-install-label">PowerShell</h2>
 
 ```powershell
-NuGet\Install-Package LeanCorpus -Version 4.4.0
+NuGet\Install-Package LeanCorpus -Version 4.5.0
 ```
 
 Visual Studio Package Manager Console.
@@ -40,7 +40,7 @@ Visual Studio Package Manager Console.
 <h2 class="lc-install-label">Paket</h2>
 
 ```bash
-paket add LeanCorpus --version 4.4.0
+paket add LeanCorpus --version 4.5.0
 ```
 
 </section>
@@ -50,7 +50,7 @@ paket add LeanCorpus --version 4.4.0
 <h2 class="lc-install-label">PackageReference</h2>
 
 ```xml
-<PackageReference Include="LeanCorpus" Version="4.4.0" />
+<PackageReference Include="LeanCorpus" Version="4.5.0" />
 ```
 
 Add to your project file.
@@ -821,7 +821,7 @@ Hosting, services and infrastructure used to run the Community Server.
 
 **Branches**
 
-![Live](https://img.shields.io/badge/Live-4.4.0-512BD4) ![Main](https://img.shields.io/badge/Main-4.4.0-512BD4) ![vNext](https://img.shields.io/badge/vNext-5.0.0-512BD4)
+![Live](https://img.shields.io/badge/Live-4.5.0-512BD4) ![Main](https://img.shields.io/badge/Main-4.5.0-512BD4) ![vNext](https://img.shields.io/badge/vNext-5.0.0-512BD4)
 
 </div>
 

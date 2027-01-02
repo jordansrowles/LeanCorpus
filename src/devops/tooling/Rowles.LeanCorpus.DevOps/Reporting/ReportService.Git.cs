@@ -53,8 +53,7 @@ internal sealed partial class ReportService
             var path = value[(secondSeparator + 1)..];
             if (path.Length == 0 && index + 2 < records.Length)
             {
-                index++;
-                index++;
+                index += 2;
                 path = records[index];
             }
             if (path.Length == 0)
@@ -128,7 +127,7 @@ internal sealed partial class ReportService
         return new GitHistory(merged, commitDates, filteredPairs);
     }
 
-    private async Task<IReadOnlyList<TrackedFile>> ReadTrackedFilesAsync(GitCommandContext git, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<TrackedFile>> ReadTrackedFilesAsync(GitCommandContext git, CancellationToken cancellationToken)
     {
         var output = await git.ReadTextAsync(["ls-tree", "-r", "-z", "--format=%(objectsize)%x09%(path)", "HEAD"], cancellationToken).ConfigureAwait(false);
         var files = new List<TrackedFile>();

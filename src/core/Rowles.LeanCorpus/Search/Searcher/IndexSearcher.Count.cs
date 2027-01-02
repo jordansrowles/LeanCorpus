@@ -73,6 +73,11 @@ public sealed partial class IndexSearcher
             return total;
         }
 
+        return CountWithCollector(query);
+    }
+
+    private int CountWithCollector(Query query)
+    {
         // General path: count-only collector (zero allocation).
         var globalDFs = PrecomputeGlobalDocFreqsForSearch(query);
         var collector = new TopNCollector(maxSize: 0);

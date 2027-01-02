@@ -68,7 +68,7 @@ internal static partial class PackedBkdBuilder
                 cancellationToken.ThrowIfCancellationRequested();
             counts[GetKeyByte(records.Slice(order[i] * config.RecordBytes), config, splitDimension, keyByte)]++;
         }
-        PartitionOrder(order, records, start, count, config, splitDimension, keyByte, counts, starts, next, cancellationToken);
+        PartitionOrder(order, records, start, config, splitDimension, keyByte, counts, starts, next, cancellationToken);
         int bucket = 0;
         while (target >= starts[bucket] + counts[bucket])
             bucket++;
@@ -100,7 +100,7 @@ internal static partial class PackedBkdBuilder
                 cancellationToken.ThrowIfCancellationRequested();
             counts[GetKeyByte(records.Slice(order[i] * config.RecordBytes), config, splitDimension, keyByte)]++;
         }
-        PartitionOrder(order, records, start, count, config, splitDimension, keyByte, counts, starts, next, cancellationToken);
+        PartitionOrder(order, records, start, config, splitDimension, keyByte, counts, starts, next, cancellationToken);
         for (int bucket = 0; bucket < counts.Length; bucket++)
             if (counts[bucket] > 1)
                 RadixSortRange(order, records, starts[bucket], counts[bucket], config, splitDimension, cancellationToken, keyByte + 1);
@@ -110,7 +110,6 @@ internal static partial class PackedBkdBuilder
         int[] order,
         ReadOnlySpan<byte> records,
         int start,
-        int count,
         PackedBkdConfig config,
         int splitDimension,
         int keyByte,

@@ -343,13 +343,19 @@ public sealed partial class IndexSearcher
 
         /// <summary>A reusable buffer for vectors that cannot be borrowed.</summary>
         internal float[] Buffer(int dimension)
-            => _buffer is { } buffer && buffer.Length == dimension ? buffer : _buffer = new float[dimension];
+        {
+            if (_buffer is { } buffer && buffer.Length == dimension)
+                return buffer;
+            var replacement = new float[dimension];
+            _buffer = replacement;
+            return replacement;
+        }
     }
 
     /// <summary>Search metrics, or null while <see cref="Explain(VectorQuery, int)"/> prepares a selected set.</summary>
     private Diagnostics.IMetricsCollector? VectorMetrics => t_suppressVectorSearchMetrics ? null : _config.Metrics;
 
-    private int BruteForceFilter(
+    private static int BruteForceFilter(
         VectorQuery query,
         SegmentReader reader,
         Util.RoaringBitmap filterBitmap,

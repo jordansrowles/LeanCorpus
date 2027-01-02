@@ -19,12 +19,7 @@ internal static class UnicodeTokenisation
     }
 
     internal static bool IsWordStart(ReadOnlySpan<char> input, int index, out int utf16Length)
-    {
-        if (!TryDecodeRuneAt(input, index, out Rune rune, out utf16Length))
-            return false;
-
-        return Rune.IsLetterOrDigit(rune) || IsMark(rune);
-    }
+        => IsWordPart(input, index, out utf16Length);
 
     internal static bool IsWordPart(ReadOnlySpan<char> input, int index, out int utf16Length)
     {

@@ -45,7 +45,6 @@ public class AggregationBenchmarks
     public int DocumentCount { get; set; }
 
     private string _leanIndexPath = string.Empty;
-    private LeanMMapDirectory? _leanDirectory;
     private LeanIndexSearcher? _leanSearcher;
 
     // Lucene.NET index state
@@ -182,7 +181,7 @@ public class AggregationBenchmarks
             + stats.Maximum + stats.Mean + stats.PopulationVariance;
     }
 
-    private void ValidateBval02NumericDocValuesFixture()
+    private static void ValidateBval02NumericDocValuesFixture()
     {
         const string fixtureRelativePath = ".config/devops/benchmark-correctness-fixtures/bval-02-numeric-docvalues-multileaf.json";
         string fixturePath = Path.Combine(BenchmarkHelpers.RepositoryRoot,
@@ -380,9 +379,9 @@ public class AggregationBenchmarks
     {
         _leanIndexPath = Path.Combine(BenchmarkHelpers.TempRoot, $"leancorpus-bench-agg-{Guid.NewGuid():N}");
         IODirectory.CreateDirectory(_leanIndexPath);
-        _leanDirectory = new LeanMMapDirectory(_leanIndexPath);
+        var leanDirectory = new LeanMMapDirectory(_leanIndexPath);
         using var writer = new Rowles.LeanCorpus.Index.Indexer.IndexWriter(
-            _leanDirectory,
+            leanDirectory,
             new Rowles.LeanCorpus.Index.Indexer.IndexWriterConfig { MaxBufferedDocs = 10_000, RamBufferSizeMB = 256 });
         for (int i = 0; i < docs.Length; i++)
         {
@@ -394,8 +393,8 @@ public class AggregationBenchmarks
             writer.AddDocument(doc);
         }
         writer.Commit();
-        _leanSearcher = new LeanIndexSearcher(_leanDirectory);
-        BenchmarkFixtureEvidence.RecordLeanCorpus(TopologyFixture, _leanDirectory!, _leanSearcher);
+        _leanSearcher = new LeanIndexSearcher(leanDirectory);
+        BenchmarkFixtureEvidence.RecordLeanCorpus(TopologyFixture, leanDirectory, _leanSearcher);
     }
 
     private readonly record struct LuceneNumericStats(int Count, double Sum, double SumOfSquares,

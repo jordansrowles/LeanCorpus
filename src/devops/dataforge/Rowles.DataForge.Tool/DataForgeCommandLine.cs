@@ -109,7 +109,6 @@ public static class DataForgeCommandLine
         var profile = Profiles.FirstOrDefault(item => string.Equals(item.Descriptor.ProfileId, profileId, StringComparison.Ordinal))
             ?? throw new CommandLineException($"Unknown generated profile '{profileId}'.");
         var stress = profile is LeanCorpusStressProfile;
-        var multilingual = profile is RowlesTextMultilingualProfile;
         var mode = stress ? Required(options.Values, "Mode") : null;
         var defaultCount = mode switch
         {
@@ -125,42 +124,7 @@ public static class DataForgeCommandLine
             ?? defaultCount.ToString(CultureInfo.InvariantCulture), "Count");
         if (version != profile.Descriptor.ProfileVersion)
             throw new CommandLineException($"Profile '{profileId}' supports version {profile.Descriptor.ProfileVersion}, not {version}.");
-        var parameters = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (mode is not null)
-            parameters.Add("mode", mode);
-        if (multilingual)
-            parameters.Add("language", Required(options.Values, "Language"));
-        foreach (var (flag, parameter) in new[]
-                 {
-                     ("Dimension", "dimension"),
-                     ("VectorDistribution", "vectorDistribution"),
-                     ("ClusterCount", "clusterCount"),
-                     ("QueryCount", "queryCount"),
-                     ("VeryLongShareBasisPoints", "veryLongShareBasisPoints"),
-                     ("LongShareBasisPoints", "longShareBasisPoints"),
-                     ("CategoryCardinality", "categoryCardinality"),
-                     ("RegionCardinality", "regionCardinality"),
-                     ("RareAnchorBasisPoints", "rareAnchorBasisPoints"),
-                     ("NarrowFilterBasisPoints", "narrowFilterBasisPoints")
-                 })
-        {
-            if (options.Values.TryGetValue(flag, out var value))
-                parameters.Add(parameter, value);
-        }
-        if (options.Flags.Contains("AllowLarge") && !stress)
-            throw new CommandLineException("-AllowLarge is available only for the stress profile.");
-        if (!stress && options.Values.ContainsKey("Mode"))
-            throw new CommandLineException("-Mode is available only for the stress profile.");
-        if (!multilingual && options.Values.ContainsKey("Language"))
-            throw new CommandLineException("-Language is available only for the multilingual profile.");
-        if (parameters.Count != 0 && profile is not (LeanCorpusVectorProfile or LeanCorpusHybridProfile or LeanCorpusStressProfile or RowlesTextMultilingualProfile))
-            throw new CommandLineException("Profile parameters are not accepted by this profile.");
-        if (multilingual && parameters.Keys.Any(static key => key != "language"))
-            throw new CommandLineException("The multilingual profile accepts only the language parameter.");
-        if (profile is LeanCorpusHybridProfile && parameters.Keys.Any(static key => key != "dimension"))
-            throw new CommandLineException("The hybrid profile accepts only the dimension parameter.");
-        if (profile is LeanCorpusVectorProfile && parameters.Keys.Any(static key => key is not ("dimension" or "vectorDistribution" or "clusterCount" or "queryCount")))
-            throw new CommandLineException("The vector profile accepts only vector parameters.");
+        var parameters = ReadProfileParameters(options, profile, mode);
         if (stress && !DataForgeProfileOptions.StressModes.Contains(mode, StringComparer.Ordinal))
             throw new CommandLineException($"Stress generation failed for {ReplayIdentity(profileId, version, seed, count, parameters)}: mode must be search, vector or hybrid.");
         if (stress && !options.Flags.Contains("AllowLarge"))
@@ -214,6 +178,48 @@ public static class DataForgeCommandLine
         output.WriteLine($"ArtefactSha256: {result.Manifest.ArtefactSha256}");
         output.WriteLine($"Output: {result.OutputDirectory}");
         return 0;
+    }
+
+    private static Dictionary<string, string> ReadProfileParameters(ParsedFlags options, IDataForgeProfile profile, string? mode)
+    {
+        var multilingual = profile is RowlesTextMultilingualProfile;
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (mode is not null)
+            parameters.Add("mode", mode);
+        if (multilingual)
+            parameters.Add("language", Required(options.Values, "Language"));
+        foreach (var (flag, parameter) in new[]
+                 {
+                     ("Dimension", "dimension"),
+                     ("VectorDistribution", "vectorDistribution"),
+                     ("ClusterCount", "clusterCount"),
+                     ("QueryCount", "queryCount"),
+                     ("VeryLongShareBasisPoints", "veryLongShareBasisPoints"),
+                     ("LongShareBasisPoints", "longShareBasisPoints"),
+                     ("CategoryCardinality", "categoryCardinality"),
+                     ("RegionCardinality", "regionCardinality"),
+                     ("RareAnchorBasisPoints", "rareAnchorBasisPoints"),
+                     ("NarrowFilterBasisPoints", "narrowFilterBasisPoints")
+                 })
+        {
+            if (options.Values.TryGetValue(flag, out var value))
+                parameters.Add(parameter, value);
+        }
+        if (options.Flags.Contains("AllowLarge") && profile is not LeanCorpusStressProfile)
+            throw new CommandLineException("-AllowLarge is available only for the stress profile.");
+        if (profile is not LeanCorpusStressProfile && options.Values.ContainsKey("Mode"))
+            throw new CommandLineException("-Mode is available only for the stress profile.");
+        if (!multilingual && options.Values.ContainsKey("Language"))
+            throw new CommandLineException("-Language is available only for the multilingual profile.");
+        if (parameters.Count != 0 && profile is not (LeanCorpusVectorProfile or LeanCorpusHybridProfile or LeanCorpusStressProfile or RowlesTextMultilingualProfile))
+            throw new CommandLineException("Profile parameters are not accepted by this profile.");
+        if (multilingual && parameters.Keys.Any(static key => key != "language"))
+            throw new CommandLineException("The multilingual profile accepts only the language parameter.");
+        if (profile is LeanCorpusHybridProfile && parameters.Keys.Any(static key => key != "dimension"))
+            throw new CommandLineException("The hybrid profile accepts only the dimension parameter.");
+        if (profile is LeanCorpusVectorProfile && parameters.Keys.Any(static key => key is not ("dimension" or "vectorDistribution" or "clusterCount" or "queryCount")))
+            throw new CommandLineException("The vector profile accepts only vector parameters.");
+        return parameters;
     }
 
     private static int RunInspect(string[] args, TextWriter output)

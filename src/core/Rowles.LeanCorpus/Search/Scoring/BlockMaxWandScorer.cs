@@ -4,19 +4,19 @@ using Rowles.LeanCorpus.Codecs.Postings;
 namespace Rowles.LeanCorpus.Search.Scoring;
 
 /// <summary>
-/// Block-Max WAND (Weak AND) scorer for top-K disjunctive query evaluation.
-/// Uses per-block impact metadata (maxFreq, maxNorm) from skip entries
-/// to skip postings blocks whose maximum possible score contribution
-/// falls below the current threshold.
+/// Finds the best documents with any of the terms, and scores only those that can be among them (block-max WAND, Ding and
+/// Suel 2011). The terms are kept in the order of their current documents. Adding up the highest score of each term shows
+/// the first document that can still get in, the pivot, and the terms before it move straight there. The limits of the
+/// blocks that hold the pivot are lower, and can rule out every document up to the end of the first of these blocks.
 /// </summary>
 internal sealed class BlockMaxWandScorer
 {
     private readonly TermScorer[] _scorers;
     private int _blocksSkipped;
-    private int _blocksScored;
+    private int _documentsScored;
 
     public int BlocksSkipped => _blocksSkipped;
-    public int BlocksScored => _blocksScored;
+    public int DocumentsScored => _documentsScored;
 
     public BlockMaxWandScorer(TermScorer[] scorers)
     {
@@ -34,59 +34,105 @@ internal sealed class BlockMaxWandScorer
         foreach (var scorer in _scorers)
             scorer.CurrentDoc = scorer.Postings.NextDoc();
 
+        var order = _scorers.ToArray();
         while (true)
         {
-            int minDoc = BlockPostingsEnum.NoMoreDocs;
-            foreach (var scorer in _scorers)
-            {
-                if (scorer.CurrentDoc < minDoc)
-                    minDoc = scorer.CurrentDoc;
-            }
-
-            if (minDoc == BlockPostingsEnum.NoMoreDocs)
+            SortByCurrentDocument(order);
+            float threshold = collector.TotalHits >= collector.Capacity ? collector.MinScore : float.NegativeInfinity;
+            int pivot = FindPivot(order, threshold);
+            if (pivot < 0)
                 break;
 
-            float threshold = collector.MinScore;
-
-            // Each term has its own blocks, so the limit holds only up to the first one that ends.
-            float sumBlockMax = 0f;
+            int document = order[pivot].CurrentDoc;
+            // Each term has its own blocks, so their limits hold only up to the first one that ends.
+            double limit = 0;
             int limitEnd = BlockPostingsEnum.NoMoreDocs;
-            foreach (var scorer in _scorers)
+            foreach (var scorer in order.AsSpan(0, pivot + 1))
             {
-                if (scorer.CurrentDoc == BlockPostingsEnum.NoMoreDocs)
-                    continue;
-                // A document may lack the term, so a negative score, as language models give, adds nothing.
-                sumBlockMax += Math.Max(0f, scorer.GetCurrentBlockMaxScore(out int lastDocInBlock));
+                // The document may lack the term, so a negative limit, as language models can give, adds nothing.
+                limit += Math.Max(0f, scorer.GetBlockMaxScore(document, out int lastDocInBlock));
                 limitEnd = Math.Min(limitEnd, lastDocInBlock);
             }
 
-            if (sumBlockMax <= threshold && collector.TotalHits >= collector.Capacity)
+            if (CannotExceed(limit, threshold))
             {
                 _blocksSkipped++;
-                if (limitEnd == BlockPostingsEnum.NoMoreDocs)
+                int next = limitEnd < BlockPostingsEnum.NoMoreDocs ? limitEnd + 1 : BlockPostingsEnum.NoMoreDocs;
+                if (pivot + 1 < order.Length)
+                    next = Math.Min(next, order[pivot + 1].CurrentDoc);
+                if (next == BlockPostingsEnum.NoMoreDocs)
                     break;
+                MoveTo(order.AsSpan(0, pivot + 1), next);
+            }
+            else if (order[0].CurrentDoc < document)
+            {
+                MoveTo(order.AsSpan(0, pivot), document);
+            }
+            else
+            {
+                _documentsScored++;
+                // In the order of the clauses, so that the score is the same as that of a search without limits.
+                float score = 0f;
                 foreach (var scorer in _scorers)
                 {
-                    if (scorer.CurrentDoc <= limitEnd)
-                        scorer.CurrentDoc = scorer.Postings.Advance(limitEnd + 1);
-                }
-                continue;
-            }
-
-            _blocksScored++;
-
-            float totalScore = 0f;
-            foreach (var scorer in _scorers)
-            {
-                if (scorer.CurrentDoc == minDoc)
-                {
-                    totalScore += scorer.ScoreCurrent();
+                    if (scorer.CurrentDoc != document)
+                        continue;
+                    score += scorer.ScoreCurrent();
                     scorer.CurrentDoc = scorer.Postings.NextDoc();
                 }
+
+                if (isLive is null || isLive(document))
+                    collector.Collect(docBase + document, score);
+            }
+        }
+    }
+
+    /// <summary>Returns the last term at the first document that can exceed the threshold, or -1 if no document can.</summary>
+    private static int FindPivot(TermScorer[] order, float threshold)
+    {
+        double limit = 0;
+        int pivot = 0;
+        while (pivot < order.Length && order[pivot].CurrentDoc != BlockPostingsEnum.NoMoreDocs)
+        {
+            limit += order[pivot].MaxScore;
+            if (!CannotExceed(limit, threshold))
+            {
+                while (pivot + 1 < order.Length && order[pivot + 1].CurrentDoc == order[pivot].CurrentDoc)
+                    pivot++;
+                return pivot;
             }
 
-            if (isLive is null || isLive(minDoc))
-                collector.Collect(docBase + minDoc, totalScore);
+            pivot++;
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// The limits are added in another order than the scores, which are rounded after each term, so they get a little more
+    /// room than that rounding can take.
+    /// </summary>
+    internal static bool CannotExceed(double limit, float threshold) => limit * (1 + 1e-5) <= threshold;
+
+    private static void MoveTo(Span<TermScorer> scorers, int document)
+    {
+        foreach (var scorer in scorers)
+        {
+            if (scorer.CurrentDoc < document)
+                scorer.CurrentDoc = scorer.Postings.Advance(document);
+        }
+    }
+
+    /// <summary>Only a few terms have moved each time, so this makes few exchanges.</summary>
+    private static void SortByCurrentDocument(TermScorer[] order)
+    {
+        for (int i = 1; i < order.Length; i++)
+        {
+            var scorer = order[i];
+            int at = i;
+            for (; at > 0 && order[at - 1].CurrentDoc > scorer.CurrentDoc; at--)
+                order[at] = order[at - 1];
+            order[at] = scorer;
         }
     }
 
@@ -240,11 +286,11 @@ internal sealed class BlockMaxWandScorer
             return score;
         }
 
-        /// <summary>Returns the highest score in the block holding <see cref="CurrentDoc"/>, and that block's last document.</summary>
-        public float GetCurrentBlockMaxScore(out int lastDocId)
+        /// <summary>Returns the highest score in the block that would hold the document, and that block's last document. Documents must rise.</summary>
+        public float GetBlockMaxScore(int document, out int lastDocId)
         {
             var blocks = Postings.SkipEntries;
-            while (_currentBlock < blocks.Length && blocks[_currentBlock].LastDocId < CurrentDoc)
+            while (_currentBlock < blocks.Length && blocks[_currentBlock].LastDocId < document)
                 _currentBlock++;
 
             if (_currentBlock < blocks.Length)

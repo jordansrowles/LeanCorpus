@@ -191,7 +191,7 @@ internal sealed class Int64BKDReader : IDisposable
         else
             SkipNode(input, bodyEnd, ref position, depth + 1);
 
-        if (!(max < splitValue))
+        if (max >= splitValue)
             points += EstimateNode(input, bodyEnd, ref position, min, max, depth + 1);
         else
             SkipNode(input, bodyEnd, ref position, depth + 1);

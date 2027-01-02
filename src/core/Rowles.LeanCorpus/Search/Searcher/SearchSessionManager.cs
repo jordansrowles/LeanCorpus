@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Rowles.LeanCorpus.Search.Queries;
@@ -163,7 +164,10 @@ public sealed class SearchSessionManager : IDisposable
         SessionState[] states;
         lock (_lock)
         {
-            if (_disposed) return; _disposed = true; _timer.Dispose();
+            if (_disposed)
+                return;
+            _disposed = true;
+            _timer.Dispose();
             states = _sessions.Values.ToArray(); _sessions.Clear();
             foreach (var state in states) RetireLocked(state, SearchSessionFailureReason.Closed);
         }
@@ -245,16 +249,25 @@ public sealed class SearchSessionManager : IDisposable
     private static string FormatGeoOrigin(Rowles.LeanCorpus.Search.Geo.GeoPoint? origin)
     {
         var value = origin ?? throw new InvalidOperationException("A geographic distance sort has no origin.");
-        return FormattableString.Invariant($"{value.Latitude:R},{value.Longitude:R}");
+        return string.Create(CultureInfo.InvariantCulture, $"{value.Latitude:R},{value.Longitude:R}");
     }
 
     private static string FormatXYOrigin(Rowles.LeanCorpus.Search.XY.XYPoint? origin)
     {
         var value = origin ?? throw new InvalidOperationException("A Cartesian distance sort has no origin.");
-        return FormattableString.Invariant($"{value.X:R},{value.Y:R}");
+        return string.Create(CultureInfo.InvariantCulture, $"{value.X:R},{value.Y:R}");
     }
     private static void ValidateSorts(IReadOnlyList<SortField> sorts)
-    { if (sorts.Count is < 1 or > 32) throw new ArgumentException("Cursor pagination supports between one and 32 sort fields.", nameof(sorts)); foreach (var sort in sorts) if (sort.Type is SortFieldType.Numeric or SortFieldType.Int64 or SortFieldType.String or SortFieldType.GeoDistance or SortFieldType.XYDistance && string.IsNullOrWhiteSpace(sort.FieldName)) throw new ArgumentException("Field sorts require a field name.", nameof(sorts)); }
+    {
+        if (sorts.Count is < 1 or > 32)
+            throw new ArgumentException("Cursor pagination supports between one and 32 sort fields.", nameof(sorts));
+        foreach (var sort in sorts)
+        {
+            if (sort.Type is SortFieldType.Numeric or SortFieldType.Int64 or SortFieldType.String or SortFieldType.GeoDistance or SortFieldType.XYDistance
+                && string.IsNullOrWhiteSpace(sort.FieldName))
+                throw new ArgumentException("Field sorts require a field name.", nameof(sorts));
+        }
+    }
     private static void ValidateOptions(SearchSessionOptions options)
     {
         if (options.MaximumLifetime <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(options.MaximumLifetime));

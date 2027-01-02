@@ -29,9 +29,17 @@ public sealed class SlowQueryLog : IDisposable
     /// Whether each entry explains the score of the query's best hit. Only <see cref="Search.Queries.TermQuery"/> and
     /// <see cref="Search.Queries.VectorQuery"/> can be explained; entries for other queries, and for queries
     /// without hits, have no explanation. Explaining runs on the searching thread after the query is timed,
-    /// and for a vector query costs about as much as the query itself. Default: <see langword="false"/>.
+    /// and for a vector query costs about as much as the query itself. The explanation of a term query names
+    /// the term. Default: <see langword="false"/>.
     /// </summary>
     public bool IncludeExplain { get; init; }
+
+    /// <summary>
+    /// Whether each entry holds the text of the query, such as <c>+body:run -title:"red apple"~2</c>, cut at 4,096
+    /// characters. Searches can hold personal data, so only the type of the query is recorded unless you turn this
+    /// on. Default: <see langword="false"/>.
+    /// </summary>
+    public bool IncludeQueryText { get; init; }
 
     /// <summary>Creates a slow query log that writes to the given <see cref="TextWriter"/>.</summary>
     public SlowQueryLog(double thresholdMs, TextWriter writer, bool ownsWriter = false)
@@ -75,7 +83,7 @@ public sealed class SlowQueryLog : IDisposable
         {
             Timestamp = DateTime.UtcNow,
             QueryType = query.GetType().Name,
-            Query = query.ToString() ?? query.GetType().Name,
+            Query = QueryText.For(query, IncludeQueryText),
             ElapsedMs = Math.Round(elapsed.TotalMilliseconds, 2),
             TotalHits = totalHits,
             Explanation = explanation

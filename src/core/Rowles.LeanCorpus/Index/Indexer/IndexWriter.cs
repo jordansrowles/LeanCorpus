@@ -69,15 +69,14 @@ public sealed partial class IndexWriter : IDisposable
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly CancellationToken _shutdownToken;
     private readonly Lock _mergeLock = new();
-    private readonly Lock _mergeIoLock = new();
+    // One commit, refresh, snapshot, rollback, import or merge by a caller at a time. It is taken before the write lock,
+    // which a commit or refresh lets go of while buffered documents are written.
+    private readonly Lock _commitLock = new();
 
     #endregion
 
     // Snapshot state
     private readonly List<IndexSnapshot> _heldSnapshots = [];
-
-    // DWPT state
-    private DocumentsWriterPerThread[]? _dwptPool;
 
     // Detached flush state
     private readonly FlushCoordinator _flushCoordinator;
@@ -340,6 +339,7 @@ public sealed partial class IndexWriter : IDisposable
                 }
             }
 
+            lock (_commitLock)
             lock (_writeLock)
             {
                 AnalysisIdentities.EnsureImport(recovery.FieldAnalysisIdentities, sourceSegments);
@@ -403,19 +403,9 @@ public sealed partial class IndexWriter : IDisposable
 
     public void Commit()
     {
-        if (Volatile.Read(ref _indexingFailed) != 0)
-        {
-            // A background physical flush may have failed before this barrier
-            // entered. Terminalise its coordinator state first, so Dispose does
-            // not encounter the same already-observed failure a second time.
-            if (_flushCoordinator.HasPendingFlush)
-            {
-                DwptManager.ReconcileFatalFailure(this);
-                lock (_writeLock)
-                    DwptManager.WaitForPendingFlushes(this);
-            }
-        }
-        ThrowIfIndexingFailedWithCause();
+        if (HasIndexingFailed && _flushCoordinator.HasPendingFlush)
+            DwptManager.ReconcileFatalFailure(this);
+        ThrowIfFlushFailed();
         EnterIndexingOperation();
         try
         {
@@ -442,7 +432,7 @@ public sealed partial class IndexWriter : IDisposable
     /// </summary>
     public void PrepareCommit()
     {
-        ThrowIfIndexingFailedWithCause();
+        ThrowIfFlushFailed();
         EnterIndexingOperation();
         try
         {
@@ -463,7 +453,7 @@ public sealed partial class IndexWriter : IDisposable
         EnterIndexingOperation();
         try
         {
-            lock (_mergeIoLock)
+            lock (_commitLock)
             lock (_writeLock)
             {
                 CommitManager.RollbackPrepared(this);
@@ -553,7 +543,7 @@ public sealed partial class IndexWriter : IDisposable
     public IReadOnlyList<SegmentInfo> GetNrtSegments()
     {
         ThrowIfClosingOrDisposed();
-        ThrowIfIndexingFailedWithCause();
+        ThrowIfFlushFailed();
         // Applying deletes writes files, so closing must wait for this before another writer may open.
         EnterIndexingOperation();
         try
@@ -571,7 +561,7 @@ public sealed partial class IndexWriter : IDisposable
     public IndexSnapshot CreateSnapshot()
     {
         ThrowIfClosingOrDisposed();
-        ThrowIfIndexingFailedWithCause();
+        ThrowIfFlushFailed();
         EnterIndexingOperation();
         try
         {
@@ -714,7 +704,7 @@ public sealed partial class IndexWriter : IDisposable
         // A prepared commit that was never committed is abandoned, as if Rollback() had been called.
         CaptureDisposeFailure(ref failure, () =>
         {
-            lock (_mergeIoLock)
+            lock (_commitLock)
             lock (_writeLock)
                 CommitManager.RollbackPrepared(this);
         }, "dispose-rollback-prepared");
@@ -832,12 +822,23 @@ public sealed partial class IndexWriter : IDisposable
     }
 
     /// <summary>
+    /// Waits until a commit or refresh has written its documents when enough later ones wait behind them. The caller must
+    /// not hold the write lock, or updates that still have room in a buffer would wait too.
+    /// </summary>
+    internal void ThrottleForCut()
+    {
+        if (_flushCoordinator.HoldsEnough)
+            _flushCoordinator.WaitForHeld();
+    }
+
+    /// <summary>
     /// Waits for a running merge when the segment or merge byte limit is reached. The caller must not hold the write
     /// lock, which the merge needs to finish.
     /// </summary>
     internal void ThrottleForMerge()
     {
         System.Diagnostics.Debug.Assert(!_writeLock.IsHeldByCurrentThread, "Waiting for a merge while holding the write lock stops the merge.");
+        ThrottleForCut();
         if (!ShouldThrottleForMerge())
             return;
 
@@ -845,6 +846,8 @@ public sealed partial class IndexWriter : IDisposable
         // physical work has completed and ordered publication has run. This
         // throttle is intentionally the producer-side barrier which makes the
         // configured segment ceiling effective rather than merely advisory.
+        // Most of the wait is over before the write lock is taken, so deletes go on.
+        _flushCoordinator.WaitForHeld();
         lock (_writeLock)
             DwptManager.WaitForPendingFlushes(this);
 

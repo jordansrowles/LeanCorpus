@@ -383,8 +383,8 @@ public sealed class IndexSnapshotTests : IDisposable
 
         var snapshot = writer.CreateSnapshot();
         writer.ReleaseSnapshot(snapshot);
-        // Second release should not throw
         writer.ReleaseSnapshot(snapshot);
+        Assert.Empty(writer.HeldSnapshots);
     }
 
     [Theory(DisplayName = "Snapshot: Never holds a replaced document beside its replacement")]

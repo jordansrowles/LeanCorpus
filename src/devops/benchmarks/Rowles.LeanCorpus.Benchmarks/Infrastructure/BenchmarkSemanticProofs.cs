@@ -109,7 +109,7 @@ internal static class BenchmarkSemanticProofs
         string methodName,
         IReadOnlyDictionary<string, string> parameters)
     {
-        string shortType = typeName.Split('.').Last();
+        string shortType = typeName.Split('.')[^1];
         var matching = proofs.Where(proof =>
                 string.Equals(proof.TypeName, shortType, StringComparison.Ordinal) &&
                 proof.Methods.Contains(methodName, StringComparer.Ordinal) &&

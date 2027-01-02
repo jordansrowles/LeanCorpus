@@ -48,7 +48,7 @@ internal sealed partial class PosixFileSystem : IPlatformFileSystem
             finally { _ = close(descriptor); }
 
             if (syncResult != 0)
-                ThrowErrno("fsync", path, syncError);
+                throw new DiskSyncException($"fsync('{path}') failed: errno {syncError}.", syncError);
         }
         finally
         {

@@ -553,7 +553,10 @@ public sealed class IndexWriterConfig
                 "SoftDeleteRetentionSeconds must be positive when SoftDeletesEnabled is true.",
                 nameof(SoftDeleteRetentionSeconds));
 
-        if (CodecCatalog is null || !CodecCatalog.TryGetCompressionCodec((byte)CompressionPolicy, out _))
+        if (CodecCatalog is null)
+            throw new ArgumentException("CodecCatalog must not be null.", nameof(CodecCatalog));
+
+        if (!CodecCatalog.TryGetCompressionCodec((byte)CompressionPolicy, out _))
             throw new ArgumentException(
                 $"No compression codec is registered for policy '{CompressionPolicy}'. " +
                 "Add the matching codec to the writer's immutable CodecCatalog before opening the writer.",

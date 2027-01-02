@@ -245,7 +245,31 @@ internal static partial class SegmentFlusher
             }
         }
 
-        // DocValues
+        WriteDocValues(source, basePath, docCount);
+        if (source.NumericIndex.Count > 0)
+            WriteNumericBkdTree(source, basePath, docCount, config);
+        if (source.Int64Index.Count > 0)
+            WriteInt64BkdTree(source, basePath, docCount, config);
+
+        if (source.PackedBkdFields.Count > 0)
+        {
+            PackedBkdWriter.Write(
+                basePath + ".pbkd",
+                source.PackedBkdFields,
+                PackedBkdBuildOptions.Default with { SpillDirectory = directoryPath });
+        }
+
+        if (source.ShapeDocValuesFields.Count > 0)
+            ShapeDocValuesWriter.Write(basePath + ".dvg", docCount, source.ShapeDocValuesFields);
+
+        flushSw.Stop();
+        config.Metrics.RecordFlush(flushSw.Elapsed);
+        elapsed = flushSw.Elapsed;
+        return segInfo;
+    }
+
+    private static void WriteDocValues(DwptFlushSnapshot source, string basePath, int docCount)
+    {
         if (source.NumericDocValues.Count > 0)
         {
             // Only documents that wrote doc values for the field are present. A document that indexed the
@@ -274,62 +298,44 @@ internal static partial class SegmentFlusher
 
         if (source.BinaryDocValues.Count > 0)
             BinaryDocValuesWriter.Write(basePath + ".dvb", DenseMultiValueColumns(source.BinaryDocValues, docCount), docCount);
+    }
 
-        // BKD tree
-        if (source.NumericIndex.Count > 0)
+    private static void WriteNumericBkdTree(DwptFlushSnapshot source, string basePath, int docCount, IndexWriterConfig config)
+    {
+        var bkdData = new Dictionary<string, List<(double Value, int DocId)>>(source.NumericIndex.Count, StringComparer.Ordinal);
+        foreach (var (field, docMap) in source.NumericIndex)
         {
-            var bkdData = new Dictionary<string, List<(double Value, int DocId)>>(source.NumericIndex.Count, StringComparer.Ordinal);
-            foreach (var (field, docMap) in source.NumericIndex)
+            var points = new List<(double Value, int DocId)>(docMap.Count);
+            foreach (var (docId, value) in docMap)
             {
-                var points = new List<(double Value, int DocId)>(docMap.Count);
-                foreach (var (docId, value) in docMap)
-                {
-                    if (docId < docCount)
-                        points.Add((value, docId));
-                }
-                if (points.Count > 0)
-                    bkdData[field] = points;
+                if (docId < docCount)
+                    points.Add((value, docId));
             }
-            AddCompanionPoints(source.NumericExtraPoints, bkdData, docCount);
-            if (bkdData.Count > 0)
-                BKDWriter.Write(basePath + ".bkd", bkdData, config.BKDMaxLeafSize);
+            if (points.Count > 0)
+                bkdData[field] = points;
         }
+        AddCompanionPoints(source.NumericExtraPoints, bkdData, docCount);
+        if (bkdData.Count > 0)
+            BKDWriter.Write(basePath + ".bkd", bkdData, config.BKDMaxLeafSize);
+    }
 
-        // 64-bit integer BKD tree
-        if (source.Int64Index.Count > 0)
+    private static void WriteInt64BkdTree(DwptFlushSnapshot source, string basePath, int docCount, IndexWriterConfig config)
+    {
+        var int64BkdData = new Dictionary<string, List<(long Value, int DocId)>>(source.Int64Index.Count, StringComparer.Ordinal);
+        foreach (var (field, docMap) in source.Int64Index)
         {
-            var int64BkdData = new Dictionary<string, List<(long Value, int DocId)>>(source.Int64Index.Count, StringComparer.Ordinal);
-            foreach (var (field, docMap) in source.Int64Index)
+            var points = new List<(long Value, int DocId)>(docMap.Count);
+            foreach (var (docId, value) in docMap)
             {
-                var points = new List<(long Value, int DocId)>(docMap.Count);
-                foreach (var (docId, value) in docMap)
-                {
-                    if (docId < docCount)
-                        points.Add((value, docId));
-                }
-                if (points.Count > 0)
-                    int64BkdData[field] = points;
+                if (docId < docCount)
+                    points.Add((value, docId));
             }
-            AddCompanionPoints(source.Int64ExtraPoints, int64BkdData, docCount);
-            if (int64BkdData.Count > 0)
-                Int64BKDWriter.Write(basePath + ".bkdl", int64BkdData, config.BKDMaxLeafSize);
+            if (points.Count > 0)
+                int64BkdData[field] = points;
         }
-
-        if (source.PackedBkdFields.Count > 0)
-        {
-            PackedBkdWriter.Write(
-                basePath + ".pbkd",
-                source.PackedBkdFields,
-                PackedBkdBuildOptions.Default with { SpillDirectory = directoryPath });
-        }
-
-        if (source.ShapeDocValuesFields.Count > 0)
-            ShapeDocValuesWriter.Write(basePath + ".dvg", docCount, source.ShapeDocValuesFields);
-
-        flushSw.Stop();
-        config.Metrics.RecordFlush(flushSw.Elapsed);
-        elapsed = flushSw.Elapsed;
-        return segInfo;
+        AddCompanionPoints(source.Int64ExtraPoints, int64BkdData, docCount);
+        if (int64BkdData.Count > 0)
+            Int64BKDWriter.Write(basePath + ".bkdl", int64BkdData, config.BKDMaxLeafSize);
     }
 
     private sealed class TermVectorCollector

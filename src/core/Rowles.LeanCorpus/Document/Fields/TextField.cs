@@ -34,6 +34,7 @@ public sealed class TextField : IField
     /// <param name="storeDocValues">
     /// Whether to populate DocValues for this field. Defaults to <c>false</c>
     /// because <see cref="TextField"/> does not currently populate DocValues.
+    /// In 5.0 the schema decides this, with the usage of the field mapping.
     /// </param>
     /// <param name="indexOptions">
     /// Controls which postings data is written to the inverted index.

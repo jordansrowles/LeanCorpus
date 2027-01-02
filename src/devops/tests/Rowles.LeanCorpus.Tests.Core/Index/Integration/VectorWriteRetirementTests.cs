@@ -224,25 +224,6 @@ public sealed class VectorWriteRetirementTests
         }
     }
 
-    [Fact]
-    public void DirectInt8WriterIsRejectedBeforeCreatingOutput()
-    {
-        string path = Path.Combine(RepositoryTemporaryStorage.GetAreaRoot("tests"), $"vector-int8-direct-{Guid.NewGuid():N}.vq");
-        try
-        {
-            var exception = Assert.Throws<InvalidOperationException>(() =>
-                QuantisedVectorWriter.WriteInt8(path, 1, 2,
-                    new Dictionary<int, ReadOnlyMemory<float>> { [0] = new float[] { 1f, 0f } }));
-
-            Assert.Contains("Int8WriteRetired", exception.Message, StringComparison.Ordinal);
-            Assert.False(File.Exists(path));
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-    }
-
     private static LeanDocument Document(string id, float[] vector)
     {
         var document = new LeanDocument();

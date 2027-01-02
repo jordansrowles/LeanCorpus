@@ -174,8 +174,8 @@ by the caller retain caller ownership.
 | `DamagedFilePolicy` | `Report` | `FailSearches` makes searches fail once a file they need is found to be damaged. |
 | `FileDamaged` | `null` | Called once for each damaged file, on the checking thread. |
 | `Metrics` | null collector | Search metrics destination. |
-| `SlowQueryLog` | `null` | Optional structured slow-query logger. |
-| `SearchAnalytics` | `null` | Optional query analytics collector. |
+| `SlowQueryLog` | `null` | Optional structured slow-query logger. Records the query text only with `IncludeQueryText`. |
+| `SearchAnalytics` | `null` | Optional query analytics collector. Records the query text only with `IncludeQueryText`. |
 
 The query cache is not an LRU and does not store per-segment filter bitsets. See [Query cache](../tips/02-query-cache.md).
 

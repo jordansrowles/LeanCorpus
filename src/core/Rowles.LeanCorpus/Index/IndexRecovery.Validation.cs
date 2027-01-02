@@ -7,6 +7,8 @@ namespace Rowles.LeanCorpus.Index;
 
 public static partial class IndexRecovery
 {
+    private const string LiveDocsFormat = "leancorpus.deletes.live-docs";
+
     private static SegmentRejection? ValidateSegment(
         MMapDirectory directory,
         Segment.DirectoryListing listing,
@@ -27,6 +29,12 @@ public static partial class IndexRecovery
                     deletions.Exception is { } unread ? Classify(unread) : RecoveryRejectionReason.InvalidData,
                     currentFile, "deletion state is invalid", deletions.Exception);
 
+            // A refresh finds most segments as they were. ApplyTo has compared the metadata with the commit's record of it.
+            DateTime startedUtc = DateTime.UtcNow;
+            uint? metadataChecksum = structureOnly ? segInfo.MetadataChecksum : null;
+            if (metadataChecksum is { } unchanged && directory.CheckedFiles.IsSegmentUnchanged(directoryPath, segId, unchanged))
+                return null;
+
             using Segment.ISegmentFileSource source = segInfo.IsCompoundFile
                 ? new Segment.CompoundSegmentFileSource(directory, segId, listing)
                 : new Segment.LooseSegmentFileSource(directory, segId, listing);
@@ -44,6 +52,7 @@ public static partial class IndexRecovery
             string? container = segInfo.IsCompoundFile ? segId + ".cfs" : null;
             var containerStamp = container is null ? default : FileStamp.Of(Path.Combine(directoryPath, container));
             bool containerChecked = container is not null;
+            List<(string FileName, FileStamp Stamp)> passed = container is null ? [] : [(container, containerStamp)];
             foreach (var fileName in source.EnumerateFiles())
             {
                 if (!catalog.TryMatchFile(fileName, out var descriptor) ||
@@ -66,24 +75,28 @@ public static partial class IndexRecovery
                 }
 
                 currentFile = fileName;
+                bool isInContainer = container is not null && !directory.FileExists(fileName);
+                var stamp = isInContainer ? default : FileStamp.Of(Path.Combine(directoryPath, fileName));
                 using var input = source.OpenInput(fileName);
                 if (Segment.SegmentFormatVersions.FindMismatch(segInfo, fileName, input) is { } mismatch)
                     return new SegmentRejection(RecoveryRejectionReason.InvalidData, fileName, mismatch, null);
-                if (directory.FileExists(fileName))
+                bool contentsChecked = ValidateCodecFile(input, descriptor, segInfo.DocCount, structureOnly);
+                if (isInContainer)
                 {
-                    var stamp = FileStamp.Of(Path.Combine(directoryPath, fileName));
-                    if (ValidateCodecFile(input, descriptor, segInfo.DocCount, structureOnly))
-                        directory.CheckedFiles.RecordValid(fileName, stamp);
+                    containerChecked &= contentsChecked;
+                    continue;
                 }
-                else
-                {
-                    containerChecked &= ValidateCodecFile(
-                        input, descriptor, segInfo.DocCount, structureOnly);
-                }
+
+                if (contentsChecked)
+                    directory.CheckedFiles.RecordValid(fileName, stamp);
+                if (descriptor.FormatId != LiveDocsFormat)
+                    passed.Add((fileName, stamp));
             }
 
             if (containerChecked)
                 directory.CheckedFiles.RecordValid(container!, containerStamp);
+            if (metadataChecksum is { } checksum)
+                directory.CheckedFiles.RecordSegment(segId, checksum, passed, startedUtc);
 
             return null;
         }
@@ -154,7 +167,7 @@ public static partial class IndexRecovery
                 case "leancorpus.numeric-structures.int64-numeric-index":
                     _ = NumericIndexCodec.ReadInt64(input);
                     return;
-                case "leancorpus.deletes.live-docs":
+                case LiveDocsFormat:
                     _ = Segment.LiveDocs.Deserialise(input, maxDoc);
                     return;
                 case "leancorpus.deletes.parent-bitset":

@@ -95,6 +95,12 @@ public sealed class WorkflowRunnerTests
 
         await Assert.ThrowsAsync<ArgumentException>(() => runner.RunAsync(unknown, ["build"], cancellationToken: TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<ArgumentException>(() => runner.RunAsync(cycle, ["first"], cancellationToken: TestContext.Current.CancellationToken));
+        var duplicate = await Assert.ThrowsAsync<ArgumentException>(() =>
+            runner.RunAsync([unknown[0], unknown[0]], ["restore"], cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal("Workflow target 'restore' is defined more than once.", duplicate.Message);
+        var missing = await Assert.ThrowsAsync<ArgumentException>(() =>
+            runner.RunAsync([unknown[0]], ["build"], cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal("Requested workflow target 'build' is not defined.", missing.Message);
         Assert.Equal(0, started);
     }
 

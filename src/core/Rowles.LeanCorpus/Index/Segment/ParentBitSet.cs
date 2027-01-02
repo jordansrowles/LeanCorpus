@@ -162,7 +162,7 @@ internal sealed class ParentBitSet
             for (int i = 0; i < wordCount; i++) bits[i] = input.ReadInt64();
 
             int usedBitsInLastWord = length & (BitsPerWord - 1);
-            if (usedBitsInLastWord != 0 && bits.Length > 0)
+            if (usedBitsInLastWord != 0)
             {
                 ulong validBitsMask = (1UL << usedBitsInLastWord) - 1;
                 if (((ulong)bits[^1] & ~validBitsMask) != 0)

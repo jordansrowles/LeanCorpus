@@ -87,7 +87,7 @@ public sealed partial class IndexWriter
     internal Lock WriteLock => _writeLock;
     internal CancellationTokenSource MergeCts => _mergeCts;
     internal Lock MergeLock => _mergeLock;
-    internal Lock MergeIoLock => _mergeIoLock;
+    internal Lock CommitLock => _commitLock;
 
     internal ref long NextSequenceNumberMut => ref _nextSequenceNumber;
 
@@ -176,7 +176,7 @@ public sealed partial class IndexWriter
 
     internal Dictionary<string, int> FieldOrdinals => _fieldOrdinals;
     internal List<IndexSnapshot> HeldSnapshots => _heldSnapshots;
-    internal DocumentsWriterPerThread[]? DwptPool { get => _dwptPool; set => _dwptPool = value; }
+    internal DocumentsWriterPerThread[]? DwptPool { get; set; }
 
     internal SemaphoreSlim? BackpressureSemaphore => _backpressureSemaphore;
 

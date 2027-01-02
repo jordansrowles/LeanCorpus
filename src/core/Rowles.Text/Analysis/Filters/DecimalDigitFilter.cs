@@ -44,9 +44,8 @@ public sealed class DecimalDigitFilter : ISpanTokenFilter
             {
                 if (UnicodeTokenisation.TryDecodeRuneAt(text, i, out Rune rune, out int width))
                 {
-                    if (Rune.GetUnicodeCategory(rune) == UnicodeCategory.DecimalDigitNumber &&
-                        Rune.GetNumericValue(rune) is double value && value is >= 0 and <= 9 && value == Math.Truncate(value))
-                        buffer[write++] = (char)('0' + (int)value);
+                    if (Rune.IsDigit(rune))
+                        buffer[write++] = (char)('0' + (int)Rune.GetNumericValue(rune));
                     else
                         write += rune.EncodeToUtf16(buffer[write..]);
                 }

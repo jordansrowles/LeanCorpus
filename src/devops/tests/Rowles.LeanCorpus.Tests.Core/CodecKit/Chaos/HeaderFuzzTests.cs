@@ -16,42 +16,51 @@ public sealed class HeaderFuzzTests : IClassFixture<ChaosDirectoryFixture>
 
     public HeaderFuzzTests(ChaosDirectoryFixture fixture) => _fixture = fixture;
 
-    [Property(MaxTest = 100)]
-    public void RandomBytes_AsHeader_BinaryReader_DoesNotCrash(byte[] randomBytes)
+    [Property(MaxTest = 300)]
+    public void RandomBytes_AsHeader_AreReadOrRefused(byte[] randomBytes) => CheckHeader(randomBytes);
+
+    [Theory(DisplayName = "Codec header: A body length that the file does not have is refused without reserving memory for it")]
+    [InlineData(new byte[] { 1, 0xFE, 0xFF, 0xFF, 0xFF, 0x0F })] // 2,147,483,647
+    [InlineData(new byte[] { 1, 0x80, 0x80, 0x80, 0x80, 0x20 })] // 4,294,967,296
+    [InlineData(new byte[] { 1, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF })]
+    [InlineData(new byte[] { 1, 0x01 })] // -1
+    [InlineData(new byte[] { 1, 0x08, 7, 7, 7 })] // 4, with three bytes left
+    public void BodyLengthThatDoesNotFit_IsRefused(byte[] file)
     {
-        var path = Path.Combine(_fixture.Path, $"hf_bw_{Guid.NewGuid():N}.dat");
-        File.WriteAllBytes(path, randomBytes);
-
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        using var reader = new System.IO.BinaryReader(fs, System.Text.Encoding.UTF8, leaveOpen: false);
-
-        try
-        {
-            CodecFileHeader.Read(reader, CodecFormats.TermDictionary);
-            // Success is fine
-        }
-        catch (Exception)
-        {
-            // Exception is fine too — just must not be an uncatchable crash
-        }
+        CheckHeader(file);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.False(CheckHeader(file));
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1_000_000);
     }
 
-    [Property(MaxTest = 100)]
-    public void RandomBytes_AsHeader_IndexInput_DoesNotCrash(byte[] randomBytes)
+    /// <summary>Whether both readers accept the bytes. They must agree, and may only fail in the two ways that callers expect.</summary>
+    private bool CheckHeader(byte[] file)
     {
-        var path = Path.Combine(_fixture.Path, $"hf_ii_{Guid.NewGuid():N}.dat");
-        File.WriteAllBytes(path, randomBytes);
-
+        var path = Path.Combine(_fixture.Path, $"hf_{Guid.NewGuid():N}.dat");
+        File.WriteAllBytes(path, file);
         using var input = new IndexInput(path);
+        using var reader = new BinaryReader(new MemoryStream(file));
 
+        bool mapped = TryRead(() => CodecFileHeader.Read(input, CodecFormats.TermDictionary), file);
+        Assert.Equal(mapped, TryRead(() => CodecFileHeader.Read(reader, CodecFormats.TermDictionary), file));
+        return mapped;
+    }
+
+    private static bool TryRead(Func<CodecFileHeader.ReadResult> read, byte[] file)
+    {
+        CodecFileHeader.ReadResult result;
         try
         {
-            CodecFileHeader.Read(input, CodecFormats.TermDictionary);
+            result = read();
         }
-        catch (Exception)
+        catch (Exception exception) when (exception is InvalidDataException or EndOfStreamException)
         {
-            // Exception acceptable, crash is not
+            return false;
         }
+
+        Assert.Equal(file[0], result.Version);
+        Assert.True(file.AsSpan(1).IndexOf(result.Body) >= 0, "The body must come from the file.");
+        return true;
     }
 
     [Property(MaxTest = 50)]
@@ -71,17 +80,6 @@ public sealed class HeaderFuzzTests : IClassFixture<ChaosDirectoryFixture>
         Assert.Equal(1, result.Version);
         Assert.Equal(1, File.ReadAllBytes(path)[0]);
         Assert.Equal(body, result.Body);
-    }
-
-    private static byte CodecFormats_decode_version(ICodec<byte[]> format)
-    {
-        // Write a 1-byte body and read version
-        using var ms = new System.IO.MemoryStream();
-        using (var bw = new System.IO.BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
-            CodecFileHeader.Write(bw, format, [0x00]);
-
-        byte[] data = ms.ToArray();
-        return data[0]; // first byte is the version
     }
 
     [Property(MaxTest = 50)]

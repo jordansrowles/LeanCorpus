@@ -628,11 +628,8 @@ internal static class SegmentMergePlanner
         long? min = null;
         foreach (var seg in segments)
         {
-            if (seg.MinSequenceNumber.HasValue)
-            {
-                if (!min.HasValue || seg.MinSequenceNumber.Value < min.Value)
-                    min = seg.MinSequenceNumber.Value;
-            }
+            if (seg.MinSequenceNumber.HasValue && (!min.HasValue || seg.MinSequenceNumber.Value < min.Value))
+                min = seg.MinSequenceNumber.Value;
         }
         return min;
     }
@@ -642,11 +639,8 @@ internal static class SegmentMergePlanner
         long? max = null;
         foreach (var seg in segments)
         {
-            if (seg.MaxSequenceNumber.HasValue)
-            {
-                if (!max.HasValue || seg.MaxSequenceNumber.Value > max.Value)
-                    max = seg.MaxSequenceNumber.Value;
-            }
+            if (seg.MaxSequenceNumber.HasValue && (!max.HasValue || seg.MaxSequenceNumber.Value > max.Value))
+                max = seg.MaxSequenceNumber.Value;
         }
         return max;
     }

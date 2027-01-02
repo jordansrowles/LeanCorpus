@@ -248,8 +248,8 @@ public sealed class IndexSearcherConfig
     /// <summary>
     /// Enable Block-Max WAND scoring for disjunctive (OR) queries.
     /// When true, the searcher uses per-block impact metadata to skip
-    /// non-competitive blocks during top-K evaluation. Most effective for
-    /// large OR queries against indexes with many documents per term.
+    /// non-competitive blocks during top-K evaluation. The normal path scores
+    /// whole blocks at once and is usually faster, so measure before enabling this.
     /// Default: false.
     /// </summary>
     public bool EnableBlockMaxWand { get; set; }

@@ -57,23 +57,7 @@ internal sealed partial class QueryCompiler
         }
 
         QueryCompilationBudget budget = GetQueryCompilationBudget();
-        var graph = new Analysis.TokenGraph();
-        for (int index = 0; index < tokens.Count; index++)
-        {
-            Analysis.Token token = tokens[index];
-            string? edgeLimit = budget.TryReadGraphEdge();
-            if (edgeLimit is not null)
-                ThrowPhraseGraphLimitExceeded(edgeLimit, sourceOffset);
-            graph.Add(token);
-        }
-        graph.ValidateOrdered();
-
-        int start = graph.Edges.Min(static edge => edge.StartPosition);
-        int end = graph.Edges.Max(static edge => edge.EndPosition);
-        var byStart = graph.Edges.GroupBy(static edge => edge.StartPosition)
-            .ToDictionary(static group => group.Key, static group => group.ToArray());
-        int[] startPositions = byStart.Keys.Order().ToArray();
-        var graphPlan = new PhraseGraphPlan(start, end, startPositions, byStart);
+        var graphPlan = BuildPhraseGraph(tokens, budget, sourceOffset);
         int pathCount = 0;
         int compiledTermCount = 0;
         EnumeratePhraseGraphPaths(graphPlan, path =>
@@ -98,6 +82,27 @@ internal sealed partial class QueryCompiler
             throw new QueryParseException("Analysed phrase token graph has no complete path.", sourceOffset);
 
         return new PhraseQuerySyntaxExpansion(null, graphPlan, pathCount, compiledTermCount);
+    }
+
+    private PhraseGraphPlan BuildPhraseGraph(IReadOnlyList<Analysis.Token> tokens, QueryCompilationBudget budget, int sourceOffset)
+    {
+        var graph = new Analysis.TokenGraph();
+        for (int index = 0; index < tokens.Count; index++)
+        {
+            Analysis.Token token = tokens[index];
+            string? edgeLimit = budget.TryReadGraphEdge();
+            if (edgeLimit is not null)
+                ThrowPhraseGraphLimitExceeded(edgeLimit, sourceOffset);
+            graph.Add(token);
+        }
+        graph.ValidateOrdered();
+
+        int start = graph.Edges.Min(static edge => edge.StartPosition);
+        int end = graph.Edges.Max(static edge => edge.EndPosition);
+        var byStart = graph.Edges.GroupBy(static edge => edge.StartPosition)
+            .ToDictionary(static group => group.Key, static group => group.ToArray());
+        int[] startPositions = byStart.Keys.Order().ToArray();
+        return new PhraseGraphPlan(start, end, startPositions, byStart);
     }
 
     private void EnumeratePhraseGraphPaths(

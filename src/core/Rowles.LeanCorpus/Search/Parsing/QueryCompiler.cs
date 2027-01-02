@@ -253,17 +253,7 @@ internal sealed partial class QueryCompiler
         if (tokens.Count == 0)
             return null;
 
-        bool hasGraphEdge = false;
-        for (int index = 0; index < tokens.Count; index++)
-        {
-            if (tokens[index].PositionLength != 1)
-            {
-                hasGraphEdge = true;
-                break;
-            }
-        }
-
-        if (hasGraphEdge)
+        if (HasMultiPositionToken(tokens))
         {
             if (fuzzyMaxEdits.HasValue)
             {
@@ -299,6 +289,16 @@ internal sealed partial class QueryCompiler
         return positionQueries.Count == 1
             ? positionQueries[0]
             : CreateShouldQuery(positionQueries);
+    }
+
+    private static bool HasMultiPositionToken(IReadOnlyList<Analysis.Token> tokens)
+    {
+        for (int index = 0; index < tokens.Count; index++)
+        {
+            if (tokens[index].PositionLength != 1)
+                return true;
+        }
+        return false;
     }
 
     private QuerySyntax CreateShouldQuery(IReadOnlyList<QuerySyntax> queries) =>

@@ -28,11 +28,18 @@ The exact order is configured by the analyser. Changing it changes indexed terms
 | `SimpleAnalyser` | Letter-only tokenise, lowercase | Ignore digits and punctuation |
 | `Analyser` | Your tokeniser and filters | Custom pipeline |
 
-An analyser may also implement `ITermNormaliser` for wildcard and range query
-literals. This separate contract returns one term without stop-word removal or
-token-graph expansion. `StandardAnalyser` lowercases one token even when that
-token is a stop word; its regular `Analyse` pipeline continues to remove stop
-words.
+Every built-in analyser also implements `ITermNormaliser`, for the typed part of
+a wildcard or range. It returns one word with the letters that the index uses,
+and never removes or stems it. `StandardAnalyser` lowercases a stop word, for
+example, and its regular `Analyse` pipeline still removes it. A German
+`LanguageAnalyser` turns `Häuser` into `hauser`, while `Analyse` returns the stem
+`haus`.
+
+A pipeline built with `Analyser` does the same with its own filters. Lower case,
+accent folding, digits and elision are applied, and filters that only remove
+words or endings are passed over. Any other filter, such as synonyms or
+n-grams, makes it refuse. Implement `ITermNormaliser` on a custom filter, or on
+a custom stemmer that changes letters, to take part.
 
 ## Three starting points
 
@@ -62,10 +69,19 @@ Every pipeline tokenises, lowercases and removes the language's stop words, then
 | `nl` | `Tokeniser` | `DutchStemmer` (Snowball 3.2.0) | `rowles-analysis/nl/3.2.0` |
 | `ru` | `Tokeniser` | `RussianStemmer` (Snowball 3.2.0) | `rowles-analysis/ru/3.2.0` |
 | `ar` | `Tokeniser` | `ArabicStemmer` (Snowball 3.2.0) | `rowles-analysis/ar/3.2.0` |
+| `el` | `Tokeniser` | `GreekStemmer` (Snowball 3.2.0) | `rowles-analysis/el/3.2.0` |
+| `cs` | `Tokeniser` | `CzechStemmer` (Snowball 3.2.0) | `rowles-analysis/cs/3.2.0` |
+| `pl` | `Tokeniser` | `PolishStemmer` (Snowball 3.2.0) | `rowles-analysis/pl/3.2.0` |
+| `hu` | `Tokeniser` | `HungarianStemmer` (Snowball 3.2.0) | `rowles-analysis/hu/3.2.0` |
+| `ro` | `Tokeniser` | `RomanianStemmer` (Snowball 3.2.0) | `rowles-analysis/ro/3.2.0` |
+| `sv` | `Tokeniser` | `SwedishStemmer` (Snowball 3.2.0) | `rowles-analysis/sv/3.2.0` |
+| `da` | `Tokeniser` | `DanishStemmer` (Snowball 3.2.0) | `rowles-analysis/da/3.2.0` |
+| `no` | `Tokeniser` | `NorwegianStemmer` (Snowball 3.2.0) | `rowles-analysis/no/3.2.0` |
+| `fi` | `Tokeniser` | `FinnishStemmer` (Snowball 3.2.0) | `rowles-analysis/fi/3.2.0` |
 | `sk` | `Tokeniser` | `SlovakStemmer` | `rowles-analysis/sk/0.2.0` |
 | `zh` | `ChineseLexiconTokeniser` | None | `rowles-analysis/zh/0.3.0` |
 | `ja` | `JapaneseTokeniser` | None | `rowles-analysis/ja/0.3.0` |
-| `ko` | `CJKBigramTokeniser` | None | `rowles-analysis/ko/0.3.0` |
+| `ko` | `CJKBigramTokeniser` | None | `rowles-analysis/ko/0.4.0` |
 | `th` | `IcuTokeniser` | None | `rowles-analysis/th/0.1.0` |
 | `lo` | `IcuTokeniser` | None | `rowles-analysis/lo/0.1.0` |
 | `my` | `IcuTokeniser` | None | `rowles-analysis/my/0.1.0` |
@@ -76,6 +92,42 @@ Chinese uses lexicon-based longest-match segmentation, Japanese uses
 dictionary-backed Viterbi segmentation, and Korean keeps Hangul word runs
 intact. Thai, Lao, Burmese and Khmer keep each run of their script as one token
 and remove no stop words. For Arabic, upstream hamza normalisation is recommended.
+
+### Greek
+
+The `el` analyser also [folds the text](03-token-filters.md#text-folding) before it removes stop words and stems, so
+accents, capitals, the final `ς` and older spelling do not matter: `λόγος`, `λογος`, `ΛΟΓΟΣ` and `λόγου` all find each
+other, and so do `ἄνθρωπος` and `άνθρωποι`.
+
+```csharp
+var config = new IndexWriterConfig { DefaultAnalyser = AnalyserFactory.Create("el") };
+```
+
+The stems are those of Snowball 3.2.0, which has gaps:
+
+- Some forms of a word get different stems and do not find each other, such as `βιβλίο` and `βιβλία`
+  (snowballstem/snowball#344).
+- Snowball leaves nothing of a few short words, such as `ίδιο` and `ιστός`. The analyser keeps those as they are, so each
+  one finds only itself.
+
+`el` and the languages below are new in 4.5. An index that used another analyser for such text refuses the new one until you index the text again, or set
+`AcceptAnalysisIdentityChanges` to keep the old terms.
+
+### Czech, Polish, Hungarian and Romanian
+
+These analysers [fold](03-token-filters.md#text-folding) each stem, so a word can be found when it is typed without
+accents: `mesto` finds `město`, and `lodz` finds `Łódź`. The stemmer sees the accents first, because it needs them to know
+many endings. A word whose ending has the accent can therefore be missed: `domow` does not find `domów`. In Snowball's
+word lists, plain typing finds 67% of the accented words in Polish, 75% in Hungarian, 77% in Czech and 82% in Romanian.
+
+Romanian text may have `ș` and `ț` with a comma or with the older cedilla. Both are the same word.
+
+### Swedish, Danish, Norwegian and Finnish
+
+These are not folded, because `å`, `ä`, `ö`, `æ` and `ø` are letters of their own: `bocker` does not find `böcker`. For
+other rules, build a pipeline with `TextFolding.SwedishAndFinnish` or `TextFolding.DanishAndNorwegian`.
+
+`no`, `nb` and `nn` are one analyser. The stemmer is made for Bokmål, and the stop words cover Nynorsk too.
 
 ### Language packs
 
@@ -101,6 +153,9 @@ From then on `Create(code)` builds the language's lexicon pipeline: the lexicon'
 lower-casing and the language's stop words, without stemming. The registration lasts for the
 process and can be made once per language; registering the same identity again does nothing.
 Without a registration nothing changes: every existing pipeline keeps its tokens and identity.
+
+Japanese needs a pack or a dictionary of your own. The engine package has no Japanese dictionary, so without one
+`Create("ja")` throws `FileNotFoundException`, unless `lexicons/japanese.jlc` is next to your application.
 
 Use `LanguageLexicon` for your own data, or to build an analyser without registering:
 
@@ -148,6 +203,39 @@ A custom stemmer must implement `IShareableSpanStemmer` (safe to share) or
 `IThreadLocalSpanStemmer` (cloned per owner). Any other stemmer makes analysis throw
 `InvalidOperationException`, as with `LanguageAnalyser`.
 
+### Registering your own analyser
+
+`AnalyserFactory.Register` gives an analyser of your own a name, so `Create` accepts it like a
+language. That helps when the name comes from configuration:
+
+```csharp
+AnalyserFactory.Register("products", "myapp/products/1", () => new Analyser(
+    new Tokeniser(), new LowercaseFilter(), new TextFoldingFilter(TextFolding.General)));
+
+var products = AnalyserFactory.Create("products");
+```
+
+The second argument is the [identity](#analysis-identities-and-reindexing) of its output. Change it
+whenever the output can change, and an index with the old terms refuses the new analyser. Register
+once, before you open an index. The registration lasts for the life of the process, and
+`AnalyserFactory.RegisteredAnalysers` lists the names.
+
+Mistakes that could mix two analyses in one index are refused:
+
+| Registration | Result |
+| --- | --- |
+| The same name and identity again | Nothing happens, and the first function stays |
+| The same name with another identity | `InvalidOperationException` |
+| An identity that another name has | `InvalidOperationException` |
+| A name that stands for a built-in language, or `standard` or `keyword` | `ArgumentException` |
+| An identity that starts with `rowles-analysis/` | `ArgumentException` |
+| The function returns an analyser that declares another identity | `Create` throws `InvalidOperationException` |
+
+Case does not matter in a name. A language is recognised by the part before the first hyphen, so
+`en-products` is English and `my-products` is Burmese. Write `products-en` instead. A later version
+can add a language, and a name that then stands for it is refused, so do not use a plain language
+code if you can avoid it.
+
 ### Analysis identities and reindexing
 
 `AnalyserFactory.GetDefaultAnalysisId(code)` returns an identity such as `rowles-analysis/de/3.2.0`
@@ -172,7 +260,7 @@ field whose identity would change, with `AnalysisIdentityMismatchException`. A r
 checked when the writer opens; a new field before its first analysis. An analyser without an
 identity is recorded as `unidentified`, and so is every field while writer-level character
 filters are configured. Changing between two unidentified analysers is not detected, so identify
-custom pipelines with `AnalysisIdentity.Assign`.
+custom pipelines with `AnalysisIdentity.Assign` or `AnalyserFactory.Register`.
 
 An index written before 4.0 has no recorded identities, and its analysis matches none of the 4.0
 identities, because 4.0 also keeps position gaps where stop words are removed. The writer
@@ -185,10 +273,24 @@ Query analysis happens outside the index. Check a query analyser against the rec
 with `IndexAnalysisIdentities.EnsureCompatible(directory, field, analyser)`, or read them all with
 `IndexAnalysisIdentities.Read(directory)`.
 
+### Identity changes since 4.0
+
+| Language | Identity | Engine releases | Rowles.Text | What changed |
+| --- | --- | --- | --- | --- |
+| `ko` | `0.4.0` | 4.5 | 2.2.0 | Chinese characters directly after a word are split into pairs. Before, they became part of that word, so `대한민국大韓民國` was one token and a search for `大韓` missed it |
+
+The writer refuses to add documents to an index whose `ko` fields were analysed with `0.3.0`.
+Rebuild that index to find such text, or set `IndexWriterConfig.AcceptAnalysisIdentityChanges` to
+keep the existing terms. Searching the index as it is still works. The pipeline with the
+`LeanCorpus.Korean` pack has not changed.
+
+An index records no identity for `CJKBigramTokeniser` in an analyser of your own. Rebuild it if its
+text has Chinese characters directly after letters, kana or digits.
+
 ### Identities before 4.0
 
 Releases before 4.0 reported no identities, and no 4.0 identity describes their output. The
-nine Snowball languages had no identity before 4.0. The LeanCorpus-versioned languages number
+nine Snowball languages of 4.0 had no identity before it. The LeanCorpus-versioned languages number
 their earlier output eras, so the 4.0 versions are not `0.1.0`:
 
 | Language | Identity | Engine releases | Rowles.Text | What defines it |

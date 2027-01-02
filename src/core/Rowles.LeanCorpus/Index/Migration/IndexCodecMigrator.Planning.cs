@@ -78,6 +78,19 @@ public static partial class IndexCodecMigrator
         AddActions(inventory.Segments.SelectMany(static segment => segment.Files), catalog, actions);
         AddActions(retained[false].Where(file => !SegmentFileSet.TryGetSegmentId(file.FileName, catalog, out _)), catalog, actions);
 
+        ValidateVectorActions(inventory.DirectoryPath, actions);
+
+        return new IndexCodecMigrationPlan
+        {
+            Inventory = inventory,
+            Actions = actions,
+            CanExecute = actions.All(static action => action.CanExecute) && lifecycleIssues.Count == 0,
+            Issues = inventory.Issues.Concat(lifecycleIssues).ToArray()
+        };
+    }
+
+    private static void ValidateVectorActions(string directoryPath, List<IndexCodecMigrationAction> actions)
+    {
         for (int i = 0; i < actions.Count; i++)
         {
             var action = actions[i];
@@ -89,28 +102,20 @@ public static partial class IndexCodecMigrator
                 continue;
             try
             {
-                using var directory = new MMapDirectory(inventory.DirectoryPath);
+                using var directory = new MMapDirectory(directoryPath);
                 using ISegmentFileSource files = action.CompoundFileName is null
                     ? new LooseSegmentFileSource(directory, action.SegmentId ?? throw new InvalidDataException("Vector migration requires owning segment metadata."))
                     : new CompoundSegmentFileSource(directory, action.SegmentId!);
                 if (requiresLegacyPresenceReconstruction)
-                    _ = ReconstructVectorPresence(inventory.DirectoryPath, action, files.OpenInput);
+                    _ = ReconstructVectorPresence(directoryPath, action, files.OpenInput);
                 else
-                    ValidateQuantisedVectorV2(inventory.DirectoryPath, action, files.OpenInput);
+                    ValidateQuantisedVectorV2(directoryPath, action, files.OpenInput);
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or ArgumentException or OverflowException or InvalidOperationException or JsonException)
             {
                 actions[i] = action with { CanExecute = false, ReasonCannotExecute = exception.Message };
             }
         }
-
-        return new IndexCodecMigrationPlan
-        {
-            Inventory = inventory,
-            Actions = actions,
-            CanExecute = actions.All(static action => action.CanExecute) && lifecycleIssues.Count == 0,
-            Issues = inventory.Issues.Concat(lifecycleIssues).ToArray()
-        };
     }
 
     private static List<IndexCheckIssue> InspectQuantisedLifecycle(
@@ -188,41 +193,51 @@ public static partial class IndexCodecMigrator
                     .ToArray();
             }
 
-            bool hasFamilyCoordinator = catalog.TryGetFamily(descriptor.FamilyId, out var family) &&
-                                        family?.MigrationCoordinator is not null;
-            bool canExecute = behaviour is not CodecMigrationBehaviour.Unsupported
-                && (behaviour == CodecMigrationBehaviour.Reframe ||
-                    descriptor.MigrationHandler is not null ||
-                    hasFamilyCoordinator ||
-                    BuiltInMigrationWriters.ContainsKey(descriptor.FormatId));
-            string subject = behaviour == CodecMigrationBehaviour.CoordinatedRewrite
-                ? $"{descriptor.FamilyId} files for segment '{file.SegmentId}'"
-                : file.FileName;
-            actions.Add(new IndexCodecMigrationAction
-            {
-                Kind = !canExecute
-                    ? IndexCodecMigrationActionKind.Unsupported
-                    : behaviour switch
-                    {
-                        CodecMigrationBehaviour.Reframe => IndexCodecMigrationActionKind.Reframe,
-                        CodecMigrationBehaviour.CoordinatedRewrite => IndexCodecMigrationActionKind.CoordinatedRewrite,
-                        _ => IndexCodecMigrationActionKind.Rewrite,
-                    },
-                SourcePath = file.FileName,
-                SourcePaths = actionFiles.Select(static candidate => candidate.FileName).ToArray(),
-                TargetPath = null,
-                Description = $"Rewrite {subject} from {file.CodecName} v{file.FormatVersion} to v{file.CurrentFormatVersion}.",
-                CanExecute = canExecute,
-                ReasonCannotExecute = canExecute ? null : $"No migration writer is registered for codec format '{descriptor.FormatId}'.",
-                SegmentId = file.SegmentId,
-                FileName = file.FileName,
-                FormatId = descriptor.FormatId,
-                FamilyId = descriptor.FamilyId,
-                CompoundFileName = file.CompoundFileName,
-                FromVersion = file.Version,
-                ToVersion = file.CurrentVersion
-            });
+            actions.Add(CreateMigrationAction(file, actionFiles, descriptor, behaviour, catalog));
         }
+    }
+
+    private static IndexCodecMigrationAction CreateMigrationAction(
+        CodecFileInventory file,
+        CodecFileInventory[] actionFiles,
+        CodecFileDescriptor descriptor,
+        CodecMigrationBehaviour behaviour,
+        CodecCatalog catalog)
+    {
+        bool hasFamilyCoordinator = catalog.TryGetFamily(descriptor.FamilyId, out var family) &&
+                                    family?.MigrationCoordinator is not null;
+        bool canExecute = behaviour is not CodecMigrationBehaviour.Unsupported
+            && (behaviour == CodecMigrationBehaviour.Reframe ||
+                descriptor.MigrationHandler is not null ||
+                (behaviour == CodecMigrationBehaviour.CoordinatedRewrite && hasFamilyCoordinator) ||
+                BuiltInMigrationWriters.ContainsKey(descriptor.FormatId));
+        string subject = behaviour == CodecMigrationBehaviour.CoordinatedRewrite
+            ? $"{descriptor.FamilyId} files for segment '{file.SegmentId}'"
+            : file.FileName;
+        return new IndexCodecMigrationAction
+        {
+            Kind = !canExecute
+                ? IndexCodecMigrationActionKind.Unsupported
+                : behaviour switch
+                {
+                    CodecMigrationBehaviour.Reframe => IndexCodecMigrationActionKind.Reframe,
+                    CodecMigrationBehaviour.CoordinatedRewrite => IndexCodecMigrationActionKind.CoordinatedRewrite,
+                    _ => IndexCodecMigrationActionKind.Rewrite,
+                },
+            SourcePath = file.FileName,
+            SourcePaths = actionFiles.Select(static candidate => candidate.FileName).ToArray(),
+            TargetPath = null,
+            Description = $"Rewrite {subject} from {file.CodecName} v{file.FormatVersion} to v{file.CurrentFormatVersion}.",
+            CanExecute = canExecute,
+            ReasonCannotExecute = canExecute ? null : $"No migration writer is registered for codec format '{descriptor.FormatId}'.",
+            SegmentId = file.SegmentId,
+            FileName = file.FileName,
+            FormatId = descriptor.FormatId,
+            FamilyId = descriptor.FamilyId,
+            CompoundFileName = file.CompoundFileName,
+            FromVersion = file.Version,
+            ToVersion = file.CurrentVersion
+        };
     }
 
     private static CodecMigrationBehaviour GetMigrationBehaviour(CodecFileDescriptor descriptor, int? version)

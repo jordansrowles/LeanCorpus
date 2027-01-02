@@ -52,43 +52,7 @@ internal sealed class AdrIndexGenerator
 
         foreach (var adr in ordered)
         {
-            var declaredTargets = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var key in new[] { "supersedes", "depends-on", "extends", "relates-to" })
-            {
-                var withinRelation = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var target in adr.Relationships[key])
-                {
-                    if (!withinRelation.Add(target))
-                    {
-                        throw new InvalidDataException($"ADR '{adr.Id}' repeats '{target}' under '{key}'.");
-                    }
-                    if (!declaredTargets.TryAdd(target, key))
-                    {
-                        throw new InvalidDataException($"ADR '{adr.Id}' declares '{target}' under more than one relationship type.");
-                    }
-                    if (string.Equals(target, adr.Id, StringComparison.Ordinal))
-                    {
-                        throw new InvalidDataException($"ADR '{adr.Id}' cannot refer to itself under '{key}'.");
-                    }
-                    if (!byId.TryGetValue(target, out var targetAdr))
-                    {
-                        throw new InvalidDataException($"ADR '{adr.Id}' references missing ADR '{target}'.");
-                    }
-                    if (key == "supersedes")
-                    {
-                        if (adr.Date <= targetAdr.Date)
-                        {
-                            throw new InvalidDataException($"ADR '{adr.Id}' must be later than the ADR it supersedes ('{target}').");
-                        }
-                        // A Proposed relationship records intent, but does not retire the target.
-                        if (adr.Status != "Proposed") incomingSupersedes[target].Add(adr.Id);
-                    }
-                    if ((key is "depends-on" or "extends") && (targetAdr.Status is "Superseded" or "Withdrawn"))
-                    {
-                        throw new InvalidDataException($"ADR '{adr.Id}' has an unresolved '{key}' relationship to retired ADR '{target}'.");
-                    }
-                }
-            }
+            ValidateRelationships(adr, byId, incomingSupersedes);
         }
 
         foreach (var adr in ordered)
@@ -116,6 +80,54 @@ internal sealed class AdrIndexGenerator
         return ordered.Length;
     }
 
+    private static void ValidateRelationships(
+        Adr adr, Dictionary<string, Adr> byId, Dictionary<string, List<string>> incomingSupersedes)
+    {
+        var declaredTargets = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var key in new[] { "supersedes", "depends-on", "extends", "relates-to" })
+        {
+            var withinRelation = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var target in adr.Relationships[key])
+            {
+                if (!withinRelation.Add(target))
+                {
+                    throw new InvalidDataException($"ADR '{adr.Id}' repeats '{target}' under '{key}'.");
+                }
+                if (!declaredTargets.TryAdd(target, key))
+                {
+                    throw new InvalidDataException($"ADR '{adr.Id}' declares '{target}' under more than one relationship type.");
+                }
+                ValidateRelationshipTarget(adr, key, target, byId, incomingSupersedes);
+            }
+        }
+    }
+
+    private static void ValidateRelationshipTarget(
+        Adr adr, string key, string target, Dictionary<string, Adr> byId, Dictionary<string, List<string>> incomingSupersedes)
+    {
+        if (string.Equals(target, adr.Id, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException($"ADR '{adr.Id}' cannot refer to itself under '{key}'.");
+        }
+        if (!byId.TryGetValue(target, out var targetAdr))
+        {
+            throw new InvalidDataException($"ADR '{adr.Id}' references missing ADR '{target}'.");
+        }
+        if (key == "supersedes")
+        {
+            if (adr.Date <= targetAdr.Date)
+            {
+                throw new InvalidDataException($"ADR '{adr.Id}' must be later than the ADR it supersedes ('{target}').");
+            }
+            // A Proposed relationship records intent, but does not retire the target.
+            if (adr.Status != "Proposed") incomingSupersedes[target].Add(adr.Id);
+        }
+        if ((key is "depends-on" or "extends") && (targetAdr.Status is "Superseded" or "Withdrawn"))
+        {
+            throw new InvalidDataException($"ADR '{adr.Id}' has an unresolved '{key}' relationship to retired ADR '{target}'.");
+        }
+    }
+
     private static Adr ReadAdr(string root, string path)
     {
         var lines = File.ReadAllLines(path);
@@ -130,28 +142,7 @@ internal sealed class AdrIndexGenerator
             throw new InvalidDataException($"ADR '{path}' has no closing YAML front-matter delimiter.");
         }
 
-        var frontMatter = new Dictionary<string, string>(StringComparer.Ordinal);
-        for (var index = 1; index < closing; index++)
-        {
-            var line = lines[index];
-            if (string.IsNullOrWhiteSpace(line)) continue;
-            var match = FrontMatterLinePattern.Match(line);
-            if (!match.Success)
-            {
-                throw new InvalidDataException($"Unsupported YAML front-matter line in '{path}': {line}");
-            }
-            if (!frontMatter.TryAdd(match.Groups[1].Value, match.Groups[2].Value.Trim()))
-            {
-                throw new InvalidDataException($"ADR '{path}' declares '{match.Groups[1].Value}' more than once.");
-            }
-        }
-        foreach (var key in RequiredKeys)
-        {
-            if (!frontMatter.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))
-            {
-                throw new InvalidDataException($"ADR '{path}' is missing '{key}' front matter.");
-            }
-        }
+        var frontMatter = ReadFrontMatter(lines, closing, path);
 
         var id = ParseYamlScalar(frontMatter["adr"], path, "adr");
         if (!AdrIdPattern.IsMatch(id))
@@ -191,6 +182,46 @@ internal sealed class AdrIndexGenerator
             throw new InvalidDataException($"ADR '{path}' has last-updated earlier than its immutable date.");
         }
 
+        var history = ReadChanges(lines, closing, path);
+        ValidateChanges(history, date, dateText, lastUpdated, path);
+
+        var isServer = id.StartsWith("ADR-S", StringComparison.Ordinal);
+        var numberText = isServer ? id[5..] : id[3..];
+        var number = int.Parse(numberText, CultureInfo.InvariantCulture);
+        var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
+        return new Adr(id, title, summary, dateText, date, lastUpdated, status, version, areas, relationships,
+            relative, number, isServer ? 1 : 0);
+    }
+
+    private static Dictionary<string, string> ReadFrontMatter(string[] lines, int closing, string path)
+    {
+        var frontMatter = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var index = 1; index < closing; index++)
+        {
+            var line = lines[index];
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            var match = FrontMatterLinePattern.Match(line);
+            if (!match.Success)
+            {
+                throw new InvalidDataException($"Unsupported YAML front-matter line in '{path}': {line}");
+            }
+            if (!frontMatter.TryAdd(match.Groups[1].Value, match.Groups[2].Value.Trim()))
+            {
+                throw new InvalidDataException($"ADR '{path}' declares '{match.Groups[1].Value}' more than once.");
+            }
+        }
+        foreach (var key in RequiredKeys)
+        {
+            if (!frontMatter.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))
+            {
+                throw new InvalidDataException($"ADR '{path}' is missing '{key}' front matter.");
+            }
+        }
+        return frontMatter;
+    }
+
+    private static List<AdrChange> ReadChanges(string[] lines, int closing, string path)
+    {
         var history = new List<AdrChange>();
         var inChanges = false;
         for (var index = closing + 1; index < lines.Length; index++)
@@ -214,6 +245,11 @@ internal sealed class AdrIndexGenerator
         {
             throw new InvalidDataException($"ADR '{path}' must contain a Changes table.");
         }
+        return history;
+    }
+
+    private static void ValidateChanges(List<AdrChange> history, DateOnly date, string dateText, string lastUpdated, string path)
+    {
         if (history[0].Type is not ("Accepted" or "Proposed") || history[0].DateText != dateText)
         {
             throw new InvalidDataException($"ADR '{path}' must begin Changes with its original Proposed or Accepted decision date.");
@@ -239,13 +275,6 @@ internal sealed class AdrIndexGenerator
         {
             throw new InvalidDataException($"ADR '{path}' last-updated must match its most recent Changes row.");
         }
-
-        var isServer = id.StartsWith("ADR-S", StringComparison.Ordinal);
-        var numberText = isServer ? id[5..] : id[3..];
-        var number = int.Parse(numberText, CultureInfo.InvariantCulture);
-        var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
-        return new Adr(id, title, summary, dateText, date, lastUpdated, status, version, areas, relationships,
-            relative, number, isServer ? 1 : 0);
     }
 
     private static string ParseYamlScalar(string raw, string path, string key)

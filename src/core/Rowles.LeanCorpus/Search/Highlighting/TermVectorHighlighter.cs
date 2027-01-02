@@ -1,3 +1,4 @@
+using Rowles.LeanCorpus.Analysis.Analysers;
 using Rowles.LeanCorpus.Codecs.TermVectors;
 
 namespace Rowles.LeanCorpus.Search.Highlighting;
@@ -13,8 +14,8 @@ namespace Rowles.LeanCorpus.Search.Highlighting;
 /// to locate terms directly in the original text and validates phrase-position
 /// constraints against the term vector's position data.
 /// <para>
-/// When term vectors lack offsets, it does the same as <see cref="Highlighter"/>, which looks for
-/// the query terms in the text.
+/// When there are no term vectors, or they lack offsets, it does the same as <see cref="Highlighter"/>. Pass the
+/// analyser of the field if that should work for stemmed words too.
 /// </para>
 /// <inheritdoc cref="IHighlighter" path="/remarks"/>
 /// </remarks>
@@ -32,6 +33,20 @@ public sealed class TermVectorHighlighter : IHighlighter
         _preTag = preTag;
         _postTag = postTag;
         _fallback = new Highlighter(preTag, postTag);
+    }
+
+    /// <summary>
+    /// Initialises a new <see cref="TermVectorHighlighter"/> that analyses the text when there are no term vectors
+    /// with offsets.
+    /// </summary>
+    /// <param name="preTag">Opening highlight tag, e.g. "&lt;b&gt;" or "&lt;em&gt;".</param>
+    /// <param name="postTag">Closing highlight tag, e.g. "&lt;/b&gt;" or "&lt;/em&gt;".</param>
+    /// <param name="fallbackAnalyser">The analyser of the field, or <see langword="null"/> for none. See <see cref="Highlighter"/>.</param>
+    public TermVectorHighlighter(string preTag, string postTag, IAnalyser? fallbackAnalyser)
+    {
+        _preTag = preTag;
+        _postTag = postTag;
+        _fallback = new Highlighter(preTag, postTag, fallbackAnalyser);
     }
 
     /// <summary>
@@ -110,6 +125,8 @@ public sealed class TermVectorHighlighter : IHighlighter
     {
         var matches = new List<(int Start, int End)>();
         hasOffsets = false;
+        bool isAnyPlaceKnown = false;
+        bool isMatchWithoutPlace = false;
         var phrasePositions = FindPhrasePositions(termVectors, fieldQuery);
         var standalone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var field in fieldQuery.Fields)
@@ -117,16 +134,18 @@ public sealed class TermVectorHighlighter : IHighlighter
 
         foreach (var entry in termVectors)
         {
+            bool hasPlaces = entry.StartOffsets is not null && entry.EndOffsets is not null && entry.Positions is not null
+                && entry.StartOffsets.Length == entry.EndOffsets.Length && entry.Positions.Length == entry.StartOffsets.Length;
+            isAnyPlaceKnown |= hasPlaces;
+
             bool isPatternMatch = TermPattern.AnyMatches(fieldQuery.Patterns, entry.Term);
             if (!isPatternMatch && !allTerms.Contains(entry.Term))
                 continue;
-
-            if (entry.StartOffsets is null || entry.EndOffsets is null)
+            if (!hasPlaces)
+            {
+                isMatchWithoutPlace = true;
                 continue;
-            if (entry.StartOffsets.Length != entry.EndOffsets.Length)
-                continue;
-            if (entry.Positions is null || entry.Positions.Length != entry.StartOffsets.Length)
-                continue;
+            }
 
             hasOffsets = true;
 
@@ -134,13 +153,13 @@ public sealed class TermVectorHighlighter : IHighlighter
             HashSet<int>? allowed = null;
             bool everywhere = isPatternMatch || standalone.Contains(entry.Term) || !phrasePositions.TryGetValue(entry.Term, out allowed);
 
-            for (int p = 0; p < entry.StartOffsets.Length; p++)
+            for (int p = 0; p < entry.StartOffsets!.Length; p++)
             {
                 int charStart = entry.StartOffsets[p];
-                int charEnd = entry.EndOffsets[p];
+                int charEnd = entry.EndOffsets![p];
                 if (charStart < 0 || charEnd <= charStart || charEnd > text.Length)
                     continue;
-                if (entry.Positions[p] < value.First || entry.Positions[p] > value.Last)
+                if (entry.Positions![p] < value.First || entry.Positions[p] > value.Last)
                     continue;
 
                 if (!everywhere && !allowed!.Contains(entry.Positions[p]))
@@ -150,6 +169,8 @@ public sealed class TermVectorHighlighter : IHighlighter
             }
         }
 
+        // With offsets and no matching term, the search does not find this text, and nothing is to be marked.
+        hasOffsets |= isAnyPlaceKnown && !isMatchWithoutPlace;
         return matches;
     }
 
@@ -167,19 +188,7 @@ public sealed class TermVectorHighlighter : IHighlighter
             foreach (string term in phrase.Terms.SelectMany(static terms => terms))
                 found.TryAdd(term, []);
 
-            // Where each word would put the start of the phrase. The words belong together when these starts are
-            // the same or, for a phrase with slop, no further apart than the slop.
-            var words = new List<PhraseWord>();
-            for (int place = 0; place < phrase.Terms.Length; place++)
-            {
-                foreach (var entry in termVectors)
-                {
-                    if (entry.Positions is null || !phrase.Terms[place].Contains(entry.Term, StringComparer.OrdinalIgnoreCase))
-                        continue;
-                    foreach (int position in entry.Positions)
-                        words.Add(new PhraseWord((long)position - phrase.Positions[place], place, position, entry.Term));
-                }
-            }
+            var words = CollectPhraseWords(termVectors, phrase);
             if (phrase.InOrder)
             {
                 foreach (var word in FindWordsInOrder(phrase, words))
@@ -187,35 +196,59 @@ public sealed class TermVectorHighlighter : IHighlighter
                 continue;
             }
 
-            words.Sort(static (a, b) => a.Start.CompareTo(b.Start));
-            // Only a loose phrase could count one position of the text for two places: with the same term, or with two
-            // terms that stand there together.
-            bool mayShareWords = phrase.Slop > 0
-                && words.GroupBy(static word => word.Position).Any(static at => at.Select(static word => word.Place).Distinct().Skip(1).Any());
-
-            int first = 0;
-            while (first < words.Count)
-            {
-                int end = first;
-                while (end < words.Count && words[end].Start - words[first].Start <= phrase.Slop)
-                    end++;
-                var window = words.GetRange(first, end - first);
-                if (window.Select(static word => word.Place).Distinct().Count() == phrase.Terms.Length)
-                {
-                    foreach (var word in window)
-                    {
-                        if (!mayShareWords || CanFillEveryPlace(window, word, phrase.Terms.Length))
-                            found[word.Term].Add(word.Position);
-                    }
-                }
-
-                long start = words[first].Start;
-                while (first < words.Count && words[first].Start == start)
-                    first++;
-            }
+            AddUnorderedPhrasePositions(phrase, words, found);
         }
 
         return found;
+    }
+
+    private static List<PhraseWord> CollectPhraseWords(IReadOnlyList<TermVectorEntry> termVectors, FieldQuery.Phrase phrase)
+    {
+        // Where each word would put the start of the phrase. The words belong together when these starts are
+        // the same or, for a phrase with slop, no further apart than the slop.
+        var words = new List<PhraseWord>();
+        for (int place = 0; place < phrase.Terms.Length; place++)
+        {
+            foreach (var entry in termVectors)
+            {
+                if (entry.Positions is null || !phrase.Terms[place].Contains(entry.Term, StringComparer.OrdinalIgnoreCase))
+                    continue;
+                foreach (int position in entry.Positions)
+                    words.Add(new PhraseWord((long)position - phrase.Positions[place], place, position, entry.Term));
+            }
+        }
+        return words;
+    }
+
+    private static void AddUnorderedPhrasePositions(FieldQuery.Phrase phrase, List<PhraseWord> words,
+        Dictionary<string, HashSet<int>> found)
+    {
+        words.Sort(static (a, b) => a.Start.CompareTo(b.Start));
+        // Only a loose phrase could count one position of the text for two places: with the same term, or with two
+        // terms that stand there together.
+        bool mayShareWords = phrase.Slop > 0
+            && words.GroupBy(static word => word.Position).Any(static at => at.Select(static word => word.Place).Distinct().Skip(1).Any());
+
+        int first = 0;
+        while (first < words.Count)
+        {
+            int end = first;
+            while (end < words.Count && words[end].Start - words[first].Start <= phrase.Slop)
+                end++;
+            var window = words.GetRange(first, end - first);
+            if (window.Select(static word => word.Place).Distinct().Count() == phrase.Terms.Length)
+            {
+                foreach (var word in window)
+                {
+                    if (!mayShareWords || CanFillEveryPlace(window, word, phrase.Terms.Length))
+                        found[word.Term].Add(word.Position);
+                }
+            }
+
+            long start = words[first].Start;
+            while (first < words.Count && words[first].Start == start)
+                first++;
+        }
     }
 
     /// <summary>

@@ -326,6 +326,15 @@ internal sealed class SortedSetDocValuesColumn
             : new DocValuesSlice<string>(count, index => _terms[_ordinals[start + index]]);
     }
 
+    /// <summary>Copies the values of a document to where merging collects them.</summary>
+    internal void CopyValues(int documentId, MultiValueColumn<string> target, int targetDocumentId)
+    {
+        int start = _documentStarts[documentId];
+        var values = target.Add(targetDocumentId, _documentStarts[documentId + 1] - start);
+        for (int i = 0; i < values.Length; i++)
+            values[i] = _terms[_ordinals[start + i]];
+    }
+
     internal string[] CopyTerms() => (string[])_terms.Clone();
 
     internal string[][] Materialise()
@@ -412,6 +421,15 @@ internal sealed class SortedNumericDocValuesColumn
         return count == 0
             ? Array.Empty<double>()
             : new DocValuesSlice<double>(count, index => GetFlatValue(start + index));
+    }
+
+    /// <summary>Copies the values of a document to where merging collects them.</summary>
+    internal void CopyValues(int documentId, MultiValueColumn<double> target, int targetDocumentId)
+    {
+        int start = _documentStarts[documentId];
+        var values = target.Add(targetDocumentId, _documentStarts[documentId + 1] - start);
+        for (int i = 0; i < values.Length; i++)
+            values[i] = GetFlatValue(start + i);
     }
 
     internal double GetFlatValue(int valueIndex)
@@ -504,6 +522,15 @@ internal sealed class Int64SortedNumericDocValuesColumn
             : new DocValuesSlice<long>(count, index => GetFlatValue(start + index));
     }
 
+    /// <summary>Copies the values of a document to where merging collects them.</summary>
+    internal void CopyValues(int documentId, MultiValueColumn<long> target, int targetDocumentId)
+    {
+        int start = _documentStarts[documentId];
+        var values = target.Add(targetDocumentId, _documentStarts[documentId + 1] - start);
+        for (int i = 0; i < values.Length; i++)
+            values[i] = GetFlatValue(start + i);
+    }
+
     internal long GetFlatValue(int valueIndex)
     {
         ulong delta = _bitsPerValue == 0 ? 0 : _input.ReadPackedUnsigned(_packedDataOffset, valueIndex, _bitsPerValue);
@@ -570,6 +597,18 @@ internal sealed class BinaryDocValuesColumn
         return count == 0
             ? Array.Empty<byte[]>()
             : new DocValuesSlice<byte[]>(count, index => GetValue(start + index));
+    }
+
+    /// <summary>Reads the bytes of all values at once. <see cref="CopyValues"/> takes the values from them.</summary>
+    internal byte[] ReadAllBytes() => _input.ReadBytesAt(_payloadOffset, _valueByteOffsets[^1]);
+
+    /// <summary>Copies the values of a document to where merging collects them.</summary>
+    internal void CopyValues(int documentId, byte[] allBytes, MultiValueColumn<ReadOnlyMemory<byte>> target, int targetDocumentId)
+    {
+        int start = _documentStarts[documentId];
+        var values = target.Add(targetDocumentId, _documentStarts[documentId + 1] - start);
+        for (int i = 0; i < values.Length; i++)
+            values[i] = allBytes.AsMemory(_valueByteOffsets[start + i].._valueByteOffsets[start + i + 1]);
     }
 
     /// <summary>

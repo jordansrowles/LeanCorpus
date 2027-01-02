@@ -57,17 +57,7 @@ internal sealed partial class ManagedCommandHandler(
                 Configuration = options.Configuration,
                 Framework = options.Framework
             }, cancellation.Token).GetAwaiter().GetResult();
-            var commandResult = result.RunDirectory is null
-                ? result.CommandResult
-                : result.CommandResult with
-                {
-                    Message = result.CommandResult.Outcome == OutcomeKind.Success
-                        ? $"Build succeeded. Run evidence: {result.RunDirectory}"
-                        : result.CommandResult.Message,
-                    Details = result.CommandResult.Details is null
-                        ? result.RunDirectory
-                        : result.CommandResult.Details + Environment.NewLine + result.RunDirectory
-                };
+            var commandResult = AppendRunDirectory(result.CommandResult, result.RunDirectory, "Build succeeded.");
             return _renderer.Render(commandResult, output, error);
         }
         catch (InvalidOperationException exception)
@@ -98,17 +88,7 @@ internal sealed partial class ManagedCommandHandler(
             var result = new CleanService(paths, new ArtifactRunStore(paths))
                 .CleanAsync(new CleanRequest { Checkout = checkout, Target = options.Target }, _operationCancellationToken)
                 .GetAwaiter().GetResult();
-            var commandResult = result.RunDirectory is null
-                ? result.CommandResult
-                : result.CommandResult with
-                {
-                    Message = result.CommandResult.Outcome == OutcomeKind.Success
-                        ? $"{result.CommandResult.Message} Run evidence: {result.RunDirectory}"
-                        : result.CommandResult.Message,
-                    Details = result.CommandResult.Details is null
-                        ? result.RunDirectory
-                        : result.CommandResult.Details + Environment.NewLine + result.RunDirectory
-                };
+            var commandResult = AppendRunDirectory(result.CommandResult, result.RunDirectory);
             return _renderer.Render(commandResult, output, error);
         }
         catch (InvalidOperationException exception)
@@ -161,17 +141,7 @@ internal sealed partial class ManagedCommandHandler(
                 External = options.External,
                 ApplicationArguments = options.ApplicationArguments
             }, cancellation.Token).GetAwaiter().GetResult();
-            var commandResult = result.RunDirectory is null
-                ? result.CommandResult
-                : result.CommandResult with
-                {
-                    Message = result.CommandResult.Outcome == OutcomeKind.Success
-                        ? $"{result.CommandResult.Message} Run evidence: {result.RunDirectory}"
-                        : result.CommandResult.Message,
-                    Details = result.CommandResult.Details is null
-                        ? result.RunDirectory
-                        : result.CommandResult.Details + Environment.NewLine + result.RunDirectory
-                };
+            var commandResult = AppendRunDirectory(result.CommandResult, result.RunDirectory);
             return _renderer.Render(commandResult, output, error);
         }
         catch (InvalidOperationException exception)
@@ -642,14 +612,27 @@ internal sealed partial class ManagedCommandHandler(
             : _renderer.Render(new CommandResult(OutcomeKind.InfrastructureFailure, "The managed DevOps apphost is missing valid promotion evidence.", Details: failure), output, error);
     }
 
+    private static CommandResult AppendRunDirectory(CommandResult result, string? runDirectory, string? successMessage = null)
+    {
+        if (runDirectory is null)
+            return result;
+        return result with
+        {
+            Message = result.Outcome == OutcomeKind.Success ? $"{successMessage ?? result.Message} Run evidence: {runDirectory}" : result.Message,
+            Details = result.Details is null ? runDirectory : result.Details + Environment.NewLine + runDirectory
+        };
+    }
+
     private static CommandResult WithRunEvidence(CommandResult result, string? runDirectory, string successPrefix)
-        => runDirectory is null
-            ? result
-            : result with
-            {
-                Message = result.Outcome == OutcomeKind.Success ? $"{successPrefix}. Run evidence: {runDirectory}" : result.Message,
-                Details = JoinDetails(runDirectory, result.Details)
-            };
+    {
+        if (runDirectory is null)
+            return result;
+        return result with
+        {
+            Message = result.Outcome == OutcomeKind.Success ? $"{successPrefix}. Run evidence: {runDirectory}" : result.Message,
+            Details = JoinDetails(runDirectory, result.Details)
+        };
+    }
 
     private static string? JoinDetails(params string?[] values)
     {

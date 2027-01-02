@@ -57,36 +57,6 @@ public sealed class IndexerColumnsAndFlushSourceTests
         Assert.Empty(column.GetEntries().Values);
     }
 
-    [Fact(DisplayName = "MultiValuedColumn: stores multiple values and preserves gaps")]
-    public void MultiValuedColumn_StoresMultipleValuesAndPreservesGaps()
-    {
-        var column = new MultiValuedColumn<int>();
-
-        column.Add(0, 10);
-        column.Add(0, 11);
-        column.Add(2, 20);
-
-        Assert.Equal([10, 11], column.GetValues(0).ToArray());
-        Assert.Empty(column.GetValues(1).ToArray());
-        Assert.Equal([20], column.GetValues(2).ToArray());
-        Assert.Empty(column.GetValues(3).ToArray());
-
-        var raw = column.GetRawData();
-        Assert.Equal([0, -1, 2, -1], raw.DocStarts.AsSpan(0, 4).ToArray());
-        Assert.Equal([10, 11, 20], raw.Values.AsSpan(0, raw.ValueCount).ToArray());
-        Assert.Equal(3, raw.ValueCount);
-        Assert.Equal(2, raw.MaxDocId);
-
-        column.Clear();
-
-        Assert.Empty(column.GetValues(0).ToArray());
-        var cleared = column.GetRawData();
-        Assert.Empty(cleared.DocStarts);
-        Assert.Empty(cleared.Values);
-        Assert.Equal(0, cleared.ValueCount);
-        Assert.Equal(0, cleared.MaxDocId);
-    }
-
     [Fact(DisplayName = "DwptFlushSnapshot: owns detached state after DWPT reset")]
     public void DwptFlushSnapshot_OwnsDetachedStateAfterDwptReset()
     {

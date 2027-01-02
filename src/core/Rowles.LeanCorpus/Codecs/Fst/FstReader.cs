@@ -8,7 +8,7 @@ namespace Rowles.LeanCorpus.Codecs.Fst;
 ///
 /// <para>Provides arc-walk lookup (O(key length)), prefix enumeration (DFS over shared-prefix
 /// sub-graphs), and intersection with an arbitrary <see cref="IAutomaton"/> for prefix,
-/// wildcard, and Levenshtein queries — all without materialising the full key set.</para>
+/// wildcard, and Levenshtein queries without materialising the full key set.</para>
 ///
 /// <para>The serialised blob layout is the one documented on <see cref="FstBuilder"/>:</para>
 /// <code>
@@ -274,7 +274,6 @@ public sealed partial class FstReader
             if (frame.ArcCursor < 0)
             {
                 stack.Pop();
-                if (stack.Count > 0) keyLen = stack.Peek().KeyLengthBeforeArc;
                 continue;
             }
 
@@ -304,7 +303,6 @@ public sealed partial class FstReader
                 if (firstChildArc >= 0)
                 {
                     stack.Push(new Frame(childAddr, firstChildArc, childOutput, childKeyLen));
-                    keyLen = childKeyLen;
                 }
             }
             else
@@ -342,7 +340,6 @@ public sealed partial class FstReader
             if (frame.ArcCursor < 0)
             {
                 stack.Pop();
-                if (stack.Count > 0) keyLen = stack.Peek().KeyLengthBeforeArc;
                 continue;
             }
 
@@ -375,7 +372,6 @@ public sealed partial class FstReader
                 if (firstChildArc >= 0)
                 {
                     stack.Push(new IntersectFrame(childAddr, firstChildArc, childOutput, nextState, childKeyLen));
-                    keyLen = childKeyLen;
                 }
             }
             else if (automaton.IsAccept(nextState))
@@ -516,16 +512,10 @@ public sealed partial class FstReader
 
         long target = NoAddress;
         long output = 0;
-        if ((flags & FlagHasTarget) != 0)
-        {
-            if (!FstBuilder.TryReadVarInt(span, ref pos, end, out target))
-                return new Arc(0, NoAddress, 0, false, true, false, false);
-        }
-        if ((flags & FlagHasOutput) != 0)
-        {
-            if (!FstBuilder.TryReadVarInt(span, ref pos, end, out output))
-                return new Arc(0, NoAddress, 0, false, true, false, false);
-        }
+        if ((flags & FlagHasTarget) != 0 && !FstBuilder.TryReadVarInt(span, ref pos, end, out target))
+            return new Arc(0, NoAddress, 0, false, true, false, false);
+        if ((flags & FlagHasOutput) != 0 && !FstBuilder.TryReadVarInt(span, ref pos, end, out output))
+            return new Arc(0, NoAddress, 0, false, true, false, false);
         return new Arc(label, target, output,
             (flags & FlagIsFinal) != 0,
             (flags & FlagIsLastArc) != 0,

@@ -37,12 +37,12 @@ public struct BlockPostingsEnum : IDisposable
     private long _cursorPosition;  // per-call read cursor; never shared with callers
 
     /// <summary>Current doc ID, or <see cref="NoMoreDocs"/> if exhausted.</summary>
-    public int DocId => _exhausted ? NoMoreDocs :
-        (_indexInBlock >= 0 && _indexInBlock < _blockCount ? _docIdBlock[_indexInBlock] : NoMoreDocs);
+    public int DocId => !_exhausted && _indexInBlock >= 0 && _indexInBlock < _blockCount
+        ? _docIdBlock[_indexInBlock] : NoMoreDocs;
 
     /// <summary>Frequency of current doc (freq-1 stored, we add 1 back).</summary>
-    public int Freq => _exhausted ? 0 :
-        (_indexInBlock >= 0 && _indexInBlock < _blockCount ? _freqBlock[_indexInBlock] + 1 : 0);
+    public int Freq => !_exhausted && _indexInBlock >= 0 && _indexInBlock < _blockCount
+        ? _freqBlock[_indexInBlock] + 1 : 0;
 
     /// <summary>Total number of documents in this posting list.</summary>
     public int DocFreqCount => _docFreq;
@@ -147,7 +147,7 @@ public struct BlockPostingsEnum : IDisposable
 
         if (_indexInBlock >= _blockCount)
         {
-            // Finished current block — decode next
+            // Decode the next block once the current block is finished.
             int consumed = _blockStart + _blockCount;
             if (consumed >= _docFreq)
             {
@@ -160,6 +160,25 @@ public struct BlockPostingsEnum : IDisposable
         }
 
         return DocId;
+    }
+
+    /// <summary>
+    /// The decoded documents from the current one on, and their frequencies less one. There must be a current document.
+    /// </summary>
+    internal readonly void GetRun(out ReadOnlySpan<int> docIds, out ReadOnlySpan<int> frequenciesLessOne)
+    {
+        docIds = _docIdBlock.AsSpan(_indexInBlock, _blockCount - _indexInBlock);
+        frequenciesLessOne = _freqBlock.AsSpan(_indexInBlock, _blockCount - _indexInBlock);
+    }
+
+    /// <summary>Moves on by fewer documents than <see cref="GetRun"/> gave.</summary>
+    internal void SkipInRun(int count) => _indexInBlock += count;
+
+    /// <summary>Moves to the first document after those that <see cref="GetRun"/> gave. Returns false if there is none.</summary>
+    internal bool MoveToNextRun()
+    {
+        _indexInBlock = _blockCount;
+        return NextDoc() != NoMoreDocs;
     }
 
     /// <summary>Reads every document and its frequency, from the first on.</summary>
@@ -351,7 +370,7 @@ public struct BlockPostingsEnum : IDisposable
 
         if (docNumBits == 0)
         {
-            // All deltas are zero — fill with prevDocId (shouldn't happen in practice)
+            // All deltas are zero, so fill with prevDocId (this should not happen in practice).
             Array.Fill(_docIdBlock, prevDocId, 0, BlockSize);
         }
         else

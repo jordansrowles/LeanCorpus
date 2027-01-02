@@ -95,7 +95,7 @@ public sealed class LoneSegmentReclaimTests : IClassFixture<TestDirectoryFixture
             writer.SoftDeleteDocuments(new TermQuery("id", "1"));
             writer.Commit();
         }
-        Thread.Sleep(20);
+        SoftDeleteTiming.WaitForMillisecondRetention();
 
         using (var writer = Open(path, retentionSeconds: 0.001))
         {

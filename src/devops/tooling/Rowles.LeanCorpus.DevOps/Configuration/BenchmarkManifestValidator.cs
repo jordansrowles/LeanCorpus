@@ -132,8 +132,10 @@ internal static class BenchmarkManifestValidator
             {
                 if (Directory.Exists(temporaryRoot)) Directory.Delete(temporaryRoot, recursive: true);
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Keep the validation result if the temporary directory cannot be removed.
+            }
         }
     }
 
@@ -180,103 +182,120 @@ internal static class BenchmarkManifestValidator
 
             if (projectKey == "core" && root.TryGetProperty("discoveredBenchmarkClasses", out var discoveredClasses))
             {
-                if (discoveredClasses.ValueKind != JsonValueKind.Array)
-                    throw Error("Core benchmark host manifest must contain a discoveredBenchmarkClasses array.");
-
-                var discoveredClassNames = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var item in discoveredClasses.EnumerateArray())
-                {
-                    if (!item.TryGetProperty("type", out var typeElement) || string.IsNullOrWhiteSpace(typeElement.GetString()))
-                        throw Error("Core benchmark host manifest contains a discovered class without a type name.");
-                    var fullName = typeElement.GetString()!;
-                    var className = fullName[(fullName.LastIndexOf('.') + 1)..];
-                    if (!discoveredClassNames.Add(className))
-                        throw Error($"Core benchmark reflection inventory contains duplicate class '{className}'.");
-                }
-
-                var unregisteredClasses = discoveredClassNames.Except(classNames, StringComparer.Ordinal)
-                    .OrderBy(static className => className, StringComparer.Ordinal).ToArray();
-                if (unregisteredClasses.Length > 0)
-                    throw Error("Core BDN-discovered benchmark classes have no suite registration: " + string.Join(", ", unregisteredClasses) + ".");
-
-                var missingDiscovery = classNames.Except(discoveredClassNames, StringComparer.Ordinal)
-                    .OrderBy(static className => className, StringComparer.Ordinal).ToArray();
-                if (missingDiscovery.Length > 0)
-                    throw Error("Core suite registrations are absent from the reflection inventory: " + string.Join(", ", missingDiscovery) + ".");
+                ValidateDiscoveredClasses(discoveredClasses, classNames);
             }
 
-            foreach (var (groupId, group) in configuration.BenchmarkGroups.Where(pair => pair.Value.Project == projectKey))
+            ValidateConfiguredClasses(configuration, projectKey, classNames);
+
+            if (projectKey == "core")
+                ValidateCoreSuites(configuration, root, manifestWorkloads);
+        }
+    }
+
+    private static void ValidateDiscoveredClasses(JsonElement discoveredClasses, HashSet<string> classNames)
+    {
+        if (discoveredClasses.ValueKind != JsonValueKind.Array)
+            throw Error("Core benchmark host manifest must contain a discoveredBenchmarkClasses array.");
+
+        var discoveredClassNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in discoveredClasses.EnumerateArray())
+        {
+            if (!item.TryGetProperty("type", out var typeElement) || string.IsNullOrWhiteSpace(typeElement.GetString()))
+                throw Error("Core benchmark host manifest contains a discovered class without a type name.");
+            var fullName = typeElement.GetString()!;
+            var className = fullName[(fullName.LastIndexOf('.') + 1)..];
+            if (!discoveredClassNames.Add(className))
+                throw Error($"Core benchmark reflection inventory contains duplicate class '{className}'.");
+        }
+
+        var unregisteredClasses = discoveredClassNames.Except(classNames, StringComparer.Ordinal)
+            .OrderBy(static className => className, StringComparer.Ordinal).ToArray();
+        if (unregisteredClasses.Length > 0)
+            throw Error("Core BDN-discovered benchmark classes have no suite registration: " + string.Join(", ", unregisteredClasses) + ".");
+
+        var missingDiscovery = classNames.Except(discoveredClassNames, StringComparer.Ordinal)
+            .OrderBy(static className => className, StringComparer.Ordinal).ToArray();
+        if (missingDiscovery.Length > 0)
+            throw Error("Core suite registrations are absent from the reflection inventory: " + string.Join(", ", missingDiscovery) + ".");
+    }
+
+    private static void ValidateConfiguredClasses(
+        DevOpsConfiguration configuration, string projectKey, HashSet<string> classNames)
+    {
+        foreach (var (groupId, group) in configuration.BenchmarkGroups.Where(pair => pair.Value.Project == projectKey))
+        {
+            for (var index = 0; index < group.Benchmarks.Length; index++)
             {
-                for (var index = 0; index < group.Benchmarks.Length; index++)
-                {
-                    var benchmark = group.Benchmarks[index];
-                    if (!classNames.Contains(benchmark))
-                        throw Error($"benchmark-groups.json $.data.{groupId}.Benchmarks[{index}] refers to unknown benchmark class '{benchmark}' in project '{projectKey}'.");
-                }
+                var benchmark = group.Benchmarks[index];
+                if (!classNames.Contains(benchmark))
+                    throw Error($"benchmark-groups.json $.data.{groupId}.Benchmarks[{index}] refers to unknown benchmark class '{benchmark}' in project '{projectKey}'.");
             }
+        }
 
-            foreach (var (suiteId, suite) in configuration.BenchmarkSuites.Where(pair => pair.Value.Project == projectKey))
+        foreach (var (suiteId, suite) in configuration.BenchmarkSuites.Where(pair => pair.Value.Project == projectKey))
+        {
+            foreach (var (index, className) in suite.BenchmarkClasses.Select(static (name, index) => (index, name)))
             {
-                foreach (var (index, className) in suite.BenchmarkClasses.Select(static (name, index) => (index, name)))
-                {
-                    if (!classNames.Contains(className))
-                        throw Error($"benchmark-suites.json $.suiteMetadata.{suiteId}.BenchmarkClasses[{index}] refers to unknown benchmark class '{className}' in project '{projectKey}'.");
-                }
+                if (!classNames.Contains(className))
+                    throw Error($"benchmark-suites.json $.suiteMetadata.{suiteId}.BenchmarkClasses[{index}] refers to unknown benchmark class '{className}' in project '{projectKey}'.");
             }
+        }
+    }
 
-            if (projectKey != "core") return;
-            if (!root.TryGetProperty("suites", out var suitesElement) || suitesElement.ValueKind != JsonValueKind.Array)
-                throw Error("Core benchmark host manifest must contain a suites array.");
+    private static void ValidateCoreSuites(
+        DevOpsConfiguration configuration, JsonElement root, List<ManifestWorkload> manifestWorkloads)
+    {
+        if (!root.TryGetProperty("suites", out var suitesElement) || suitesElement.ValueKind != JsonValueKind.Array)
+            throw Error("Core benchmark host manifest must contain a suites array.");
 
-            var manifestSuites = new Dictionary<string, ManifestSuite>(StringComparer.Ordinal);
-            foreach (var item in suitesElement.EnumerateArray())
-            {
-                var id = item.TryGetProperty("id", out var idElement) ? idElement.GetString() : null;
-                if (string.IsNullOrWhiteSpace(id))
-                    throw Error("Core benchmark host manifest contains a suite without an ID.");
-                var aliases = item.TryGetProperty("aliases", out var aliasesElement)
-                    ? ReadStringArray(aliasesElement, $"suite '{id}' aliases")
-                    : [];
-                var isSelector = item.TryGetProperty("isSelector", out var selectorElement) && selectorElement.GetBoolean();
-                if (!manifestSuites.TryAdd(id, new ManifestSuite(aliases, isSelector)))
-                    throw Error($"Core benchmark host manifest contains duplicate suite ID '{id}'.");
-            }
+        var manifestSuites = new Dictionary<string, ManifestSuite>(StringComparer.Ordinal);
+        foreach (var item in suitesElement.EnumerateArray())
+        {
+            var id = item.TryGetProperty("id", out var idElement) ? idElement.GetString() : null;
+            if (string.IsNullOrWhiteSpace(id))
+                throw Error("Core benchmark host manifest contains a suite without an ID.");
+            var aliases = item.TryGetProperty("aliases", out var aliasesElement)
+                ? ReadStringArray(aliasesElement, $"suite '{id}' aliases")
+                : [];
+            var isSelector = item.TryGetProperty("isSelector", out var selectorElement) && selectorElement.GetBoolean();
+            if (!manifestSuites.TryAdd(id, new ManifestSuite(aliases, isSelector)))
+                throw Error($"Core benchmark host manifest contains duplicate suite ID '{id}'.");
+        }
 
-            var configuredSuites = configuration.BenchmarkSuites
-                .Where(static pair => pair.Value.Project == "core")
-                .ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal);
-            var unconfiguredSuite = manifestSuites.Keys.FirstOrDefault(id => !configuredSuites.ContainsKey(id));
-            if (unconfiguredSuite is not null)
-                throw Error($"Core benchmark host suite '{unconfiguredSuite}' is missing from benchmark-suites.json.");
-            foreach (var (suiteId, suite) in configuredSuites)
-            {
-                if (!manifestSuites.TryGetValue(suiteId, out var manifestSuite))
-                    throw Error($"benchmark-suites.json $.data.{suiteId} has no matching Core host suite registration.");
+        var configuredSuites = configuration.BenchmarkSuites
+            .Where(static pair => pair.Value.Project == "core")
+            .ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal);
+        var unconfiguredSuite = manifestSuites.Keys.FirstOrDefault(id => !configuredSuites.ContainsKey(id));
+        if (unconfiguredSuite is not null)
+            throw Error($"Core benchmark host suite '{unconfiguredSuite}' is missing from benchmark-suites.json.");
+        foreach (var (suiteId, suite) in configuredSuites)
+        {
+            if (!manifestSuites.TryGetValue(suiteId, out var manifestSuite))
+                throw Error($"benchmark-suites.json $.data.{suiteId} has no matching Core host suite registration.");
 
-                if (!new HashSet<string>(suite.Aliases, StringComparer.OrdinalIgnoreCase)
-                    .SetEquals(manifestSuite.Aliases))
-                    throw Error($"Suite aliases for '{suiteId}' differ between benchmark-suites.json and the Core host manifest.");
-                if (suite.IsSelector != manifestSuite.IsSelector)
-                    throw Error($"Selector policy for suite '{suiteId}' differs between benchmark-suites.json and the Core host manifest.");
-                if (suite.IsSelector) continue;
+            if (!new HashSet<string>(suite.Aliases, StringComparer.OrdinalIgnoreCase)
+                .SetEquals(manifestSuite.Aliases))
+                throw Error($"Suite aliases for '{suiteId}' differ between benchmark-suites.json and the Core host manifest.");
+            if (suite.IsSelector != manifestSuite.IsSelector)
+                throw Error($"Selector policy for suite '{suiteId}' differs between benchmark-suites.json and the Core host manifest.");
+            if (suite.IsSelector) continue;
 
-                var workloads = manifestWorkloads.Where(workload => workload.SuiteIds.Contains(suiteId, StringComparer.Ordinal)).ToArray();
-                if (workloads.Length == 0)
-                    throw Error($"Core host suite '{suiteId}' has no registered benchmark classes.");
-                // The exclusion table lists these classes for workloads that did not run, so they
-                // must match the host registry exactly.
-                if (!suite.RegisteredClasses.IsDefaultOrEmpty && !new HashSet<string>(suite.RegisteredClasses, StringComparer.Ordinal)
-                        .SetEquals(workloads.Select(static workload => workload.ClassName)))
-                    throw Error($"benchmark-suites.json $.suiteMetadata.{suiteId}.RegisteredClasses differs from the Core host manifest: " +
-                        string.Join(", ", workloads.Select(static workload => workload.ClassName).Order(StringComparer.Ordinal)) + ".");
+            var workloads = manifestWorkloads.Where(workload => workload.SuiteIds.Contains(suiteId, StringComparer.Ordinal)).ToArray();
+            if (workloads.Length == 0)
+                throw Error($"Core host suite '{suiteId}' has no registered benchmark classes.");
+            // The exclusion table lists these classes for workloads that did not run, so they
+            // must match the host registry exactly.
+            if (!suite.RegisteredClasses.IsDefaultOrEmpty && !new HashSet<string>(suite.RegisteredClasses, StringComparer.Ordinal)
+                    .SetEquals(workloads.Select(static workload => workload.ClassName)))
+                throw Error($"benchmark-suites.json $.suiteMetadata.{suiteId}.RegisteredClasses differs from the Core host manifest: " +
+                    string.Join(", ", workloads.Select(static workload => workload.ClassName).Order(StringComparer.Ordinal)) + ".");
 
-                var expectedInAll = suite.IncludeInAll ?? (!suite.ExplicitOnly && !suite.RequiresGutenbergData);
-                var expectedWithExplicit = suite.IncludeWithExplicit ?? suite.ExplicitOnly;
-                var expectedExplicitOnly = !expectedInAll && expectedWithExplicit;
-                if (suite.ExplicitOnly != expectedExplicitOnly || workloads.Any(workload =>
-                        workload.IncludeInAll != expectedInAll || workload.IncludeWithExplicit != expectedWithExplicit))
-                    throw Error($"Explicit and default inclusion policy for suite '{suiteId}' differs between benchmark-suites.json and the Core host manifest.");
-            }
+            var expectedInAll = suite.IncludeInAll ?? (!suite.ExplicitOnly && !suite.RequiresGutenbergData);
+            var expectedWithExplicit = suite.IncludeWithExplicit ?? suite.ExplicitOnly;
+            var expectedExplicitOnly = !expectedInAll && expectedWithExplicit;
+            if (suite.ExplicitOnly != expectedExplicitOnly || workloads.Any(workload =>
+                    workload.IncludeInAll != expectedInAll || workload.IncludeWithExplicit != expectedWithExplicit))
+                throw Error($"Explicit and default inclusion policy for suite '{suiteId}' differs between benchmark-suites.json and the Core host manifest.");
         }
     }
 

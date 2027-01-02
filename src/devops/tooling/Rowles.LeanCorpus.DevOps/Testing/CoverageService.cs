@@ -100,8 +100,7 @@ internal sealed class CoverageService(
         var rawDirectory = Path.Combine(runDirectory, "raw");
         Directory.CreateDirectory(rawDirectory);
 
-        var commandResult = new CommandResult(OutcomeKind.InfrastructureFailure,
-            "The managed coverage run did not complete.");
+        CommandResult commandResult;
         var coverageFiles = Array.Empty<string>();
         var childExitCodes = new List<int>();
         var artifacts = new List<string> { "raw" };
@@ -276,7 +275,7 @@ internal sealed class CoverageService(
     {
         var logDirectory = Path.Combine(runDirectory, "logs");
         Directory.CreateDirectory(logDirectory);
-        var reportPaths = string.Join(';', coverageFiles);
+        var reportPaths = string.Join(';', SharedSourceCoverage.Attribute(coverageFiles, Path.Combine(runDirectory, "merged")));
         var arguments = new List<string>
         {
             "tool", "run", ReportGeneratorCommand, "--",

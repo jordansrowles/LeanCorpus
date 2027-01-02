@@ -219,10 +219,7 @@ internal sealed partial class BenchmarkCommandService(
                 var buildStderr = Path.Combine(projectDirectory, "build.stderr.log");
                 var stdout = Path.Combine(projectDirectory, "process.stdout.log");
                 var stderr = Path.Combine(projectDirectory, "process.stderr.log");
-                var invocationName = invocation.BenchmarkClass is null
-                    ? invocation.ProjectKey
-                    : $"{invocation.ProjectKey}/{invocation.BenchmarkClass}" +
-                      (invocation.BenchmarkFilter is null ? string.Empty : $" {invocation.BenchmarkFilter}");
+                var invocationName = invocation.GetDisplayName();
                 progress?.Invoke($"Building benchmark target {invocationName} ({index + 1}/{plan.Invocations.Count}; build deadline {plan.TimeoutBudget.BuildTimeoutMinutes} min; aggregate remaining {RemainingMinutes(plan.TimeoutBudget.AggregateTimeoutMinutes, runStartedTimestamp)} min).");
                 var build = await processRunner.RunAsync(new ProcessRequest
                 {
@@ -465,14 +462,15 @@ internal sealed partial class BenchmarkCommandService(
         BenchmarkInvocation invocation)
     {
         var sourceManifest = options.SourceManifest is null ? string.Empty : ResolvePath(options.SourceManifest, artifactPaths.RepositoryRoot);
-        string documentCount = invocation.ParameterValues is not null &&
-            invocation.ParameterValues.TryGetValue("DocumentCount", out var selectedDocumentCounts)
-                ? selectedDocumentCounts.Length == 1 ? selectedDocumentCounts[0] : string.Empty
-                : invocation.DocumentCount is > 0
-                    ? invocation.DocumentCount.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    : plan.DocumentCount > 0
-                        ? plan.DocumentCount.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                        : string.Empty;
+        string documentCount;
+        if (invocation.ParameterValues is not null &&
+            invocation.ParameterValues.TryGetValue("DocumentCount", out var selectedDocumentCounts))
+            documentCount = selectedDocumentCounts.Length == 1 ? selectedDocumentCounts[0] : string.Empty;
+        else
+        {
+            int count = invocation.DocumentCount is > 0 ? invocation.DocumentCount.Value : plan.DocumentCount;
+            documentCount = count > 0 ? count.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty;
+        }
         return new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["LEANCORPUS_RUN_ID"] = manifest.RunId.ToString("D"),

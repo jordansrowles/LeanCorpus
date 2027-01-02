@@ -39,7 +39,9 @@ public sealed class JapaneseTokeniser : IThreadLocalSpanTokeniser
     {
         string path = DefaultDictionaryPath;
         if (!FileExists(path))
-            throw new FileNotFoundException($"Japanese language codec not found at '{path}'.", path);
+            throw new FileNotFoundException(
+                $"Japanese language codec not found at '{path}'. Install the LeanCorpus.Japanese package and register it " +
+                "with AnalyserFactory.UseLexicon, or pass a JapaneseDictionary.", path);
 
         _dictionary = null;
     }

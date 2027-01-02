@@ -99,17 +99,7 @@ public sealed class LeanCorpusDocumentIndexManager : IDocumentIndexManager
                 if (!SameSchema(current, mapped.Manifest))
                     await _schemas.PublishAsync(paths.SchemaPath, mapped.Manifest).ConfigureAwait(false);
 
-                _failures.Check(LeanCorpusFailurePoint.BeforeDocumentWrite);
-                LeanCorpusIndexHandle handle = entry.Open(createIfMissing: false, current);
-                using var runtimeOperation = handle.EnterOperation();
-                var updates = new (string Term, LeanDocument Replacement)[batchToMap.Length];
-                for (int index = 0; index < batchToMap.Length; index++)
-                    updates[index] = (batchToMap[index].Id, mapped.Documents[index]);
-                handle.Writer.UpdateDocuments(LeanCorpusDocumentMapper.DocumentIdField, updates);
-
-                _failures.Check(LeanCorpusFailurePoint.AfterDocumentWriteBeforeCommit);
-                handle.CommitAndRefresh(runtimeOperation, _failures);
-                _failures.Check(LeanCorpusFailurePoint.AfterCommitBeforeCursor);
+                WriteBatch(entry, current, batchToMap, mapped);
                 return true;
             }
             catch (InvalidDataException exception)
@@ -125,6 +115,22 @@ public sealed class LeanCorpusDocumentIndexManager : IDocumentIndexManager
                 return false;
             }
         }).ConfigureAwait(false);
+    }
+
+    private void WriteBatch(LeanCorpusIndexHandleCache.Entry entry, LeanCorpusSchemaManifest current,
+        DocumentIndex[] batchToMap, LeanCorpusMappedBatch mapped)
+    {
+        _failures.Check(LeanCorpusFailurePoint.BeforeDocumentWrite);
+        LeanCorpusIndexHandle handle = entry.Open(createIfMissing: false, current);
+        using var runtimeOperation = handle.EnterOperation();
+        var updates = new (string Term, LeanDocument Replacement)[batchToMap.Length];
+        for (int index = 0; index < batchToMap.Length; index++)
+            updates[index] = (batchToMap[index].Id, mapped.Documents[index]);
+        handle.Writer.UpdateDocuments(LeanCorpusDocumentMapper.DocumentIdField, updates);
+
+        _failures.Check(LeanCorpusFailurePoint.AfterDocumentWriteBeforeCommit);
+        handle.CommitAndRefresh(runtimeOperation, _failures);
+        _failures.Check(LeanCorpusFailurePoint.AfterCommitBeforeCursor);
     }
 
     /// <inheritdoc />

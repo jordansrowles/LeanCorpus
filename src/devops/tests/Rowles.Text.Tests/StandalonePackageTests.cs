@@ -26,7 +26,7 @@ public sealed class StandalonePackageTests
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly).Cast<System.Reflection.MemberInfo>().Append(type))
             .SelectMany(member => member.GetCustomAttributesData().Where(attribute =>
                 attribute.AttributeType == annotation)).ToArray();
-        Assert.Equal(2, deadlines.Length);
+        Assert.Equal(3, deadlines.Length);
         Assert.All(deadlines, attribute => Assert.Equal("3.0.0", attribute.ConstructorArguments[0].Value));
     }
 

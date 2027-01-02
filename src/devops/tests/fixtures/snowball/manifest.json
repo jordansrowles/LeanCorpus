@@ -139,6 +139,140 @@
         "licence": "Apache-2.0: input words written for LeanCorpus (roots combined with the prefixes and suffixes arabic.sbl handles, plus diacritics, hamza forms and digits); expected stems from Snowball 3.2.0 C stemwords.",
         "reason": "The official Arabic word list is GPLv3 and is not used."
       }
+    },
+    {
+      "name": "greek",
+      "sbl": "sbl/greek.sbl",
+      "sblSha256": "60b4507f5742499c4b0ce7d9ebed6ed2f13400db3c23e39760b89f28963ad5d5",
+      "reference": "reference/Algorithms/greekStemmer.generated.cs",
+      "referenceSha256": "0dc622232dc5b6044d0e1f96efb6a3bf0fc6e7bdb480ef933ef97c010266db09",
+      "vectors": {
+        "source": "download",
+        "vocPath": "greek/voc.txt",
+        "vocSha256": "dd952d16a21eb20582f030173a66dcb849c2e4f88d31c6335750eadbdb5492f8",
+        "outputPath": "greek/output.txt",
+        "outputSha256": "0e02af72b2db1a2a8a09e97f062e3f67c0f97e23c9cced7a1410778c70dd2a54",
+        "rows": 90727,
+        "licence": "BSD-3-Clause merged with CC BY-SA 3.0 Wikipedia-derived words; not committed"
+      }
+    },
+    {
+      "name": "czech",
+      "sbl": "sbl/czech.sbl",
+      "sblSha256": "51762a24f4c7e1091952c69c973d3453f78726724a344db0c50bf752dbbb5287",
+      "reference": "reference/Algorithms/czechStemmer.generated.cs",
+      "referenceSha256": "b585a764b68f03bdd087b95547d6ee6ab80e8952a6fdd8a0cc858b77f06ce1b7",
+      "vectors": {
+        "source": "download",
+        "vocPath": "czech/voc.txt",
+        "vocSha256": "6759a0898fde158af9deb9a0738d22aa6fdf469a1248bedcc81848443d02c7f0",
+        "outputPath": "czech/output.txt",
+        "outputSha256": "eb88b8f5678135e5891950d56f623758b7ba6a571e7e76f1b9b55d2d96d0ef65",
+        "rows": 58137,
+        "licence": "CC BY-SA Wikipedia-derived words; not committed"
+      }
+    },
+    {
+      "name": "polish",
+      "sbl": "sbl/polish.sbl",
+      "sblSha256": "93192c6621e289a6de8843ac6e3690f0c9330395252f1b83ba00a760eca9a7d7",
+      "reference": "reference/Algorithms/polishStemmer.generated.cs",
+      "referenceSha256": "6189c9fd78f38a3168406b49389eff50080e92775c2f7a674f2390a65e2815ab",
+      "vectors": {
+        "source": "download",
+        "vocPath": "polish/voc.txt",
+        "vocSha256": "8ace4e78fd68bfa92eabf6c948d68308b98c5c53b0a6068741ccd6740a569f7d",
+        "outputPath": "polish/output.txt",
+        "outputSha256": "bdcaf9add080694393579504438c2eb6f6136b0a86dc8c0fb5605223542420d2",
+        "rows": 62576,
+        "licence": "CC BY 4.0 (Leipzig Corpora Collection); not committed"
+      }
+    },
+    {
+      "name": "hungarian",
+      "sbl": "sbl/hungarian.sbl",
+      "sblSha256": "80353b8fbb1dc1effd5c4c92803f1d0e8a177b92bd8e389b1690496cedb8492b",
+      "reference": "reference/Algorithms/hungarianStemmer.generated.cs",
+      "referenceSha256": "2de759c87ef878ad1d3c70560cfd2d5200e75f58898eae6313120ea48720dca8",
+      "vectors": {
+        "source": "vendored",
+        "file": "vectors/hungarian.tsv.gz",
+        "tsvSha256": "646f853bd4683b13a7ad2c44010502a0d8c4749747757646b3c1f8e8e1cf7a42",
+        "rows": 29881,
+        "licence": "BSD-3-Clause (vectors/LICENSE-snowball-data.txt)"
+      }
+    },
+    {
+      "name": "romanian",
+      "sbl": "sbl/romanian.sbl",
+      "sblSha256": "b197a1b33368a589551680eefbb91662d625a62dbea1b288c49c323ea40cec0e",
+      "reference": "reference/Algorithms/romanianStemmer.generated.cs",
+      "referenceSha256": "6995feaf6359864745c98659391c9d80c26dc8b423897063c461120843494c8d",
+      "vectors": {
+        "source": "vendored",
+        "file": "vectors/romanian.tsv.gz",
+        "tsvSha256": "a579a50d0e7f94991f6b706211658cdd7e0f4f6bb6e2acbaf6ac9e48ab9ae338",
+        "rows": 87642,
+        "licence": "BSD-3-Clause (vectors/LICENSE-snowball-data.txt)"
+      }
+    },
+    {
+      "name": "swedish",
+      "sbl": "sbl/swedish.sbl",
+      "sblSha256": "5133858685743a0d62451f6a4ea37369e04f7d137159c4c933f7351ddede8bcc",
+      "reference": "reference/Algorithms/swedishStemmer.generated.cs",
+      "referenceSha256": "9f3ef46fb2585a3748855b64fa622ba5f29dfd405ffbd8f7c4a973da8d6ce97a",
+      "vectors": {
+        "source": "vendored",
+        "file": "vectors/swedish.tsv.gz",
+        "tsvSha256": "b52246518e2bddc2e96557408a5508b09f824a7b8cc3dbafa2462b90f4e75130",
+        "rows": 30738,
+        "licence": "BSD-3-Clause (vectors/LICENSE-snowball-data.txt)"
+      }
+    },
+    {
+      "name": "danish",
+      "sbl": "sbl/danish.sbl",
+      "sblSha256": "c46747e67a587c984268fe2e6ebec6aae58dfe65c21a80d8ed5e5614763f186c",
+      "reference": "reference/Algorithms/danishStemmer.generated.cs",
+      "referenceSha256": "8cca91cad3cbe6edea29c9e2f5009e9f9dc2259ec4a28d6d2bb49d7cf366ab9d",
+      "vectors": {
+        "source": "vendored",
+        "file": "vectors/danish.tsv.gz",
+        "tsvSha256": "4ecd9f0d3dc798d63146075f1d3c8220c31be2776b2a5501634201488b4bb580",
+        "rows": 23868,
+        "licence": "BSD-3-Clause (vectors/LICENSE-snowball-data.txt)"
+      }
+    },
+    {
+      "name": "norwegian",
+      "sbl": "sbl/norwegian.sbl",
+      "sblSha256": "cc3cd9b87347194294dde03adcb806e2d371d4f3fab84d3a99f27d18682521ce",
+      "reference": "reference/Algorithms/norwegianStemmer.generated.cs",
+      "referenceSha256": "8506947d2da06e7284ee6bb7f0ee43e31ef5553b791257e05172b203d9b846c0",
+      "vectors": {
+        "source": "vendored",
+        "file": "vectors/norwegian.tsv.gz",
+        "tsvSha256": "9abde51fa3bd22f9e19d33498c35077d3b2425291f99c1791cdeece41261fade",
+        "rows": 20913,
+        "licence": "BSD-3-Clause (vectors/LICENSE-snowball-data.txt)"
+      }
+    },
+    {
+      "name": "finnish",
+      "sbl": "sbl/finnish.sbl",
+      "sblSha256": "cea306f22155d642725d9b38ceaac6d20bcf0017b9a354ba827b6f302dfb2b32",
+      "reference": "reference/Algorithms/finnishStemmer.generated.cs",
+      "referenceSha256": "3c929fca943566c3f70b3963fb4b4bc62092289acc9a0d75b1f4ba366c3f5808",
+      "vectors": {
+        "source": "download",
+        "vocPath": "finnish/voc.txt",
+        "vocSha256": "47acd64f71e49d00e88636aa3735e344e8cf6669d13e6b43f73865eeae5cf10d",
+        "outputPath": "finnish/output.txt",
+        "outputSha256": "ab5ee77243d3b8c87d5f9767c68bb2b4e32a655327bb85a6c75ddefed455805a",
+        "rows": 84399,
+        "licence": "BSD-3-Clause merged with CC BY-SA Wikipedia-derived words; not committed"
+      }
     }
   ]
 }

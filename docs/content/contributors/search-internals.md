@@ -80,13 +80,32 @@ Serialised bitmaps must validate container counts, cardinalities, ordering, and 
 
 Benchmark vector widths and tail lengths separately. A faster intrinsic loop is not useful if conversion, allocation, or dispatch dominates the full operation.
 
+## Scoring terms
+
+A search for one term, or for any of several, reads postings a decoded block at a time (`GetRunUnchecked`) and scores the
+block with `TermScoring`, four documents at once for BM25. For several terms, `ExecuteShouldOnlyWindows` works through
+windows of 4,096 documents. Each term adds its scores to the window, and a bit for each document marks a match. The window
+is then read once, for excluded documents, deletions and the collector.
+
+For required terms, `ExecuteRequiredTerms` takes a block of the rarest term as candidates. Each other term removes the
+candidates that it does not have, by walking through both lists, or by looking each candidate up if the term has at least
+16 times as many documents. Only the documents that are left are scored.
+
+Three rules keep the results the same as scoring one document at a time:
+
+- The clauses add their scores in the order of the query, because the sum of floats depends on it.
+- `Vector128` code uses the same operations in the same order as the scalar code, and no fused multiply-add.
+- Every match is counted. Only then are documents left out that cannot be among the first results.
+
+`TermScoreOracleTests` works out each score by itself and compares every bit.
+
 ## Scoring and Block-Max WAND
 
 BM25 uses term frequency, document frequency, field length, and average field length from segment or persisted collection statistics. Score explanations expose these factors.
 
 Block-Max WAND stores or computes score upper bounds for postings blocks. When enabled, the scorer can skip blocks that cannot beat the current competitive threshold. It must fall back to complete scoring whenever an upper bound is missing, invalid, or cannot safely cover the active similarity and boost combination.
 
-`EnableBlockMaxWand` is disabled by default. Measure it on top-N disjunction workloads, and verify result and score parity against the exhaustive path.
+`EnableBlockMaxWand` is disabled by default, and slower than the normal path in our measurements. Measure it on top-N disjunction workloads, and verify result and score parity against the exhaustive path.
 
 ## Collection statistics
 

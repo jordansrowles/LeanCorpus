@@ -741,6 +741,18 @@ public sealed class QueryParserTests
         Assert.Equal(["alpha", "beta", "gamma"], query.Disjuncts.Select(static disjunct => Assert.IsType<TermQuery>(disjunct).Term));
     }
 
+    [Theory]
+    [InlineData("title:", 0)]
+    [InlineData("title:)", 6)]
+    [InlineData("title:(word)", 6)]
+    [InlineData("_exists_:", 0)]
+    [InlineData("_exists_:/word/", 0)]
+    public void Parse_InvalidFieldValueReportsOffset(string query, int expectedOffset)
+    {
+        var error = Assert.Throws<QueryParseException>(() => _parser.Parse(query));
+        Assert.Equal(expectedOffset, error.Offset);
+    }
+
     /// <summary>
     /// Verifies the Parse: Invalid Syntax Throws Query Parse Exception scenario.
     /// </summary>

@@ -131,7 +131,7 @@ public sealed class IndexBackupOverwriteTests : IDisposable
         string[] before = ReadFolder(previous);
         using var plan = new StorageFaultPlan(previous, new StorageRule(FileOperation.SyncDirectory, StorageEffect.Fail, Path.GetFileName(previous)));
 
-        Assert.Throws<IOException>(() => IndexBackup.Backup(index, previous, Overwrite, TestContext.Current.CancellationToken));
+        Assert.Throws<DiskSyncException>(() => IndexBackup.Backup(index, previous, Overwrite, TestContext.Current.CancellationToken));
 
         Assert.Equal(2, plan.HitCount(0));
         Assert.Equal(before, ReadFolder(previous));

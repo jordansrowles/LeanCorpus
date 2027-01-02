@@ -332,6 +332,43 @@ public sealed class LatticeDictionaryTests
         }
     }
 
+    [Theory]
+    [InlineData("unk.def", "SPACE,3,3,100", "unk.def has no DEFAULT entry.")]
+    [InlineData("char.def", "SPACE 0 1 0", "char.def has no DEFAULT class.")]
+    [InlineData("char.def", "DEFAULT 0 1 0\n0x0020 SPACE", "char.def maps characters to the undefined class SPACE.")]
+    public void Compiler_RejectsIncompleteClassDefinitions(string file, string content, string message)
+    {
+        var error = Assert.Throws<InvalidDataException>(() =>
+            CompileCopy(folder => File.WriteAllText(Path.Combine(folder, file), content)));
+        Assert.Equal(message, error.Message);
+    }
+
+    [Theory]
+    [InlineData(0, 0, "section id 0 is invalid")]
+    [InlineData(8, -1, "outside the file")]
+    [InlineData(16, -1, "outside the file")]
+    public void Codec_RejectsInvalidSectionFields(int field, long value, string message)
+    {
+        byte[] codec = (byte[])LexiconFixtures.Codec("ja").Clone();
+        BinaryPrimitives.WriteInt64LittleEndian(codec.AsSpan(JapaneseLanguageCodec.HeaderSize + field), value);
+
+        var error = Assert.Throws<InvalidDataException>(() => new JapaneseDictionary(new MemoryStream(codec)));
+        Assert.Contains(message, error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(0, "duplicated")]
+    [InlineData(8, "overlap")]
+    public void Codec_RejectsRepeatedSectionIdsOrOffsets(int field, string message)
+    {
+        byte[] codec = (byte[])LexiconFixtures.Codec("ja").Clone();
+        var table = codec.AsSpan(JapaneseLanguageCodec.HeaderSize);
+        table.Slice(field, 8).CopyTo(table[(JapaneseLanguageCodec.EntrySize + field)..]);
+
+        var error = Assert.Throws<InvalidDataException>(() => new JapaneseDictionary(new MemoryStream(codec)));
+        Assert.Contains(message, error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Compiler_RejectsIncompleteSourcesAndBadLabels()
     {

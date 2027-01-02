@@ -29,7 +29,7 @@ public enum DictionaryScript
 /// or after a Burmese virama or Khmer coeng. Consecutive characters that start no dictionary word
 /// form one token. Digits of the script stay with the run; its punctuation separates runs.</para>
 /// <para>The lexicon format is a UTF-8 word list, one word per line, with <c>#</c> comments, as
-/// in the ICU break-iterator dictionaries the <c>Rowles.LeanCorpus.SouthEastAsian</c> pack
+/// in the ICU break-iterator dictionaries the <c>LeanCorpus.SouthEastAsian</c> pack
 /// carries.</para>
 /// </remarks>
 public sealed class ScriptDictionaryTokeniser : IShareableSpanTokeniser

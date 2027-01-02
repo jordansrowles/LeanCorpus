@@ -33,12 +33,16 @@ var filter = new HunspellStemFilter(dict);
 
 ## Other languages
 
-`ArabicStemmer`, `DutchStemmer`, `FrenchStemmer`, `GermanStemmer`, `ItalianStemmer`,
-`PortugueseStemmer`, `RussianStemmer` and `SpanishStemmer` run the official
+`ArabicStemmer`, `CzechStemmer`, `DanishStemmer`, `DutchStemmer`, `FinnishStemmer`, `FrenchStemmer`,
+`GermanStemmer`, `GreekStemmer`, `HungarianStemmer`, `ItalianStemmer`, `NorwegianStemmer`, `PolishStemmer`,
+`PortugueseStemmer`, `RomanianStemmer`, `RussianStemmer`, `SpanishStemmer` and `SwedishStemmer` run the official
 [Snowball](https://snowballstem.org/) 3.2.0 algorithms. Their output matches Snowball's published
 word lists exactly. The code is generated from the Snowball compiler's pinned C# output by
 `./devops snowball generate` and is BSD-licensed (see `THIRD-PARTY-NOTICES.md`). They expect
 lower-cased input, are safe to share across threads, and do not allocate on the span path.
+
+`GreekStemmer` knows only the accents of modern spelling. Put a `TextFoldingFilter` before it, as the `el` analyser does.
+A few words have an empty stem. `StemTokenFilter` keeps such a word as it is.
 
 `SlovakStemmer` is LeanCorpus's own, contributed by Jozef Gajdoš from his
 [2014 work on Slovak stemming](https://www.itspy.cz/wp-content/uploads/2015/01/acmspy2014_submission_08.pdf).

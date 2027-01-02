@@ -1,4 +1,5 @@
-﻿using System.Buffers;
+﻿#pragma warning disable CS0618 // The obsolete accent filter is tested until it is removed.
+using System.Buffers;
 using System.Globalization;
 using System.Text;
 using Rowles.LeanCorpus.Analysis.Tokenisers.Japanese;
@@ -48,8 +49,8 @@ public sealed class UnicodeScalarTests
         tokeniser.Tokenise(input, sink);
         Assert.Equal((text, start, end), Projection(Assert.Single(sink.Tokens)));
         var offsets = new List<(int Start, int End)>();
-        tokeniser.TokeniseOffsets(input, offsets);
-        Assert.Equal(sink.Tokens.Select(t => (t.StartOffset, t.EndOffset)), offsets);
+        LetterTokeniser.TokeniseOffsets(input, offsets);
+        Assert.Equal((start, end), Assert.Single(offsets));
     }
 
     [Fact]
