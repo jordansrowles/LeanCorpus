@@ -33,7 +33,7 @@ public static partial class AnalyserFactory
     /// <remarks>See <see cref="UseLexicon(LanguageLexicon)"/>.</remarks>
     /// <example>
     /// <code>
-    /// // Before creating analysers, with the Rowles.LeanCorpus.Chinese package:
+    /// // Before creating analysers, with the LeanCorpus.Chinese package:
     /// AnalyserFactory.UseLexicon("zh", ChineseLexiconPack.Open, ChineseLexiconPack.Identity);
     /// </code>
     /// </example>

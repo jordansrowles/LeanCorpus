@@ -416,9 +416,11 @@ public class QueryParser
         GetCompiler().ResolveFieldContext(field);
 
     /// <summary>Normalises a wildcard or prefix term while preserving its operators.</summary>
+    /// <remarks>In 5.0 this method also takes the name of the field, so an override needs a new signature.</remarks>
     protected virtual string AnalyseMultiTerm(string term) => term;
 
     /// <summary>Normalises one bounded term in a text range query.</summary>
+    /// <remarks>In 5.0 this method also takes the name of the field, so an override needs a new signature.</remarks>
     protected virtual string AnalyseRangeBound(string term) => term;
 
     internal Func<string, QueryFieldCompilationContext>? FieldContextResolverForCompilation => _fieldContextResolver;

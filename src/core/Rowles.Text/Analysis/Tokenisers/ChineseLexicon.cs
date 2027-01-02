@@ -10,9 +10,15 @@ namespace Rowles.LeanCorpus.Analysis.Tokenisers;
 /// </summary>
 /// <remarks>
 /// Without a registered lexicon, <c>AnalyserFactory.Create("zh")</c> still uses this list. Register
-/// the <c>Rowles.LeanCorpus.Chinese</c> pack, or another jieba-format dictionary, with
+/// the <c>LeanCorpus.Chinese</c> pack, or another jieba-format dictionary, with
 /// <c>AnalyserFactory.UseLexicon</c> instead.
 /// </remarks>
+#if ROWLES_TEXT
+[RemoveIn("3.0.0")]
+#else
+[RemoveIn("5.0.0")]
+#endif
+[Obsolete("Register a Chinese lexicon with AnalyserFactory.UseLexicon, for example the LeanCorpus.Chinese pack, or load one with ChineseWordGraphTokeniser.FromFile. The built-in fallback will be removed in the next major version.")]
 public static class ChineseLexicon
 {
     private static readonly Lazy<(IReadOnlyList<string> Words, bool IsFallback)> _default = new(LoadDefault);
@@ -25,12 +31,6 @@ public static class ChineseLexicon
     /// The fallback is reported through <see cref="IsFallback"/> and a <see cref="Trace"/> warning.
     /// It will be removed in the next major version.
     /// </remarks>
-#if ROWLES_TEXT
-    [RemoveIn("3.0.0")]
-#else
-    [RemoveIn("5.0.0")]
-#endif
-    [Obsolete("Register a Chinese lexicon with AnalyserFactory.UseLexicon, for example the Rowles.LeanCorpus.Chinese pack, or load one with ChineseWordGraphTokeniser.FromFile. The built-in fallback will be removed in the next major version.")]
     public static IReadOnlyList<string> Default => _default.Value.Words;
 
     /// <summary>
@@ -65,7 +65,7 @@ public static class ChineseLexicon
 
         Trace.TraceWarning(
             "Rowles analysis: no Chinese lexicon was found, so 'zh' uses a 41-word built-in list. " +
-            "Register one with AnalyserFactory.UseLexicon, for example the Rowles.LeanCorpus.Chinese pack.");
+            "Register one with AnalyserFactory.UseLexicon, for example the LeanCorpus.Chinese pack.");
 
         // Minimal fallback for applications that do not install the optional lexicon.
         return (new[]

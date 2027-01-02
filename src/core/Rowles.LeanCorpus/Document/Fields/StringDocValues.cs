@@ -1,6 +1,7 @@
 namespace Rowles.LeanCorpus.Document.Fields;
 
 /// <summary>Controls which DocValues representations are written for a <see cref="StringField"/>.</summary>
+/// <remarks>In 5.0 the schema decides this, with the usage of the field mapping. This type is removed.</remarks>
 [Flags]
 public enum StringDocValues
 {

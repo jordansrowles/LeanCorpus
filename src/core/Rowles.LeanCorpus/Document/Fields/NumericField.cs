@@ -35,6 +35,7 @@ public sealed class NumericField : IField
     /// Whether to populate DocValues (numeric, sorted-numeric) for this field.
     /// Defaults to <c>true</c>. Set to <c>false</c> to reduce indexing overhead when
     /// range queries can rely on the BKD index alone.
+    /// In 5.0 the schema decides this, with the usage of the field mapping.
     /// </param>
     /// <param name="indexOptions">
     /// Controls which postings data is written to the inverted index.

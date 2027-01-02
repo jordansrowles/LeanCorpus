@@ -39,6 +39,37 @@ public sealed class SegmentMergerTests : IClassFixture<TestDirectoryFixture>
         return path;
     }
 
+    [Theory(DisplayName = "Segment Merger: The Obsolete Constructors Still Merge")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ObsoleteConstructors_StillMerge(bool withPolicy)
+    {
+        string dir = SubDir(nameof(ObsoleteConstructors_StillMerge) + withPolicy);
+        using var directory = new MMapDirectory(dir);
+        using (var writer = new IndexWriter(directory, new IndexWriterConfig { MergePolicy = NoMergePolicy.Instance }))
+        {
+            foreach (string town in new[] { "york", "leeds" })
+            {
+                var document = new LeanDocument();
+                document.Add(new TextField("body", town));
+                writer.AddDocument(document);
+                writer.Commit();
+            }
+        }
+
+        List<SegmentInfo> sources = IndexRecovery.RecoverLatestCommit(dir, cleanupOrphans: false)!.SegmentInfos;
+        int nextOrdinal = 100;
+#pragma warning disable CS0618 // Programs compiled for 4.4 call these.
+        SegmentMerger merger = withPolicy
+            ? new SegmentMerger(directory, new TieredMergePolicy(2), 128, 0)
+            : new SegmentMerger(directory, 2, 128, 0);
+#pragma warning restore CS0618
+
+        SegmentInfo merged = Assert.Single(merger.MaybeMerge([.. sources], ref nextOrdinal));
+        Assert.Equal(2, sources.Count);
+        Assert.Equal(2, merged.LiveDocCount);
+    }
+
     [Fact(DisplayName = "Force Merge: Keeps Terms Matching More Than 524,288 Documents")]
     public void ForceMerge_KeepsTermsMatchingMoreThan4096Blocks()
     {
