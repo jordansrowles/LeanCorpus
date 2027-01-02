@@ -75,8 +75,8 @@ public sealed class RemoveInBoundaryTests
             .SelectMany(member => member.GetCustomAttributesData().Where(attribute =>
                 attribute.AttributeType.FullName == "Rowles.LeanCorpus.Annotations.RemoveInAttribute"));
         var attributes = scheduled.ToArray();
-        // Six from #163, seven sequence-range members deprecated by #166 (ADR061), three for the postings skip interval, two for the analyser intern cache and one for the accent filter.
-        Assert.Equal(19, attributes.Length);
+        // Six from #163, seven sequence-range members deprecated by #166 (ADR061), five for the postings skip interval, two for the analyser intern cache and one for the accent filter.
+        Assert.Equal(21, attributes.Length);
         Assert.All(attributes, attribute => Assert.Equal("5.0.0", attribute.ConstructorArguments[0].Value));
     }
 }
